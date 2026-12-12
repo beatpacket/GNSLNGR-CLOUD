@@ -555,8 +555,9 @@ erDiagram
 
 #### Механизм технической неизменяемости на уровне PostgreSQL (триггеры)
 Защита завершённых снимков обеспечивается не только текстом регламента, а непосредственно триггерами PostgreSQL (`BEFORE INSERT / UPDATE / DELETE`):
-1. **Триггер на заголовке — `trg_stock_snapshots_protect_finalized` (`BEFORE UPDATE OR DELETE ON stock_snapshots`):**
+1. **Триггер на заголовке — `trg_stock_snapshots_protect_finalized` (`BEFORE INSERT OR UPDATE OR DELETE ON stock_snapshots`):**
    - **Физический `DELETE`:** **запрещён всегда** (`RAISE EXCEPTION`) — любой снимок (`completed`, `completed_with_errors`, `cancelled` и рабочий `in_progress`, который закрывается переводом в `cancelled`) сохраняется в истории.
+   - **`INSERT` (создание нового снимка):** разрешено создавать новую запись **только** в рабочем статусе `status = 'in_progress'` (`is_complete = FALSE`, `is_active_baseline = FALSE`, `completed_at IS NULL`); прямая вставка строки сразу в закрытом статусе (`completed`, `completed_with_errors`, `cancelled`) **запрещена** (`RAISE EXCEPTION`), чтобы ни один снимок не мог обойти проверку счётчиков и охвата складов при закрытии.
    - **`UPDATE` при `OLD.status = 'in_progress'` (этап формирования и закрытия):**
      - пока `NEW.status = 'in_progress'`, разрешено обновление промежуточных счётчиков, `source_pagination_completed`, `note`, `updated_at`;
      - при **любом** переходе из `OLD.status = 'in_progress'` в закрытый статус (`NEW.status IN ('completed', 'completed_with_errors', 'cancelled')`) — в том же `UPDATE`, который закрывает снимок — триггер **обязательно** проверяет в БД точное совпадение всех четырёх счётчиков заголовка с фактическим составом строк `stock_snapshot_items` по `snapshot_id = NEW.id`:
@@ -576,7 +577,7 @@ erDiagram
 
 #### Разделение гарантий: PostgreSQL vs приложение/процесс импорта
 - **Гарантирует непосредственно PostgreSQL (`CHECK`, `UNIQUE`, `FK`, триггеры, транзакции):**
-  - неизменяемость зафиксированного снимка, его охвата складов и его строк (`INSERT`/`UPDATE`/`DELETE` заблокированы триггерами; физический `DELETE` запрещён; на `completed` + `is_complete = TRUE` разрешено только переключение `is_active_baseline` + `updated_at`);
+  - неизменяемость зафиксированного снимка, его охвата складов и его строк (`INSERT`/`UPDATE`/`DELETE` заблокированы триггерами; прямой `INSERT` сразу в закрытом статусе и физический `DELETE` запрещены; на `completed` + `is_complete = TRUE` разрешено только переключение `is_active_baseline` + `updated_at`);
   - ссылочную целостность складов (`stock_snapshot_warehouses` → `warehouses`), отсутствие дублей складов, сохранение пустых складов в охвате и невозможность записи строки `stock_snapshot_items` по складу вне охвата снимка (составной FK);
   - отсутствие дублей `(snapshot_id, warehouse_id, product_id)` и запрет нулевого `qty` при `capture_status <> 'ok'`;
   - неотрицательность счётчиков, равенство `processed = valid + missing + error`, точное совпадение всех четырёх счётчиков заголовка с фактическим составом строк `stock_snapshot_items` при **любом** закрытии снимка (`completed`, `completed_with_errors`, `cancelled`, включая `0/0/0/0` при отмене до обработки строк), а также наличие минимум одного склада в охвате для `completed`;
@@ -881,12 +882,12 @@ Server-to-server авторизация интернет-магазина (от�
 
 ### `customers` (Этап 1)
 Единый профиль покупателя без паролей/сессий сайта и без CRM-воронки.
-- `id UUID PK`, `full_name TEXT NOT NULL`, `phone_normalized TEXT NULL`, `email TEXT NULL`, `gender TEXT NULL` (`male`, `female`, `other`), `birthday DATE NULL`, `personal_discount_pct NUMERIC(5, 2) NULL`, `loyalty_bonus_balance NUMERIC(14, 2) NOT NULL DEFAULT 0`, `customer_group_code TEXT NULL`, `notes TEXT NULL`, `source TEXT NOT NULL`, `last_raw_record_id UUID NULL FK -> cloudshop_raw_records(id)`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
-- **Индексы:** `INDEX (phone_normalized) WHERE phone_normalized IS NOT NULL`; `INDEX (lower(email)) WHERE email IS NOT NULL`; `GIN (full_name gin_trgm_ops)` — поиск покупателя. *(Объединение профилей никогда не выполняется автоматически по совпадению имени.)*
+- `id UUID PK`, `full_name TEXT NOT NULL`, `phone_normalized TEXT NULL`, `email TEXT NULL`, `gender TEXT NULL` (`male`, `female`, `other`), `birthday DATE NULL`, `personal_discount_pct NUMERIC(5, 2) NULL`, `loyalty_bonus_balance NUMERIC(14, 2) NOT NULL DEFAULT 0`, `customer_group_code TEXT NULL`, `notes TEXT NULL`, `is_active BOOLEAN NOT NULL DEFAULT TRUE`, `archived_at TIMESTAMPTZ NULL`, `merged_into_customer_id UUID NULL FK -> customers(id)`, `source TEXT NOT NULL`, `last_raw_record_id UUID NULL FK -> cloudshop_raw_records(id)`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
+- **Индексы:** `INDEX (phone_normalized) WHERE phone_normalized IS NOT NULL`; `INDEX (lower(email)) WHERE email IS NOT NULL`; `GIN (full_name gin_trgm_ops)` — поиск покупателя; `INDEX (is_active)` — фильтрация активных профилей. *(Объединение профилей никогда не выполняется автоматически по совпадению имени; поля `archived_at` и `merged_into_customer_id` обеспечивают безопасную архивацию и будущее ручное объединение дублей без физического удаления.)*
 
 ### `customer_external_links` (Этап 1)
 - `id UUID PK`, `customer_id UUID NOT NULL FK -> customers(id) ON DELETE CASCADE`, `source TEXT NOT NULL` (`cloudshop`, `storefront`), `external_id TEXT NOT NULL`, `external_uuid TEXT NULL`, `created_at TIMESTAMPTZ`.
-- **Ограничения:** `UNIQUE (source, external_id)`.
+- **Ограничения и индексы:** `UNIQUE (source, external_id)` — каждый внешний ID принадлежит строго одному профилю ERP; `INDEX (customer_id, source)` — быстрый поиск внешних привязок профиля. *(Ограничение `UNIQUE (customer_id, source)` намеренно не ставится, чтобы при будущем ручном объединении двух дублей одного покупателя из CloudShop оба внешних ID оставались привязаны к основному профилю ERP и повторный импорт не пересоздавал архивный дубль.)*
 
 ### `customer_metrics` (Этап 2)
 Предрассчитанные показатели для аналитики покупателей.
