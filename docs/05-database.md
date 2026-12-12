@@ -1,7 +1,7 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.2  
+**Версия:** 0.3  
 **Статус:** Доработанный проект для согласования  
 **Основание:** `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.3), `03_FUNCTIONAL_MAP.md` (v0.2), `04_ARCHITECTURE.md` (v0.2)  
 **Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с разбивкой по этапам внедрения.
@@ -64,8 +64,9 @@ erDiagram
 erDiagram
     warehouses ||--o{ inventory_balances : tracks
     products ||--o{ inventory_balances : balanced
-    warehouses ||--o{ stock_snapshots : snapshots
-    products ||--o{ stock_snapshots : snapshot_item
+    stock_snapshots ||--o{ stock_snapshot_items : contains
+    warehouses ||--o{ stock_snapshot_items : snapshot_warehouse
+    products ||--o{ stock_snapshot_items : snapshot_product
     warehouses ||--o{ stock_movements : ledger
     products ||--o{ stock_movements : moved
     warehouses ||--o{ inventory_discrepancies : alerts
@@ -118,6 +119,7 @@ erDiagram
 erDiagram
     sync_runs ||--o{ cloudshop_raw_records : captures
     sync_runs ||--o{ cloudshop_import_results : logs
+    sync_runs ||--o{ stock_snapshots : produces
     cloudshop_raw_records ||--o{ cloudshop_import_results : processed_into
 
     analytics_calc_runs ||--o{ analytics_daily_product_metrics : produces
@@ -156,58 +158,59 @@ erDiagram
 | 19 | `product_suppliers` | Б. Каталог / Закупки | Поставщики товара, артикулы и сроки поставки | Этап 4 |
 | 20 | `warehouses` | В. Склад | Склады и торговые точки | Этап 1 |
 | 21 | `inventory_balances` | В. Склад | Оперативные остатки (`physical_qty`, `ledger_qty`, `reserved_qty`) | Этап 1 |
-| 22 | `stock_snapshots` | В. Склад | Начальные и контрольные снимки остатков | Этап 1 |
-| 23 | `stock_movements` | В. Склад | Неизменяемый журнал складских движений (`Stock Ledger`) | Этап 1 |
-| 24 | `stock_adjustments` | В. Склад | Документы списаний, корректировок и `/documents/changes` | Этап 1 / 4 |
-| 25 | `stock_adjustment_items` | В. Склад | Позиции списаний и корректировок | Этап 1 / 4 |
-| 26 | `inventory_discrepancies` | В. Склад | Расхождения: конфликты резервов и сверка учёта/импорта | Этап 1 / 3 |
-| 27 | `inventory_counts` | В. Склад | Документы инвентаризации | Этап 4 |
-| 28 | `inventory_count_items` | В. Склад | Позиции пересчёта инвентаризации | Этап 4 |
-| 29 | `stock_transfers` | В. Склад | Документы перемещений между складами | Этап 4 |
-| 30 | `stock_transfer_items` | В. Склад | Позиции перемещений | Этап 4 |
-| 31 | `suppliers` | Г. Закупки | Справочник поставщиков (контрагентов поступлений) | Этап 1 / 4 |
-| 32 | `purchase_orders` | Г. Закупки | Заказы поставщикам (упрощённые, без бюрократии) | Этап 4 |
-| 33 | `purchase_order_items` | Г. Закупки | Позиции заказов поставщикам | Этап 4 |
-| 34 | `purchase_receipts` | Г. Закупки | Документы поступлений (CloudShop и собственные) | Этап 1 / 4 |
-| 35 | `purchase_receipt_items` | Г. Закупки | Позиции поступлений и закупочные цены | Этап 1 / 4 |
-| 36 | `sales` | Д. Продажи | Фактические розничные и онлайн-продажи | Этап 1 / 4 |
-| 37 | `sale_items` | Д. Продажи | Строки продаж с ценой, скидкой и себестоимостью | Этап 1 / 4 |
-| 38 | `returns` | Д. Продажи | Возвраты от покупателей и возвраты поставщикам | Этап 1 / 4 |
-| 39 | `return_items` | Д. Продажи | Строки возвратов и решение по состоянию товара | Этап 1 / 4 |
-| 40 | `storefront_api_keys` | Е. Онлайн-магазин | Ключи server-to-server авторизации сайта | Этап 3 |
-| 41 | `online_orders` | Е. Онлайн-магазин | Онлайн-заказы (намерение, отдельно от продаж) | Этап 3 |
-| 42 | `online_order_items` | Е. Онлайн-магазин | Позиции онлайн-заказа и статус откладывания | Этап 3 |
-| 43 | `online_order_status_history` | Е. Онлайн-магазин | История статусов онлайн-заказа | Этап 3 |
-| 44 | `reservations` | Е. Онлайн-магазин | Онлайн-резервы (отдельно от движений склада) | Этап 3 |
-| 45 | `reservation_status_history` | Е. Онлайн-магазин | История изменений статусов и конфликтов резерва | Этап 3 |
-| 46 | `financial_accounts` | Ж. Финансы | Кассы и банковские счета | Этап 4 |
-| 47 | `financial_categories` | Ж. Финансы | Статьи доходов и расходов | Этап 4 |
-| 48 | `financial_obligations` | Ж. Финансы | Задолженности и предоплаты (взаиморасчёты) | Этап 4 |
-| 49 | `payments` | Ж. Финансы | Денежные движения (входящие, исходящие, переводы) | Этап 4 |
-| 50 | `payment_allocations` | Ж. Финансы | Разнесение платежей по обязательствам (M:N) | Этап 4 |
-| 51 | `financial_entries` | Ж. Финансы | Управленческие и налоговые начисления (P&L / Tax) | Этап 4 |
-| 52 | `tax_rules` | Ж. Финансы | Конфигурируемые налоговые правила и ставки | Этап 4 |
-| 53 | `customers` | З. Покупатели | Профиль покупателя (без авторизации сайта и CRM) | Этап 1 |
-| 54 | `customer_external_links` | З. Покупатели | Внешние ID покупателей (CloudShop, сайт) | Этап 1 |
-| 55 | `customer_metrics` | З. Покупатели | Предрассчитанные показатели покупателя | Этап 2 |
-| 56 | `sync_runs` | И. CloudShop / Worker | Журнал запусков синхронизации | Этап 1 |
-| 57 | `sync_cursors` | И. CloudShop / Worker | Курсоры и прогресс выгрузки истории | Этап 1 |
-| 58 | `cloudshop_raw_records` | И. CloudShop / Worker | Неизменяемые сырые JSON-ответы CloudShop | Этап 1 |
-| 59 | `cloudshop_import_results` | И. CloudShop / Worker | Результаты нормализации и ошибки по записям | Этап 1 |
-| 60 | `background_jobs` | И. CloudShop / Worker | Очередь фоновых задач (`SKIP LOCKED`) | Этап 1 |
-| 61 | `worker_heartbeats` | И. CloudShop / Worker | Heartbeat воркеров для раздельного мониторинга | Этап 1 |
-| 62 | `media_files` | К. Файлы | Метаданные файлов в хранилище с дедупликацией `sha256` | Этап 1 |
-| 63 | `product_images` | К. Файлы | Фото товаров и статус зеркалирования из CloudShop в S3 | Этап 1 |
-| 64 | `document_attachments` | К. Файлы | Привязка файлов/сканов к документам | Этап 1 / 4 |
-| 65 | `unmet_demand_entries` | Л. Аналитика | Быстрая фиксация неудовлетворённого спроса | Этап 2 |
-| 66 | `analytics_calc_runs` | Л. Аналитика | История, формулы и достоверность аналитических расчётов | Этап 1 / 2 |
-| 67 | `analytics_daily_product_metrics` | Л. Аналитика | Дневные агрегаты продаж, маржи и остатков | Этап 1 / 2 |
-| 68 | `analytics_assortment_snapshots` | Л. Аналитика | Срезы ABC/XYZ, оборачиваемости, прогноза дефицита | Этап 2 |
-| 69 | `product_relations` | Л. Аналитика | Связи товаров (статистика отдельно от техсовместимости) | Этап 5 |
-| 70 | `internal_notes` | Л. Аналитика | Внутренние аналитические заметки сотрудников | Этап 1 |
-| 71 | `cash_registers` | М. Касса | Кассовые аппараты (целевой этап) | Этап 5 |
-| 72 | `cash_shifts` | М. Касса | Кассовые смены | Этап 5 |
-| 73 | `cash_shift_operations` | М. Касса | Внесения и изъятия наличных по смене | Этап 5 |
+| 22 | `stock_snapshots` | В. Склад | Заголовок единого снимка остатков (статус, полнота, охват, запуск) | Этап 1 |
+| 23 | `stock_snapshot_items` | В. Склад | Позиции остатков внутри единого снимка по складам и товарам | Этап 1 |
+| 24 | `stock_movements` | В. Склад | Неизменяемый журнал складских движений (`Stock Ledger`) | Этап 1 |
+| 25 | `stock_adjustments` | В. Склад | Документы списаний, корректировок и `/documents/changes` | Этап 1 / 4 |
+| 26 | `stock_adjustment_items` | В. Склад | Позиции списаний и корректировок | Этап 1 / 4 |
+| 27 | `inventory_discrepancies` | В. Склад | Расхождения: конфликты резервов и сверка учёта/импорта | Этап 1 / 3 |
+| 28 | `inventory_counts` | В. Склад | Документы инвентаризации | Этап 4 |
+| 29 | `inventory_count_items` | В. Склад | Позиции пересчёта инвентаризации | Этап 4 |
+| 30 | `stock_transfers` | В. Склад | Документы перемещений между складами | Этап 4 |
+| 31 | `stock_transfer_items` | В. Склад | Позиции перемещений | Этап 4 |
+| 32 | `suppliers` | Г. Закупки | Справочник поставщиков (контрагентов поступлений) | Этап 1 / 4 |
+| 33 | `purchase_orders` | Г. Закупки | Заказы поставщикам (упрощённые, без бюрократии) | Этап 4 |
+| 34 | `purchase_order_items` | Г. Закупки | Позиции заказов поставщикам | Этап 4 |
+| 35 | `purchase_receipts` | Г. Закупки | Документы поступлений (CloudShop и собственные) | Этап 1 / 4 |
+| 36 | `purchase_receipt_items` | Г. Закупки | Позиции поступлений и закупочные цены | Этап 1 / 4 |
+| 37 | `sales` | Д. Продажи | Фактические розничные и онлайн-продажи | Этап 1 / 4 |
+| 38 | `sale_items` | Д. Продажи | Строки продаж с ценой, скидкой и себестоимостью | Этап 1 / 4 |
+| 39 | `returns` | Д. Продажи | Возвраты от покупателей и возвраты поставщикам | Этап 1 / 4 |
+| 40 | `return_items` | Д. Продажи | Строки возвратов и решение по состоянию товара | Этап 1 / 4 |
+| 41 | `storefront_api_keys` | Е. Онлайн-магазин | Ключи server-to-server авторизации сайта | Этап 3 |
+| 42 | `online_orders` | Е. Онлайн-магазин | Онлайн-заказы (намерение, отдельно от продаж) | Этап 3 |
+| 43 | `online_order_items` | Е. Онлайн-магазин | Позиции онлайн-заказа и статус откладывания | Этап 3 |
+| 44 | `online_order_status_history` | Е. Онлайн-магазин | История статусов онлайн-заказа | Этап 3 |
+| 45 | `reservations` | Е. Онлайн-магазин | Онлайн-резервы (отдельно от движений склада) | Этап 3 |
+| 46 | `reservation_status_history` | Е. Онлайн-магазин | История изменений статусов и конфликтов резерва | Этап 3 |
+| 47 | `financial_accounts` | Ж. Финансы | Кассы и банковские счета | Этап 4 |
+| 48 | `financial_categories` | Ж. Финансы | Статьи доходов и расходов | Этап 4 |
+| 49 | `financial_obligations` | Ж. Финансы | Задолженности и предоплаты (взаиморасчёты) | Этап 4 |
+| 50 | `payments` | Ж. Финансы | Денежные движения (входящие, исходящие, переводы) | Этап 4 |
+| 51 | `payment_allocations` | Ж. Финансы | Разнесение платежей по обязательствам (M:N) | Этап 4 |
+| 52 | `financial_entries` | Ж. Финансы | Управленческие и налоговые начисления (P&L / Tax) | Этап 4 |
+| 53 | `tax_rules` | Ж. Финансы | Конфигурируемые налоговые правила и ставки | Этап 4 |
+| 54 | `customers` | З. Покупатели | Профиль покупателя (без авторизации сайта и CRM) | Этап 1 |
+| 55 | `customer_external_links` | З. Покупатели | Внешние ID покупателей (CloudShop, сайт) | Этап 1 |
+| 56 | `customer_metrics` | З. Покупатели | Предрассчитанные показатели покупателя | Этап 2 |
+| 57 | `sync_runs` | И. CloudShop / Worker | Журнал запусков синхронизации | Этап 1 |
+| 58 | `sync_cursors` | И. CloudShop / Worker | Курсоры и прогресс выгрузки истории | Этап 1 |
+| 59 | `cloudshop_raw_records` | И. CloudShop / Worker | Неизменяемые сырые JSON-ответы CloudShop | Этап 1 |
+| 60 | `cloudshop_import_results` | И. CloudShop / Worker | Результаты нормализации и ошибки по записям | Этап 1 |
+| 61 | `background_jobs` | И. CloudShop / Worker | Очередь фоновых задач (`SKIP LOCKED`) | Этап 1 |
+| 62 | `worker_heartbeats` | И. CloudShop / Worker | Heartbeat воркеров для раздельного мониторинга | Этап 1 |
+| 63 | `media_files` | К. Файлы | Метаданные файлов в хранилище с дедупликацией `sha256` | Этап 1 |
+| 64 | `product_images` | К. Файлы | Фото товаров и статус зеркалирования из CloudShop в S3 | Этап 1 |
+| 65 | `document_attachments` | К. Файлы | Привязка файлов/сканов к документам | Этап 1 / 4 |
+| 66 | `unmet_demand_entries` | Л. Аналитика | Быстрая фиксация неудовлетворённого спроса | Этап 2 |
+| 67 | `analytics_calc_runs` | Л. Аналитика | История, формулы и достоверность аналитических расчётов | Этап 1 / 2 |
+| 68 | `analytics_daily_product_metrics` | Л. Аналитика | Дневные агрегаты продаж, маржи и остатков | Этап 1 / 2 |
+| 69 | `analytics_assortment_snapshots` | Л. Аналитика | Срезы ABC/XYZ, оборачиваемости, прогноза дефицита | Этап 2 |
+| 70 | `product_relations` | Л. Аналитика | Связи товаров (статистика отдельно от техсовместимости) | Этап 5 |
+| 71 | `internal_notes` | Л. Аналитика | Внутренние аналитические заметки сотрудников | Этап 1 |
+| 72 | `cash_registers` | М. Касса | Кассовые аппараты (целевой этап) | Этап 5 |
+| 73 | `cash_shifts` | М. Касса | Кассовые смены | Этап 5 |
+| 74 | `cash_shift_operations` | М. Касса | Внесения и изъятия наличных по смене | Этап 5 |
 | VIEW | `v_documents_registry` | Представление | Единый реестр документов поверх профильных таблиц | Этап 1 / 4 |
 
 ---
@@ -452,7 +455,7 @@ erDiagram
 | `warehouse_id` | `UUID` | `NOT NULL, FK -> warehouses(id)` | Склад |
 | `product_id` | `UUID` | `NOT NULL, FK -> products(id)` | Товар |
 | `physical_qty` | `NUMERIC(14, 3)` | `NOT NULL DEFAULT 0` | Актуальный физический остаток (в переходный период — из CloudShop; после контролируемого cutover — равен `ledger_qty`) |
-| `ledger_qty` | `NUMERIC(14, 3)` | `NOT NULL DEFAULT 0` | Расчётный остаток (`initial_snapshot + SUM(stock_movements)`) для контроля расхождений |
+| `ledger_qty` | `NUMERIC(14, 3)` | `NOT NULL DEFAULT 0` | Расчётный остаток (от действующего завершённого полного базового снимка `stock_snapshots` + `SUM(stock_movements)`) для контроля расхождений |
 | `reserved_qty` | `NUMERIC(14, 3)` | `NOT NULL DEFAULT 0, CHECK (reserved_qty >= 0)` | Сумма активных/подтверждённых онлайн-резервов ERP |
 | `pending_external_outflow_qty` | `NUMERIC(14, 3)` | `NOT NULL DEFAULT 0, CHECK (pending_external_outflow_qty >= 0)` | Онлайн-реализации ERP (`channel = 'online_store'`), уже отгруженные/снятые с резерва в ERP, но ещё не подтверждённые в `physical_qty` CloudShop (в переходном режиме; после cutover всегда `0`) |
 | `external_synced_at` | `TIMESTAMPTZ` | `NULL` | Время последнего успешного и валидного обновления остатка из CloudShop |
@@ -470,23 +473,65 @@ erDiagram
   - `INDEX (warehouse_id) WHERE physical_qty <> ledger_qty` — мгновенное выявление расхождений с журналом движений;
   - `INDEX (warehouse_id, external_sync_status) WHERE external_sync_status <> 'ok'` — контроль сомнительных/неподтверждённых остатков.
 
-### `stock_snapshots` (Этап 1)
-Начальный снимок остатков на дату подключения ERP и контрольные срезы (не подменяют собой историю движений).
+### `stock_snapshots` и `stock_snapshot_items` (Этап 1)
+Единая модель «заголовок снимка + строки позиций» для фиксации начального снимка остатков на дату подключения ERP (`initial_cloudshop`), периодических контрольных срезов (`periodic_checkpoint`) и контрольного снимка перехода (`transition_cutover`). Снимок не подменяет собой историю движений `stock_movements`.
+
+#### Заголовок единого снимка — `stock_snapshots`
 
 | Поле | Тип | Ограничения | Описание |
 |---|---|---|---|
-| `id` | `UUID` | `PK` | ID записи снимка |
+| `id` | `UUID` | `PK` | Единый идентификатор снимка остатков |
+| `snapshot_type` | `TEXT` | `NOT NULL` | `initial_cloudshop` \| `periodic_checkpoint` \| `transition_cutover` |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'in_progress'` | `in_progress` (формируется) \| `completed` (завершён) \| `completed_with_errors` (завершён с ошибками/пропусками) \| `cancelled` (отменён) |
+| `source` | `TEXT` | `NOT NULL` | `cloudshop` \| `erp` |
+| `warehouse_ids` | `JSONB` | `NOT NULL` | Список `UUID` складов, включённых в контур снимка (позволяет определить охват складов даже при отсутствии строк) |
+| `started_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Дата и время начала формирования снимка |
+| `completed_at` | `TIMESTAMPTZ` | `NULL` | Дата и время фиксации завершённого снимка (временная граница отсечки для сверки со `stock_movements`) |
+| `is_complete` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Подтверждённая полнота снимка (`TRUE` только при завершении всех страниц/запросов без обрывов и при `missing_items_count = 0` и `error_items_count = 0`) |
+| `is_active_baseline` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Признак действующей базовой исходной точки складского учёта |
+| `expected_items_count` | `INTEGER` | `NULL` | Ожидаемое количество позиций `(склад × товар)` в охвате снимка (если известно на момент запуска) |
+| `processed_items_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Общее число обработанных записей |
+| `valid_items_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Число позиций с подтверждённым остатком (`capture_status = 'ok'`) |
+| `missing_items_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Число позиций, по которым товар или склад отсутствовал в ответе CloudShop (не приравнивается к нулю) |
+| `error_items_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Число позиций с ошибкой схемы или обработки |
+| `sync_run_id` | `UUID` | `NULL, FK -> sync_runs(id)` | Связь с общим запуском импорта/синхронизации |
+| `created_by_user_id` | `UUID` | `NULL, FK -> users(id)` | Инициатор (для ручного контрольного среза или процедуры `transition_cutover`) |
+| `note` | `TEXT` | `NULL` | Комментарий, причина ошибок или отмены |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Время создания заголовка |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Время последнего обновления статуса |
+
+- **Ограничения и индексы `stock_snapshots`:**
+  - `CHECK (NOT is_active_baseline OR (status = 'completed' AND is_complete = TRUE))` — **жёсткая гарантия БД**: неполный или неуспешный снимок не может стать действующей исходной точкой складского учёта;
+  - `CHECK (status <> 'completed' OR completed_at IS NOT NULL)`;
+  - частичный `UNIQUE (snapshot_type) WHERE snapshot_type IN ('initial_cloudshop', 'transition_cutover') AND is_active_baseline = TRUE` — не более одного действующего базового начального снимка и не более одного действующего снимка cutover; при этом неуспешная/неполная попытка (`completed_with_errors`, `cancelled`) не блокирует повторное чистое снятие новым снимком с новым `id`;
+  - частичный `UNIQUE (snapshot_type) WHERE status = 'in_progress'` — защита от параллельного формирования двух конкурирующих снимков одного типа;
+  - `INDEX (snapshot_type, status, started_at DESC)` — поиск действующего снимка и истории всех попыток;
+  - `INDEX (sync_run_id) WHERE sync_run_id IS NOT NULL`.
+
+#### Строки позиций снимка — `stock_snapshot_items`
+
+| Поле | Тип | Ограничения | Описание |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | ID строки снимка |
+| `snapshot_id` | `UUID` | `NOT NULL, FK -> stock_snapshots(id) ON DELETE RESTRICT` | Ссылка на единый снимок остатков |
 | `warehouse_id` | `UUID` | `NOT NULL, FK -> warehouses(id)` | Склад |
 | `product_id` | `UUID` | `NOT NULL, FK -> products(id)` | Товар |
-| `snapshot_type` | `TEXT` | `NOT NULL` | `initial_cloudshop` \| `periodic_checkpoint` \| `transition_cutover` |
-| `qty` | `NUMERIC(14, 3)` | `NOT NULL` | Зафиксированный остаток |
+| `qty` | `NUMERIC(14, 3)` | `NULL` | Зафиксированный остаток (`NULL`, если `capture_status <> 'ok'` — отсутствие товара или склада в ответе CloudShop **не** подменяется нулём) |
+| `capture_status` | `TEXT` | `NOT NULL DEFAULT 'ok'` | `ok` \| `missing_warehouse_in_payload` \| `missing_product_in_payload` \| `invalid_payload` |
 | `unit_cost` | `NUMERIC(14, 2)` | `NULL` | Учётная себестоимость на дату снимка (если известна) |
-| `snapshot_at` | `TIMESTAMPTZ` | `NOT NULL` | Дата/время снимка |
-| `sync_run_id` | `UUID` | `NULL, FK -> sync_runs(id)` | Запуск импорта |
-| `source` | `TEXT` | `NOT NULL` | `cloudshop` \| `erp` |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Когда записано |
+| `raw_payload_id` | `UUID` | `NULL, FK -> cloudshop_raw_records(id)` | Ссылка на сырой JSON ответа CloudShop для прослеживаемости |
+| `note` | `TEXT` | `NULL` | Детали пропуска или ошибки по позиции |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Время фиксации строки |
 
-- **Ограничения и индексы:** частичный `UNIQUE (warehouse_id, product_id) WHERE snapshot_type = 'initial_cloudshop'`; `INDEX (warehouse_id, product_id, snapshot_at DESC)`.
+- **Ограничения и индексы `stock_snapshot_items`:**
+  - `CHECK ((capture_status = 'ok' AND qty IS NOT NULL) OR (capture_status <> 'ok' AND qty IS NULL))` — запрещает подмену отсутствующей позиции фиктивным нулём;
+  - `UNIQUE (snapshot_id, warehouse_id, product_id)` — защита от дублей внутри одного снимка при ретрае страницы;
+  - `INDEX (snapshot_id, capture_status)` — быстрый отбор проблемных или отсутствующих в ответе позиций снимка;
+  - `INDEX (warehouse_id, product_id, snapshot_id)` — получение базового значения по конкретному товару и складу.
+
+- **Правила неизменяемости и использования:**
+  - После перевода `stock_snapshots.status` в `'completed'` (и тем более при `is_active_baseline = TRUE`) заголовок и все его строки в `stock_snapshot_items` считаются **неизменяемыми**: повторный запуск импорта не создаёт дублей и не модифицирует зафиксированный снимок.
+  - Если снимок завершился со статусом `completed_with_errors` или `cancelled`, он остаётся в истории для аудита, но `is_active_baseline` остаётся `FALSE` — такой снимок **не используется** как исходная точка расчёта `ledger_qty` и не допускает переход `transition_cutover`.
 
 ### `stock_movements` (Этап 1)
 **Главный неизменяемый журнал складских движений (`Stock Ledger`).** Записи не удаляются и не редактируются задним числом.
@@ -906,7 +951,7 @@ Server-to-server авторизация интернет-магазина (от�
 | 4 | Возврат → Исходная продажа / поступление → Обратное движение | `sales` `1:N` `returns` (`customer_return`); `purchase_receipts` `1:N` `returns` (`supplier_return`); `returns` `1:N` `stock_movements` (только для позиций с `restock_decision = 'restock'` или возврата поставщику) | Если товар вернулся бракованным (`damaged` + `write_off`), он не смешивается с годным остатком. |
 | 5 | Товар → Внутренний каталог ↔ Витрина сайта | `products` `1:0..1` `product_storefront`; `products` `1:N` `product_images` `N:1` `media_files`; `products` `1:N` `product_external_links` | Воркер CloudShop обновляет только `products`/`product_images`, никогда не касаясь `product_storefront`. |
 | 6 | Импортированные данные ↔ Сырой JSON CloudShop | `cloudshop_raw_records` `1:N` `cloudshop_import_results`; `products`/`sales`/`purchase_receipts`/`returns`/`stock_movements` `N:1` `cloudshop_raw_records` (через `raw_payload_id` / `last_raw_record_id`) | Хранит полную прослеживаемость до исходного ответа API без перезаписи прошлых снимков. |
-| 7 | Остатки ↔ Начальный снимок ↔ Журнал движений | `warehouses × products` `1:1` `inventory_balances`; `1:N` `stock_snapshots`; `1:N` `stock_movements` | `inventory_balances.ledger_qty` проверяется относительно `initial_snapshot + SUM(stock_movements.qty_delta)`; расхождение с `physical_qty` фиксируется в `inventory_discrepancies`. |
+| 7 | Остатки ↔ Начальный снимок ↔ Журнал движений | `warehouses × products` `1:1` `inventory_balances`; `sync_runs` `1:N` `stock_snapshots` `1:N` `stock_snapshot_items`; `warehouses × products` `1:N` `stock_movements` | `inventory_balances.ledger_qty` проверяется относительно действующего завершённого полного базового снимка (`stock_snapshots.is_active_baseline = TRUE` → `stock_snapshot_items`) `+ SUM(stock_movements.qty_delta)`; неполный или неуспешный снимок базой не становится; расхождение с `physical_qty` фиксируется в `inventory_discrepancies`. |
 | 8 | Документы ↔ Файлы ↔ Аудит | Любой документ `1:N` `document_attachments` `N:1` `media_files`; любой документ `1:N` `audit_logs` (через пару `(entity_type, entity_id)`) | Единая схема вложений и аудита без создания «супер-таблицы документов». |
 
 ---
@@ -972,6 +1017,17 @@ Server-to-server авторизация интернет-магазина (от�
 ### 6.6. Оформление возврата покупателя (Этап 4)
 1. В одной транзакции: создание/проведение `returns` (`customer_return`) → для строк с `restock_decision = 'restock'` создание `stock_movements` (`customer_return`, `qty_delta > 0`) → создание обратного финансового обязательства и (при выдаче денег) `payments` (`outflow`) → корректирующая запись в `financial_entries` (`refund_adjustment`) + `audit_logs`.
 
+### 6.7. Формирование и фиксация единого снимка остатков (Этап 1 / Cutover)
+1. **Начальный снимок CloudShop (`initial_cloudshop`, Этап 1):**
+   - Перед запуском проверяется, существует ли уже завершённый активный снимок (`snapshot_type = 'initial_cloudshop'`, `is_active_baseline = TRUE`). Если такой снимок уже зафиксирован, повторный запуск импорта **не создаёт дублей и не модифицирует его**.
+   - В начале первичной выгрузки создаётся заголовок `stock_snapshots` (`status = 'in_progress'`, `sync_run_id`, `warehouse_ids`, `started_at = now()`, `expected_items_count`).
+   - По каждой полученной позиции каталога в `stock_snapshot_items` записывается строка с `ON CONFLICT (snapshot_id, warehouse_id, product_id) DO NOTHING`: при явном значении остатка в `stock` CloudShop — `capture_status = 'ok'` и `qty = <значение>`; при отсутствии склада или товара в ответе CloudShop — `capture_status = 'missing_warehouse_in_payload'` / `'missing_product_in_payload'` и `qty = NULL` (без автоматического обнуления); при ошибке схемы/парсинга — `capture_status = 'invalid_payload'` и `qty = NULL`.
+   - По завершении обхода всех страниц каталога вычисляются итоговые счётчики (`processed_items_count`, `valid_items_count`, `missing_items_count`, `error_items_count`):
+     - если все страницы пройдены без обрывов и `missing_items_count = 0` и `error_items_count = 0`, в одной транзакции заголовок переводится в `status = 'completed'`, `is_complete = TRUE`, `is_active_baseline = TRUE`, `completed_at = now()`, и только после этого подтверждённый снимок становится исходной точкой отсчёта для `inventory_balances.ledger_qty` и сверки со `stock_movements`;
+     - при любом обрыве пагинации, ошибке API или наличии позиций с `capture_status <> 'ok'` снимок завершается со статусом `completed_with_errors` (или `cancelled`), `is_complete = FALSE`, `is_active_baseline = FALSE` — такой снимок **не признаётся** базовой точкой учёта, остаётся в истории для диагностики, а после устранения проблемы выполняется новый чистый запуск с новым `snapshot_id`.
+2. **Связь со `stock_movements`:** контрольный расчёт `ledger_qty` опирается исключительно на активный завершённый полный базовый снимок (`is_active_baseline = TRUE`) и движения `stock_movements`, произошедшие после границы `completed_at` (либо полную верифицированную историю движений с контрольной сверкой на `completed_at`). Пока действующий базовый снимок не зафиксирован, расхождения `physical_qty <> ledger_qty` помечаются как неподтверждённые базой.
+3. **Снимок перехода CloudShop → ERP (`transition_cutover`):** перед переключением `erp_accounting_mode` на `'erp_master'` формируется единый снимок `snapshot_type = 'transition_cutover'` по всем активным складам и товарам (после полной сверки, разбора расхождений и при `pending_external_outflow_qty = 0`). Переключение разрешается только после перевода этого снимка в `status = 'completed'`, `is_complete = TRUE`, `is_active_baseline = TRUE` в рамках контролируемой процедуры cutover с записью в `audit_logs`.
+
 ---
 
 # 7. Механизмы идемпотентности и транзакционной целостности
@@ -980,6 +1036,7 @@ Server-to-server авторизация интернет-магазина (от�
 |---|---|---|
 | Идемпотентность импорта CloudShop и движений | `UNIQUE (source, external_id)` на `categories`, `warehouses`, `suppliers`, `product_external_links`, `customer_external_links`, `purchase_receipts`, `sales`, `returns`, `stock_adjustments`, `stock_movements` (с поддержкой `native_movement_id` или `composite_fingerprint`); изменение `inventory_balances.ledger_qty` только при фактическом `RETURNING` новой строки `stock_movements` | Исключает дубли и повторное изменение остатка при повторных прогонах и перекрывающихся окнах синхронизации |
 | Неизменяемость сырых снимков | `UNIQUE (source, entity_type, external_id, payload_hash)` на `cloudshop_raw_records` | Не перезаписывает историю JSON и не плодит копии неизменившихся объектов |
+| Целостность и неизменяемость снимков остатков | `stock_snapshots` + `stock_snapshot_items`: `CHECK (NOT is_active_baseline OR (status = 'completed' AND is_complete = TRUE))`, `UNIQUE (snapshot_type) WHERE is_active_baseline = TRUE`, `UNIQUE (snapshot_id, warehouse_id, product_id)`, `CHECK` на `qty IS NULL` при `capture_status <> 'ok'` | Не допускает признания неполного снимка исходной точкой учёта, защищает зафиксированный снимок от перезаписи и дублей, не приравнивает отсутствующие товары CloudShop к нулю |
 | Идемпотентность онлайн-заказов | `UNIQUE (source, external_order_id)` + `UNIQUE (idempotency_key)` на `online_orders`, `UNIQUE (online_order_item_id)` на `reservations` | Защищает от двойного создания заказа и двойного резерва при сетевых ретраях сайта |
 | Защита от двойного проведения | `UNIQUE (document_type, document_id, document_item_id, movement_type)` на `stock_movements` + блокировка строки документа `FOR UPDATE` перед переводом в `posted` | Невозможно дважды списать или оприходовать один документ |
 | Защита от гонок, дублей строк и deadlock в резервах | Предварительная агрегация позиций заказа по `product_id` + `SELECT ... FROM inventory_balances WHERE warehouse_id = $1 AND product_id = ANY($2) ORDER BY product_id FOR UPDATE` + учёт `pending_external_outflow_qty` и `external_sync_status = 'ok'` + ретрай (до 3 попыток) при `40P01` | Исключает оверселл, обход лимита повторяющимися строками, возврат отгруженного товара в продажу и deadlock |
@@ -991,7 +1048,7 @@ Server-to-server авторизация интернет-магазина (от�
 
 | Категория данных | Политика удаления | Хранение истории |
 |---|---|---|
-| Проведённые документы (`sales`, `purchase_receipts`, `returns`, `stock_adjustments`, `inventory_counts`, `payments`), `stock_movements`, `financial_entries`, `audit_logs`, `cloudshop_raw_records`, `product_price_history`, `stock_snapshots` | **Физическое удаление ЗАПРЕЩЕНО** (на уровне бизнес-логики и `ON DELETE RESTRICT`) | Полная неизменяемая история; исправления только корректирующими/компенсирующими документами |
+| Проведённые документы (`sales`, `purchase_receipts`, `returns`, `stock_adjustments`, `inventory_counts`, `payments`), `stock_movements`, `financial_entries`, `audit_logs`, `cloudshop_raw_records`, `product_price_history`, `stock_snapshots`, `stock_snapshot_items` | **Физическое удаление ЗАПРЕЩЕНО** (на уровне бизнес-логики и `ON DELETE RESTRICT`) | Полная неизменяемая история; неуспешные/отменённые попытки снимков сохраняются для аудита с `is_active_baseline = FALSE`; исправления только корректирующими/компенсирующими документами |
 | Черновики документов (`status = 'draft'`) без связанных движений | Допустимо физическое удаление по отдельному праву `documents.delete_draft` | Факт удаления фиксируется в `audit_logs` |
 | Справочники (`products`, `categories`, `suppliers`, `customers`, `warehouses`, `users`, `financial_accounts`) | **Только архивация** (`is_active = FALSE`, `archived_at`), при удалении товара в CloudShop — `is_deleted_externally = TRUE` | История продаж, закупок и цен ссылается на запись без нарушения ссылочной целостности |
 | Витринные данные и связи (`product_tag_links`, `product_attribute_values`) | Допустимо обновление/удаление связей | Критические изменения логируются в `audit_logs` |
@@ -1003,10 +1060,10 @@ Server-to-server авторизация интернет-магазина (от�
 
 Очерёдность Этапа 2 и Этапа 3 может меняться в зависимости от даты запуска интернет-магазина.
 
-- **Этап 1 — Фундамент, каталог, импорт CloudShop, склад, аудит, очередь и базовая аналитика (43 таблицы):**
+- **Этап 1 — Фундамент, каталог, импорт CloudShop, склад, аудит, очередь и базовая аналитика (44 таблицы):**
   - Доступ и настройки (8): `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions`, `audit_logs`, `system_settings`.
   - Каталог и файлы (10): `categories`, `product_tags`, `product_tag_links`, `products`, `product_barcodes`, `product_external_links`, `product_price_history`, `media_files`, `product_images`, `document_attachments`.
-  - Склад и импортированные операции (16): `warehouses`, `inventory_balances`, `stock_snapshots`, `stock_movements`, `stock_adjustments`, `stock_adjustment_items`, `inventory_discrepancies`, `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`.
+  - Склад и импортированные операции (17): `warehouses`, `inventory_balances`, `stock_snapshots`, `stock_snapshot_items`, `stock_movements`, `stock_adjustments`, `stock_adjustment_items`, `inventory_discrepancies`, `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`.
   - Импорт CloudShop, воркер и базовая аналитика (9): `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `analytics_calc_runs`, `analytics_daily_product_metrics`, `internal_notes` + начальная версия `v_documents_registry`.
 - **Этап 2 — Расширенная аналитика и контроль качества данных (+3 таблицы):**
   - `analytics_assortment_snapshots`, `customer_metrics`, `unmet_demand_entries`.
@@ -1039,7 +1096,7 @@ Server-to-server авторизация интернет-магазина (от�
 ### 10.3. Выявленные несоответствия / уточнения относительно Документов 01–04 (зафиксированы явно)
 1. **Заказы поставщикам vs упрощённые закупки (`03_FUNCTIONAL_MAP.md` п. 6.2 vs требования к простоте закупок):** в Документе 03 предусмотрены «Заказы поставщикам», при этом требуется не переусложнять procurement. В модели сохранена простая таблица `purchase_orders` (Этап 4, без многоступенчатых согласований), а `purchase_receipts.purchase_order_id` сделан опциональным — поступления можно оформлять как по заказу, так и напрямую.
 2. **Уникальность артикулов и штрихкодов (`02_BUSINESS_PROCESSES.md` п. 2.3):** поскольку артикулы и штрихкоды не гарантированно уникальны в CloudShop, в `products` и `product_barcodes` намеренно **не ставится** глобальный `UNIQUE` на `sku` и `barcode` (только обычные индексы для быстрого поиска), а единственным жёстким ключом импорта выступает `product_external_links(source, external_id)`.
-3. **Разделение `physical_qty` и `ledger_qty` и контролируемая процедура переключения CloudShop → ERP (`02_BUSINESS_PROCESSES.md` п. 1.2, 3.1–3.3 и `04_ARCHITECTURE.md` п. 6.3):** в переходный период CloudShop является мастером физических остатков, но ERP параллельно строит собственный `Stock Ledger`. Чтобы эти требования не конфликтовали, в `inventory_balances` разведены `physical_qty`, `ledger_qty` и `pending_external_outflow_qty`. Переключение источника истины (`system_settings.erp_accounting_mode`: `'cloudshop_transition' -> 'erp_master'`) **не привязано к номеру этапа разработки** и не происходит автоматически: оно выполняется **отдельной контролируемой процедурой cutover** (с созданием контрольного снимка `stock_snapshots.snapshot_type = 'transition_cutover'` и записью в `audit_logs`) только после полной сверки физических остатков, проверки полноты складского журнала, устранения или явного документирования всех открытых расхождений, обнуления `pending_external_outflow_qty` и подтверждения готовности ERP вести складской учёт самостоятельно.
+3. **Разделение `physical_qty` и `ledger_qty` и контролируемая процедура переключения CloudShop → ERP (`02_BUSINESS_PROCESSES.md` п. 1.2, 3.1–3.3 и `04_ARCHITECTURE.md` п. 6.3):** в переходный период CloudShop является мастером физических остатков, но ERP параллельно строит собственный `Stock Ledger`. Чтобы эти требования не конфликтовали, в `inventory_balances` разведены `physical_qty`, `ledger_qty` и `pending_external_outflow_qty`. Переключение источника истины (`system_settings.erp_accounting_mode`: `'cloudshop_transition' -> 'erp_master'`) **не привязано к номеру этапа разработки** и не происходит автоматически: оно выполняется **отдельной контролируемой процедурой cutover** (с формированием и фиксацией завершённого полного единого снимка `stock_snapshots` + `stock_snapshot_items` с `snapshot_type = 'transition_cutover'`, `status = 'completed'`, `is_complete = TRUE`, `is_active_baseline = TRUE` и записью в `audit_logs`) только после полной сверки физических остатков, проверки полноты складского журнала, устранения или явного документирования всех открытых расхождений, обнуления `pending_external_outflow_qty` и подтверждения готовности ERP вести складской учёт самостоятельно.
 
 ---
 
@@ -1053,3 +1110,7 @@ Server-to-server авторизация интернет-магазина (от�
 6. **Движения, поступившие задним числом (`stock_movements`, `6.1`):** добавлен порядок хронологического индекса `(product_id, warehouse_id, occurred_at ASC, created_at ASC, id ASC)` и регламент пересчёта контрольной цепочки и регистрации расхождений без изменения ранее сохранённой истории.
 7. **Контролируемый cutover CloudShop → ERP (`10.3`):** отвязан от номера этапа разработки; переключение оформляется отдельной процедурой после сверки остатков, журнала и расхождений.
 8. **Достоверность аналитических показателей (`analytics_calc_runs`, `analytics_assortment_snapshots`, `10.2`):** без создания новой подсистемы добавлены `history_days_available` и `reliability_status` (`reliable` | `partial_history` | `insufficient_data`) с запретом выдачи уверенных рекомендаций при недостатке истории.
+
+## Изменения в версии 0.3
+
+1. **Целостность единого снимка остатков (`stock_snapshots` + `stock_snapshot_items`, `2.2`, `2.4`, `3`, `4В`, `5`, `6.7`, `7`, `8`, `9`, `10.3`):** плоская таблица строк снимка разделена на заголовок единого снимка `stock_snapshots` (единый `id`, `started_at`/`completed_at`, охват `warehouse_ids`, статус выполнения `in_progress` | `completed` | `completed_with_errors` | `cancelled`, метрики полноты и `is_complete`, флаг `is_active_baseline`, связь с `sync_run_id`) и позиции `stock_snapshot_items` (`snapshot_id`, `warehouse_id`, `product_id`, `qty NULL`, `capture_status`, `raw_payload_id`). Введены ограничения БД, запрещающие признание неполного/неуспешного снимка базовой точкой учёта, защищающие зафиксированный снимок от дублей и перезаписи и исключающие автоматическое приравнивание отсутствующего товара/склада CloudShop к нулевому остатку (всего 74 таблицы + `v_documents_registry`, Этап 1 — 44 таблицы).
