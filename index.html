@@ -1,18 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>My Google AI Studio App</title>
-    <meta name="description" content="An application built with Google AI Studio." />
-    <meta property="og:title" content="My Google AI Studio App" />
-    <meta property="og:description" content="An application built with Google AI Studio." />
+    <title>GUNSLINGER ERP</title>
+    <meta
+      name="description"
+      content="Облачная система управления розничным магазином, складским учётом, закупками, продажами, финансами и аналитикой GUNSLINGER."
+    />
+    <meta property="og:title" content="GUNSLINGER ERP" />
+    <meta
+      property="og:description"
+      content="Облачная система управления розничным магазином, складским учётом, закупками, продажами, финансами и аналитикой GUNSLINGER."
+    />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('gunslinger_erp_theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

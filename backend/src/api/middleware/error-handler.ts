@@ -1,0 +1,86 @@
+import type { NextFunction, Request, Response } from 'express';
+import { ZodError } from 'zod';
+import type { ApiErrorEnvelope } from '../../../../shared/types.ts';
+import { DatabaseError } from '../../infrastructure/database/pool.ts';
+import { logger } from '../../infrastructure/logging/logger.ts';
+import { AppError } from '../../services/auth.service.ts';
+import type { RequestWithContext } from './request-context.ts';
+
+export function errorHandlerMiddleware(
+  err: unknown,
+  req: RequestWithContext,
+  res: Response,
+  _next: NextFunction,
+): void {
+  const requestId = req.requestId;
+
+  if (err instanceof ZodError) {
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Некорректные входные данные',
+        details: err.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+        requestId,
+      },
+    };
+    res.status(400).json(body);
+    return;
+  }
+
+  if (err instanceof AppError) {
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: err.code,
+        message: err.message,
+        ...(err.details !== undefined ? { details: err.details } : {}),
+        requestId,
+      },
+    };
+    res.status(err.statusCode).json(body);
+    return;
+  }
+
+  if (err instanceof DatabaseError) {
+    logger.error('Sanitized database error returned to client', {
+      requestId,
+      code: err.code,
+      error: err,
+    });
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: err.code,
+        message: err.message,
+        requestId,
+      },
+    };
+    res.status(503).json(body);
+    return;
+  }
+
+  logger.error('Unhandled server error', {
+    requestId,
+    method: req.method,
+    path: req.path,
+    error: err,
+  });
+
+  const body: ApiErrorEnvelope = {
+    error: {
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Внутренняя ошибка сервера. Повторите попытку позже.',
+      requestId,
+    },
+  };
+  res.status(500).json(body);
+}
+
+export function asyncHandler(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    handler(req, res, next).catch(next);
+  };
+}

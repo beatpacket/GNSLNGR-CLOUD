@@ -1,1 +1,93 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f7f7f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --bg-hover: #efeff2;
+  --bg-active: #e8e9ed;
+  --text-primary: #1f2328;
+  --text-secondary: #5f6570;
+  --text-muted: #8b919c;
+  --divider: #ececef;
+  --input-bg: #f6f7f8;
+  --input-focus-bg: #ffffff;
+  --button-primary-bg: #26282e;
+  --button-primary-hover: #181a1f;
+  --button-primary-text: #ffffff;
+  --button-secondary-bg: #f3f4f6;
+  --button-secondary-hover: #e9eaee;
+  --button-secondary-text: #1f2328;
+  --status-ok: #2b7a4b;
+  --status-warn: #9a6700;
+  --status-error: #b42318;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+}
+
+.dark {
+  --bg-canvas: #141517;
+  --bg-sidebar: #101113;
+  --bg-surface: #18191d;
+  --bg-subtle: #1c1e22;
+  --bg-hover: #22242a;
+  --bg-active: #282b32;
+  --text-primary: #dfe1e6;
+  --text-secondary: #9297a2;
+  --text-muted: #666c77;
+  --divider: #23252b;
+  --input-bg: #1c1e22;
+  --input-focus-bg: #202227;
+  --button-primary-bg: #dfe1e6;
+  --button-primary-hover: #eef0f3;
+  --button-primary-text: #141517;
+  --button-secondary-bg: #1e2025;
+  --button-secondary-hover: #262830;
+  --button-secondary-text: #dfe1e6;
+  --status-ok: #50b27a;
+  --status-warn: #d4a72c;
+  --status-error: #e56b6f;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    font-weight: 400;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  *:focus-visible {
+    outline: 1.5px solid var(--text-secondary);
+    outline-offset: 1px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

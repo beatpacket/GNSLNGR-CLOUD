@@ -1,0 +1,99 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import { appConfig } from './infrastructure/config/env.ts';
+import { closePool } from './infrastructure/database/pool.ts';
+import { logger } from './infrastructure/logging/logger.ts';
+import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
+import { requestContextMiddleware } from './api/middleware/request-context.ts';
+import { authRouter } from './api/routes/auth.routes.ts';
+import { healthRouter } from './api/routes/health.routes.ts';
+import { systemRouter } from './api/routes/system.routes.ts';
+import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, '..', '..');
+
+export async function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use(requestContextMiddleware);
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+
+  // Healthcheck endpoints (no auth required for PaaS liveness/readiness probes)
+  app.use(healthRouter);
+
+  // Versioned / grouped REST API routes
+  app.use('/api/auth', authRouter);
+  app.use('/api/system', systemRouter);
+
+  // Explicit JSON 404 for unknown API paths
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Запрошенный API-маршрут не найден',
+      },
+    });
+  });
+
+  if (appConfig.nodeEnv !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      root: projectRoot,
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(projectRoot, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.use(errorHandlerMiddleware);
+  return app;
+}
+
+export async function startServer() {
+  const app = await createApp();
+
+  let embeddedWorker: WorkerRuntimeHandle | null = null;
+  if (appConfig.runEmbeddedWorker) {
+    embeddedWorker = startWorkerLoop({
+      workerId: `${appConfig.worker.id}-embedded`,
+      enableHealthHttp: false,
+    });
+  }
+
+  const server = app.listen(appConfig.port, '0.0.0.0', () => {
+    logger.info('GUNSLINGER ERP HTTP server listening', {
+      port: appConfig.port,
+      nodeEnv: appConfig.nodeEnv,
+      embeddedWorker: appConfig.runEmbeddedWorker,
+    });
+  });
+
+  const shutdown = async (signal: string) => {
+    logger.info('Shutting down HTTP server', { signal });
+    if (embeddedWorker) {
+      await embeddedWorker.stop();
+    }
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closePool();
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+  return server;
+}

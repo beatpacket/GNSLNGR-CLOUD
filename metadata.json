@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "GUNSLINGER ERP",
+  "description": "Облачная система управления розничным магазином, складским учётом, закупками, продажами, финансами и аналитикой GUNSLINGER.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

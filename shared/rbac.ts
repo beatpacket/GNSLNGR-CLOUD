@@ -1,0 +1,280 @@
+export const ROLE_CODES = [
+  'owner',
+  'admin',
+  'manager',
+  'seller',
+  'warehouse',
+  'finance',
+] as const;
+
+export type RoleCode = (typeof ROLE_CODES)[number];
+
+export interface RoleDefinition {
+  code: RoleCode;
+  name: string;
+  isSystem: boolean;
+}
+
+export const SYSTEM_ROLES: readonly RoleDefinition[] = [
+  { code: 'owner', name: 'Владелец', isSystem: true },
+  { code: 'admin', name: 'Администратор', isSystem: true },
+  { code: 'manager', name: 'Управляющий', isSystem: true },
+  { code: 'seller', name: 'Продавец', isSystem: true },
+  { code: 'warehouse', name: 'Сотрудник склада', isSystem: true },
+  { code: 'finance', name: 'Финансовый сотрудник', isSystem: true },
+] as const;
+
+export const PERMISSION_CODES = [
+  'dashboard.read',
+  'products.read',
+  'inventory.read',
+  'purchases.read',
+  'sales.read',
+  'customers.read',
+  'finance.read',
+  'analytics.read',
+  'documents.read',
+  'employees.read',
+  'employees.manage',
+  'settings.read',
+  'settings.manage',
+  'audit.read',
+] as const;
+
+export type PermissionCode = (typeof PERMISSION_CODES)[number];
+
+export interface PermissionDefinition {
+  code: PermissionCode;
+  module: string;
+  description: string;
+}
+
+export const SYSTEM_PERMISSIONS: readonly PermissionDefinition[] = [
+  { code: 'dashboard.read', module: 'dashboard', description: 'Просмотр главной панели и состояния системы' },
+  { code: 'products.read', module: 'products', description: 'Просмотр каталога товаров и категорий' },
+  { code: 'inventory.read', module: 'inventory', description: 'Просмотр складских остатков и движений' },
+  { code: 'purchases.read', module: 'purchases', description: 'Просмотр закупок, поступлений и поставщиков' },
+  { code: 'sales.read', module: 'sales', description: 'Просмотр продаж, возвратов и онлайн-заказов' },
+  { code: 'customers.read', module: 'customers', description: 'Просмотр профилей покупателей и истории покупок' },
+  { code: 'finance.read', module: 'finance', description: 'Просмотр финансового контура, счетов и P&L' },
+  { code: 'analytics.read', module: 'analytics', description: 'Просмотр аналитических отчётов и показателей' },
+  { code: 'documents.read', module: 'documents', description: 'Просмотр единого реестра документов' },
+  { code: 'employees.read', module: 'employees', description: 'Просмотр списка сотрудников и ролей' },
+  { code: 'employees.manage', module: 'employees', description: 'Управление сотрудниками и назначением ролей' },
+  { code: 'settings.read', module: 'settings', description: 'Просмотр системных настроек и очередей' },
+  { code: 'settings.manage', module: 'settings', description: 'Изменение системных настроек и запуск служебных задач' },
+  { code: 'audit.read', module: 'audit', description: 'Просмотр журнала аудита действий' },
+] as const;
+
+export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[]> = {
+  owner: [...PERMISSION_CODES],
+  admin: [...PERMISSION_CODES],
+  manager: [
+    'dashboard.read',
+    'products.read',
+    'inventory.read',
+    'purchases.read',
+    'sales.read',
+    'customers.read',
+    'analytics.read',
+    'documents.read',
+    'employees.read',
+    'settings.read',
+  ],
+  seller: [
+    'dashboard.read',
+    'products.read',
+    'inventory.read',
+    'sales.read',
+    'customers.read',
+    'documents.read',
+  ],
+  warehouse: [
+    'dashboard.read',
+    'products.read',
+    'inventory.read',
+    'purchases.read',
+    'documents.read',
+  ],
+  finance: [
+    'dashboard.read',
+    'purchases.read',
+    'sales.read',
+    'finance.read',
+    'analytics.read',
+    'documents.read',
+  ],
+};
+
+export type NavSectionId =
+  | 'home'
+  | 'products'
+  | 'inventory'
+  | 'purchases'
+  | 'sales'
+  | 'customers'
+  | 'finance'
+  | 'analytics'
+  | 'documents'
+  | 'employees'
+  | 'settings';
+
+export type NavGroupId = 'primary' | 'operations' | 'management' | 'system';
+
+export interface NavSectionDefinition {
+  id: NavSectionId;
+  path: string;
+  label: string;
+  group: NavGroupId;
+  permission: PermissionCode;
+  stageLabel: string;
+  summary: string;
+  plannedCapabilities: readonly string[];
+}
+
+export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
+  {
+    id: 'home',
+    path: '/',
+    label: 'Главная',
+    group: 'primary',
+    permission: 'dashboard.read',
+    stageLabel: 'Каркас',
+    summary: 'Оперативное состояние системы, подключений, фонового воркера и ключевых контуров.',
+    plannedCapabilities: [],
+  },
+  {
+    id: 'products',
+    path: '/products',
+    label: 'Товары',
+    group: 'operations',
+    permission: 'products.read',
+    stageLabel: 'Этап 1',
+    summary: 'Единый товарный справочник, категории, артикулы, штрихкоды, история цен и фотографии.',
+    plannedCapabilities: [
+      'Импорт каталога, категорий и тегов из CloudShop (READ ONLY)',
+      'Единая учётная карточка товара и история изменения цен',
+      'Фоновое зеркалирование изображений в объектное хранилище',
+    ],
+  },
+  {
+    id: 'inventory',
+    path: '/inventory',
+    label: 'Склад',
+    group: 'operations',
+    permission: 'inventory.read',
+    stageLabel: 'Этап 1 / 4',
+    summary: 'Остатки по складам, начальный снимок, журнал складских движений и контроль расхождений.',
+    plannedCapabilities: [
+      'Базовый снимок остатков и неизменяемый журнал движений (Stock Ledger)',
+      'Автоматическая сверка расхождений и контроль онлайн-резервов',
+      'Собственные инвентаризации, списания и корректировки на Этапе 4',
+    ],
+  },
+  {
+    id: 'purchases',
+    path: '/purchases',
+    label: 'Закупки',
+    group: 'operations',
+    permission: 'purchases.read',
+    stageLabel: 'Этап 1 / 4',
+    summary: 'Поступления товара, история закупочных цен, поставщики и заказы поставщикам.',
+    plannedCapabilities: [
+      'Импорт истории поступлений и закупочных цен из CloudShop',
+      'Реестр поставщиков и контроль условий поставки',
+      'Собственные заказы поставщикам и приёмка с доп. расходами',
+    ],
+  },
+  {
+    id: 'sales',
+    path: '/sales',
+    label: 'Продажи',
+    group: 'operations',
+    permission: 'sales.read',
+    stageLabel: 'Этап 1 / 3 / 4',
+    summary: 'Розничные продажи, возвраты, онлайн-заказы и управление онлайн-резервами.',
+    plannedCapabilities: [
+      'Импорт истории розничных продаж и возвратов из CloudShop',
+      'Приём онлайн-заказов с сайта и атомарное резервирование на Этапе 3',
+      'Собственные продажи и кассовый контур на Этапах 4–5',
+    ],
+  },
+  {
+    id: 'customers',
+    path: '/customers',
+    label: 'Покупатели',
+    group: 'operations',
+    permission: 'customers.read',
+    stageLabel: 'Этап 1 / 2',
+    summary: 'Профили покупателей, внешние привязки и история покупок без избыточной CRM-воронки.',
+    plannedCapabilities: [
+      'Импорт профилей покупателей CloudShop с отделением анонимных чеков',
+      'Связка профилей сайта и розницы без опасной автосклейки по имени',
+      'Показатели частоты покупок, среднего чека и групп покупателей',
+    ],
+  },
+  {
+    id: 'finance',
+    path: '/finance',
+    label: 'Финансы',
+    group: 'management',
+    permission: 'finance.read',
+    stageLabel: 'Этап 4',
+    summary: 'Счета и кассы, платежи, взаиморасчёты, обязательства, P&L и налоговые правила.',
+    plannedCapabilities: [
+      'Раздельный учёт хозяйственных документов, обязательств и платежей',
+      'Учёт предоплат по онлайн-заказам без искажения выручки',
+      'Управленческий отчёт о прибылях и убытках (P&L) и налоговый срез',
+    ],
+  },
+  {
+    id: 'analytics',
+    path: '/analytics',
+    label: 'Аналитика',
+    group: 'management',
+    permission: 'analytics.read',
+    stageLabel: 'Этап 1 / 2',
+    summary: 'Динамика спроса, ABC/XYZ-анализ, оборачиваемость, дефицит, сезонность и упущенный спрос.',
+    plannedCapabilities: [
+      'Аналитика продаж, оборачиваемости и прогноза окончания остатка',
+      'Прозрачная оценка достоверности показателей и полноты себестоимости',
+      'Быстрая фиксация и анализ упущенного спроса',
+    ],
+  },
+  {
+    id: 'documents',
+    path: '/documents',
+    label: 'Документы',
+    group: 'management',
+    permission: 'documents.read',
+    stageLabel: 'Этап 1 / 4',
+    summary: 'Единый реестр хозяйственных документов поверх профильных таблиц и вложения.',
+    plannedCapabilities: [
+      'Общий поиск и фильтрация по поступлениям, продажам, возвратам и актам',
+      'Единый жизненный цикл документов (черновик, на проверке, проведён, отменён)',
+      'Хранение сканов накладных и договоров через StorageAdapter',
+    ],
+  },
+  {
+    id: 'employees',
+    path: '/employees',
+    label: 'Сотрудники',
+    group: 'system',
+    permission: 'employees.read',
+    stageLabel: 'Каркас / Этап 1',
+    summary: 'Учётные записи сотрудников, роли, матрица прав доступа и журнал действий.',
+    plannedCapabilities: [],
+  },
+  {
+    id: 'settings',
+    path: '/settings',
+    label: 'Настройки',
+    group: 'system',
+    permission: 'settings.read',
+    stageLabel: 'Каркас / Этап 1',
+    summary: 'Параметры системы, состояние хранилища, очередь фоновых задач и журнал аудита.',
+    plannedCapabilities: [],
+  },
+] as const;
+
+export const APP_VERSION = '0.1.0';
