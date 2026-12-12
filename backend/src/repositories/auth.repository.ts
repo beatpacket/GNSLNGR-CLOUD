@@ -32,15 +32,6 @@ export async function findUserByEmail(email: string, executor: DbExecutor = db) 
   return rows[0] ?? null;
 }
 
-export async function findUserByFirebaseUid(firebaseUid: string, executor: DbExecutor = db) {
-  const rows = await executor
-    .select()
-    .from(users)
-    .where(eq(users.firebaseUid, firebaseUid))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
 export async function findUserById(userId: string, executor: DbExecutor = db) {
   const rows = await executor.select().from(users).where(eq(users.id, userId)).limit(1);
   return rows[0] ?? null;
@@ -90,7 +81,6 @@ export async function createUserWithRole(
     fullName: string;
     passwordHash: string;
     roleCode: RoleCode;
-    firebaseUid?: string | null;
     assignedByUserId?: string | null;
   },
   executor: DbExecutor = db,
@@ -102,7 +92,6 @@ export async function createUserWithRole(
       email: normalizedEmail,
       fullName: input.fullName.trim(),
       passwordHash: input.passwordHash,
-      firebaseUid: input.firebaseUid ?? null,
       isActive: true,
     })
     .returning();
@@ -136,7 +125,6 @@ export async function createUserWithRole(
 
 export async function touchUserLastLogin(
   userId: string,
-  firebaseUid?: string | null,
   executor: DbExecutor = db,
 ): Promise<void> {
   await executor
@@ -144,7 +132,6 @@ export async function touchUserLastLogin(
     .set({
       lastLoginAt: new Date(),
       updatedAt: new Date(),
-      ...(firebaseUid ? { firebaseUid } : {}),
     })
     .where(eq(users.id, userId));
 }
@@ -192,6 +179,18 @@ export async function revokeSessionByTokenHash(tokenHash: string): Promise<void>
     .update(userSessions)
     .set({ revokedAt: new Date() })
     .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)));
+}
+
+export async function revokeAllUserSessions(
+  userId: string,
+  executor: DbExecutor = db,
+): Promise<number> {
+  const revoked = await executor
+    .update(userSessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)))
+    .returning({ id: userSessions.id });
+  return revoked.length;
 }
 
 export async function deleteExpiredSessions(): Promise<number> {

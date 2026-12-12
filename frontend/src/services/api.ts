@@ -81,14 +81,13 @@ export const apiClient = {
       body: JSON.stringify(input),
     }),
 
-  firebaseLogin: (idToken: string) =>
-    request<AuthSessionResponse>('/api/auth/firebase-login', {
-      method: 'POST',
-      body: JSON.stringify({ idToken }),
-    }),
-
   logout: () =>
     request<{ ok: true }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
+  revokeAllSessions: () =>
+    request<{ ok: true; revokedCount: number }>('/api/auth/sessions/revoke-all', {
       method: 'POST',
     }),
 

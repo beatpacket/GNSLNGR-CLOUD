@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import * as schema from '../../db/schema/index.ts';
 import { appConfig } from '../config/env.ts';
 import { logger } from '../logging/logger.ts';
+import { buildPostgresSslOption } from './ssl.ts';
 
 export type AppDatabase = NodePgDatabase<typeof schema>;
 export type DbExecutor = Pick<
@@ -32,7 +33,8 @@ export function isDatabaseConfigured(): boolean {
 
 export function createPool(): Pool {
   if (!global._gunslingerPostgresPool) {
-    const { host, port, user, password, database } = appConfig.db;
+    const { host, port, user, password, database, ssl } = appConfig.db;
+    const sslOption = buildPostgresSslOption(ssl);
 
     global._gunslingerPostgresPool = new Pool({
       host,
@@ -40,6 +42,7 @@ export function createPool(): Pool {
       user,
       password,
       database,
+      ssl: sslOption,
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,

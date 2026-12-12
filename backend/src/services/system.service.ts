@@ -6,6 +6,7 @@ import {
   getWorkerHealthSnapshot,
   listRecentJobs,
 } from '../infrastructure/queue/job-queue.ts';
+import { getStorageAdapter } from '../infrastructure/storage/storage.adapter.ts';
 import { listRecentAuditLogs, writeAuditLog } from '../repositories/audit.repository.ts';
 import { listEmployeesWithRoles } from '../repositories/auth.repository.ts';
 import {
@@ -46,13 +47,13 @@ export async function getSystemOverview(): Promise<SystemOverviewResponse> {
       label: 'Ожидает настройки',
       mode: 'READ ONLY (запланировано на Этапе 1)',
     },
-    storage: {
-      driver: appConfig.storage.driver,
-      label:
-        appConfig.storage.driver === 's3'
-          ? 'S3-compatible Object Storage'
-          : 'Локальное хранилище (dev)',
-    },
+    storage: (() => {
+      const adapter = getStorageAdapter();
+      return {
+        driver: adapter.driver,
+        label: adapter.label,
+      };
+    })(),
     counts,
   };
 }

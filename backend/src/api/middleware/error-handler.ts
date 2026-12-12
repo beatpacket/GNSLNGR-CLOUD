@@ -31,6 +31,18 @@ export function errorHandlerMiddleware(
   }
 
   if (err instanceof AppError) {
+    if (
+      err.statusCode === 429 &&
+      typeof err.details === 'object' &&
+      err.details !== null &&
+      'retryAfterSeconds' in err.details &&
+      typeof (err.details as { retryAfterSeconds?: unknown }).retryAfterSeconds === 'number'
+    ) {
+      res.setHeader(
+        'Retry-After',
+        String((err.details as { retryAfterSeconds: number }).retryAfterSeconds),
+      );
+    }
     const body: ApiErrorEnvelope = {
       error: {
         code: err.code,

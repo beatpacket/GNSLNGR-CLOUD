@@ -1,4 +1,8 @@
 import dotenv from 'dotenv';
+import {
+  parsePostgresSslMode,
+  type PostgresSslMode,
+} from '../database/ssl.ts';
 
 dotenv.config();
 
@@ -15,6 +19,12 @@ export interface AppConfig {
     password: string | undefined;
     adminUser: string | undefined;
     adminPassword: string | undefined;
+    ssl: {
+      mode: PostgresSslMode;
+      caCert: string | undefined;
+      caFile: string | undefined;
+      allowSelfSigned: boolean;
+    };
   };
   worker: {
     id: string;
@@ -67,6 +77,12 @@ export function loadConfig(): AppConfig {
       password: process.env['SQL_PASSWORD'],
       adminUser: process.env['SQL_ADMIN_USER'],
       adminPassword: process.env['SQL_ADMIN_PASSWORD'],
+      ssl: {
+        mode: parsePostgresSslMode(process.env['SQL_SSL_MODE']),
+        caCert: process.env['SQL_SSL_CA_CERT'] || undefined,
+        caFile: process.env['SQL_SSL_CA_FILE'] || undefined,
+        allowSelfSigned: process.env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',
+      },
     },
     worker: {
       id:

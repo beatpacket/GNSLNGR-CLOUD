@@ -14,10 +14,6 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Введите пароль').max(128),
 });
 
-export const firebaseLoginSchema = z.object({
-  idToken: z.string().min(10, 'Недействительный токен авторизации'),
-});
-
 export const updateSettingSchema = z.object({
   value: z.unknown(),
   description: z.string().max(500).optional(),
@@ -29,6 +25,5 @@ export const enqueueTestJobSchema = z.object({
 
 export type BootstrapAdminInput = z.infer<typeof bootstrapAdminSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
-export type FirebaseLoginInput = z.infer<typeof firebaseLoginSchema>;
 export type UpdateSettingInput = z.infer<typeof updateSettingSchema>;
 export type EnqueueTestJobInput = z.infer<typeof enqueueTestJobSchema>;

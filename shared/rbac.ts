@@ -113,10 +113,12 @@ export type NavSectionId =
   | 'purchases'
   | 'sales'
   | 'customers'
+  | 'suppliers'
   | 'finance'
   | 'analytics'
   | 'documents'
   | 'employees'
+  | 'integrations'
   | 'settings';
 
 export type NavGroupId = 'primary' | 'operations' | 'management' | 'system';
@@ -214,6 +216,20 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     ],
   },
   {
+    id: 'suppliers',
+    path: '/suppliers',
+    label: 'Поставщики',
+    group: 'operations',
+    permission: 'purchases.read',
+    stageLabel: 'Этап 1 / 4',
+    summary: 'Единый справочник поставщиков, реквизитов, закупочных цен, сроков поставки и взаиморасчётов.',
+    plannedCapabilities: [
+      'Импорт и систематизация справочника поставщиков из CloudShop',
+      'Карточка поставщика с историей поступлений, цен и артикулов',
+      'Контроль сроков поставки, недопоставок и взаиморасчётов на Этапе 4',
+    ],
+  },
+  {
     id: 'finance',
     path: '/finance',
     label: 'Финансы',
@@ -264,6 +280,20 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     stageLabel: 'Каркас / Этап 1',
     summary: 'Учётные записи сотрудников, роли, матрица прав доступа и журнал действий.',
     plannedCapabilities: [],
+  },
+  {
+    id: 'integrations',
+    path: '/integrations',
+    label: 'Интеграции',
+    group: 'system',
+    permission: 'settings.read',
+    stageLabel: 'Этап 1 / 3',
+    summary: 'Управление внешними подключениями, синхронизацией CloudShop (READ ONLY) и обменом с интернет-магазином.',
+    plannedCapabilities: [
+      'Контроль синхронизации CloudShop в режиме READ ONLY и журнал запросов',
+      'Мониторинг очереди фоновых задач обмена и повторный запуск',
+      'Обмен каталогом, остатками и онлайн-заказами с сайтом на Этапе 3',
+    ],
   },
   {
     id: 'settings',

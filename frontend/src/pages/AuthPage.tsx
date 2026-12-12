@@ -8,11 +8,9 @@ import { Button, FieldInput } from '../components/ui/Primitives.tsx';
 export function AuthPage() {
   const {
     requiresSetup,
-    firebaseAuthEnabled,
     bootstrapError,
     bootstrapAdmin,
     login,
-    loginWithGoogle,
     refreshAuth,
   } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -36,20 +34,6 @@ export function AuthPage() {
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Не удалось выполнить вход',
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setErrorMessage(null);
-    setSubmitting(true);
-    try {
-      await loginWithGoogle();
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Не удалось войти через Google',
       );
     } finally {
       setSubmitting(false);
@@ -150,7 +134,7 @@ export function AuthPage() {
               <p className="text-[12px] text-[var(--status-error)]">{errorMessage}</p>
             )}
 
-            <div className="pt-1 space-y-2">
+            <div className="pt-1">
               <Button
                 type="submit"
                 variant="primary"
@@ -163,20 +147,6 @@ export function AuthPage() {
                     ? 'Создать владельца и войти'
                     : 'Войти'}
               </Button>
-
-              {firebaseAuthEnabled && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  disabled={submitting}
-                  onClick={() => void handleGoogleSignIn()}
-                >
-                  {requiresSetup
-                    ? 'Создать владельца через Google'
-                    : 'Войти через Google'}
-                </Button>
-              )}
             </div>
           </form>
 

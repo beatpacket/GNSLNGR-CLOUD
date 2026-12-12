@@ -15,7 +15,6 @@ export interface AuthUser {
 
 export interface BootstrapStatusResponse {
   requiresSetup: boolean;
-  firebaseAuthEnabled: boolean;
 }
 
 export interface AuthSessionResponse {

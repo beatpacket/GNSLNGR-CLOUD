@@ -4,7 +4,6 @@ import { SESSION_COOKIE_NAME } from '../../infrastructure/auth/session.ts';
 import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import {
   AppError,
-  authenticateFirebaseBearer,
   authenticateSessionToken,
 } from '../../services/auth.service.ts';
 import type { RequestWithContext } from './request-context.ts';
@@ -41,12 +40,16 @@ export async function requireAuth(
 ): Promise<void> {
   try {
     const authHeader = req.header('authorization');
-    const bearerToken =
-      authHeader && authHeader.startsWith('Bearer ')
+    if (authHeader !== undefined) {
+      const bearerToken = authHeader.startsWith('Bearer ')
         ? authHeader.slice('Bearer '.length).trim()
         : null;
 
-    if (bearerToken) {
+      if (!bearerToken) {
+        next(new AppError(401, 'UNAUTHORIZED', 'Требуется действующая сессия ERP'));
+        return;
+      }
+
       const sessionUser = await authenticateSessionToken(bearerToken);
       if (sessionUser) {
         req.authUser = sessionUser;
@@ -55,13 +58,8 @@ export async function requireAuth(
         return;
       }
 
-      const firebaseUser = await authenticateFirebaseBearer(bearerToken);
-      if (firebaseUser) {
-        req.authUser = firebaseUser;
-        req.sessionToken = null;
-        next();
-        return;
-      }
+      next(new AppError(401, 'UNAUTHORIZED', 'Сессия недействительна или истекла'));
+      return;
     }
 
     const cookieToken =

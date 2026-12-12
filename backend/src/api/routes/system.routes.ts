@@ -3,6 +3,7 @@ import {
   enqueueTestJobSchema,
   updateSettingSchema,
 } from '../../../../shared/index.ts';
+import { AppError, revokeSessionsForUser } from '../../services/auth.service.ts';
 import {
   enqueueInternalTestJob,
   getAuditLogs,
@@ -74,6 +75,23 @@ systemRouter.get(
   asyncHandler(async (_req, res) => {
     const items = await getEmployeesDirectory();
     res.json({ items });
+  }),
+);
+
+systemRouter.post(
+  '/employees/:id/revoke-sessions',
+  requirePermission('employees.manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const targetUserId = String(req.params['id'] || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      throw new AppError(400, 'INVALID_USER_ID', 'Некорректный идентификатор сотрудника');
+    }
+    const result = await revokeSessionsForUser({
+      targetUserId,
+      actorUserId: req.authUser!.id,
+      requestId: req.requestId,
+    });
+    res.json({ ok: true, revokedCount: result.revokedCount });
   }),
 );
 

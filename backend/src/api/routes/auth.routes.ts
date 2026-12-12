@@ -1,7 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import {
   bootstrapAdminSchema,
-  firebaseLoginSchema,
   loginSchema,
 } from '../../../../shared/index.ts';
 import {
@@ -11,9 +10,9 @@ import {
 import {
   bootstrapFirstAdmin,
   getBootstrapStatus,
-  loginWithFirebaseToken,
   loginWithPassword,
   logoutSession,
+  revokeSessionsForUser,
 } from '../../services/auth.service.ts';
 import {
   requireAuth,
@@ -97,26 +96,26 @@ authRouter.post(
 );
 
 authRouter.post(
-  '/firebase-login',
-  asyncHandler(async (req: RequestWithContext, res) => {
-    const parsed = firebaseLoginSchema.parse(req.body);
-    const session = await loginWithFirebaseToken(parsed.idToken, {
-      ip: req.ip,
-      userAgent: req.header('user-agent'),
-      requestId: req.requestId,
-    });
-    setSessionCookie(req, res, session.accessToken);
-    res.json(session);
-  }),
-);
-
-authRouter.post(
   '/logout',
   requireAuth,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     await logoutSession(req.sessionToken ?? null, req.authUser?.id ?? null, req.requestId);
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  }),
+);
+
+authRouter.post(
+  '/sessions/revoke-all',
+  requireAuth,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const result = await revokeSessionsForUser({
+      targetUserId: req.authUser!.id,
+      actorUserId: req.authUser!.id,
+      requestId: req.requestId,
+    });
+    clearSessionCookie(req, res);
+    res.json({ ok: true, revokedCount: result.revokedCount });
   }),
 );
 

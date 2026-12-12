@@ -2,15 +2,16 @@ import { sql } from 'drizzle-orm';
 import type {
   AuthSessionResponse,
   AuthUser,
-  BootstrapStatusResponse,
   BootstrapAdminInput,
+  BootstrapStatusResponse,
   LoginInput,
 } from '../../../shared/index.ts';
 import { ensureSystemRbacAndSettings } from '../db/seed-rbac.ts';
 import {
-  isFirebaseAuthConfigured,
-  verifyFirebaseIdToken,
-} from '../infrastructure/auth/firebase-admin.ts';
+  checkLoginRateLimit,
+  recordLoginFailure,
+  resetLoginRateLimit,
+} from '../infrastructure/auth/login-rate-limit.ts';
 import { hashPassword, verifyPassword } from '../infrastructure/auth/password.ts';
 import {
   generateSessionToken,
@@ -26,8 +27,9 @@ import {
   createUserWithRole,
   findActiveSessionByTokenHash,
   findUserByEmail,
-  findUserByFirebaseUid,
+  findUserById,
   loadAuthUserById,
+  revokeAllUserSessions,
   revokeSessionByTokenHash,
   touchUserLastLogin,
 } from '../repositories/auth.repository.ts';
@@ -53,12 +55,14 @@ export interface RequestMeta {
 }
 
 const BOOTSTRAP_LOCK_ID = 74291001;
+// Dummy scrypt hash used when email is not found to reduce timing oracle differences
+const DUMMY_PASSWORD_HASH =
+  'scrypt$00112233445566778899aabbccddeeff$' + '00'.repeat(64);
 
 export async function getBootstrapStatus(): Promise<BootstrapStatusResponse> {
   const totalUsers = await countUsers();
   return {
     requiresSetup: totalUsers === 0,
-    firebaseAuthEnabled: isFirebaseAuthConfigured(),
   };
 }
 
@@ -95,7 +99,7 @@ export async function bootstrapFirstAdmin(
       tx,
     );
 
-    await touchUserLastLogin(created.id, null, tx);
+    await touchUserLastLogin(created.id, tx);
 
     await createSession(
       {
@@ -140,13 +144,52 @@ export async function loginWithPassword(
   input: LoginInput,
   meta: RequestMeta,
 ): Promise<AuthSessionResponse> {
-  const user = await findUserByEmail(input.email);
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const clientIp = normalizeClientIp(meta.ip);
+
+  const rateLimit = checkLoginRateLimit(clientIp, normalizedEmail);
+  if (!rateLimit.allowed) {
+    await writeAuditLog({
+      source: 'web_ui',
+      action: 'auth.login_rate_limited',
+      entityType: 'user',
+      newValues: { email: normalizedEmail, retryAfterSeconds: rateLimit.retryAfterSeconds },
+      result: 'denied',
+      requestId: meta.requestId,
+    });
+    throw new AppError(
+      429,
+      'TOO_MANY_ATTEMPTS',
+      'Слишком много неудачных попыток входа. Повторите попытку позже.',
+      { retryAfterSeconds: rateLimit.retryAfterSeconds },
+    );
+  }
+
+  const user = await findUserByEmail(normalizedEmail);
   if (!user) {
+    await verifyPassword(input.password, DUMMY_PASSWORD_HASH);
+    recordLoginFailure(clientIp, normalizedEmail);
     await writeAuditLog({
       source: 'web_ui',
       action: 'auth.login_failed',
       entityType: 'user',
-      newValues: { email: input.email.trim().toLowerCase(), reason: 'not_found' },
+      newValues: { email: normalizedEmail, reason: 'invalid_credentials' },
+      result: 'denied',
+      requestId: meta.requestId,
+    });
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Неверный email или пароль');
+  }
+
+  const valid = await verifyPassword(input.password, user.passwordHash);
+  if (!valid) {
+    recordLoginFailure(clientIp, normalizedEmail);
+    await writeAuditLog({
+      actorUserId: user.id,
+      source: 'web_ui',
+      action: 'auth.login_failed',
+      entityType: 'user',
+      entityId: user.id,
+      newValues: { reason: 'invalid_credentials' },
       result: 'denied',
       requestId: meta.requestId,
     });
@@ -154,6 +197,7 @@ export async function loginWithPassword(
   }
 
   if (!user.isActive) {
+    recordLoginFailure(clientIp, normalizedEmail);
     await writeAuditLog({
       actorUserId: user.id,
       source: 'web_ui',
@@ -167,20 +211,7 @@ export async function loginWithPassword(
     throw new AppError(403, 'ACCOUNT_DISABLED', 'Учётная запись сотрудника отключена');
   }
 
-  const valid = await verifyPassword(input.password, user.passwordHash);
-  if (!valid) {
-    await writeAuditLog({
-      actorUserId: user.id,
-      source: 'web_ui',
-      action: 'auth.login_failed',
-      entityType: 'user',
-      entityId: user.id,
-      newValues: { reason: 'wrong_password' },
-      result: 'denied',
-      requestId: meta.requestId,
-    });
-    throw new AppError(401, 'INVALID_CREDENTIALS', 'Неверный email или пароль');
-  }
+  resetLoginRateLimit(clientIp, normalizedEmail);
 
   const rawToken = generateSessionToken();
   const tokenHash = hashSessionToken(rawToken);
@@ -188,12 +219,12 @@ export async function loginWithPassword(
 
   const authUser = await withTransaction(async (tx) => {
     await ensureSystemRbacAndSettings(tx);
-    await touchUserLastLogin(user.id, null, tx);
+    await touchUserLastLogin(user.id, tx);
     await createSession(
       {
         userId: user.id,
         tokenHash,
-        ipAddress: normalizeClientIp(meta.ip),
+        ipAddress: clientIp,
         userAgent: meta.userAgent ?? null,
         expiresAt,
       },
@@ -227,108 +258,10 @@ export async function loginWithPassword(
   };
 }
 
-export async function loginWithFirebaseToken(
-  idToken: string,
-  meta: RequestMeta,
-): Promise<AuthSessionResponse> {
-  const decoded = await verifyFirebaseIdToken(idToken);
-  if (!decoded || !decoded.email) {
-    throw new AppError(401, 'INVALID_FIREBASE_TOKEN', 'Не удалось проверить токен Google/Firebase');
-  }
-
-  const email = decoded.email.trim().toLowerCase();
-  const fullName = (decoded.name && decoded.name.trim()) || email.split('@')[0] || 'Сотрудник';
-  const rawToken = generateSessionToken();
-  const tokenHash = hashSessionToken(rawToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-
-  const authUser = await withTransaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_ID})`);
-    await ensureSystemRbacAndSettings(tx);
-
-    let user = await findUserByFirebaseUid(decoded.uid, tx);
-    if (!user) {
-      user = await findUserByEmail(email, tx);
-    }
-
-    if (!user) {
-      const totalUsers = await countUsers(tx);
-      if (totalUsers > 0) {
-        await writeAuditLog(
-          {
-            source: 'web_ui',
-            action: 'auth.firebase_login_denied',
-            entityType: 'user',
-            newValues: { email, reason: 'not_invited' },
-            result: 'denied',
-            requestId: meta.requestId,
-          },
-          tx,
-        );
-        throw new AppError(
-          403,
-          'STAFF_NOT_FOUND',
-          'Учётная запись сотрудника с этим email не зарегистрирована в ERP',
-        );
-      }
-
-      // First-run owner creation via verified Google account
-      user = await createUserWithRole(
-        {
-          email,
-          fullName,
-          passwordHash: 'oauth_only$disabled',
-          roleCode: 'owner',
-          firebaseUid: decoded.uid,
-        },
-        tx,
-      );
-    }
-
-    if (!user.isActive) {
-      throw new AppError(403, 'ACCOUNT_DISABLED', 'Учётная запись сотрудника отключена');
-    }
-
-    await touchUserLastLogin(user.id, decoded.uid, tx);
-    await createSession(
-      {
-        userId: user.id,
-        tokenHash,
-        ipAddress: normalizeClientIp(meta.ip),
-        userAgent: meta.userAgent ?? null,
-        expiresAt,
-      },
-      tx,
-    );
-
-    await writeAuditLog(
-      {
-        actorUserId: user.id,
-        source: 'web_ui',
-        action: 'auth.firebase_login',
-        entityType: 'user',
-        entityId: user.id,
-        result: 'success',
-        requestId: meta.requestId,
-      },
-      tx,
-    );
-
-    return loadAuthUserById(user.id, tx);
-  });
-
-  if (!authUser) {
-    throw new AppError(500, 'AUTH_LOAD_FAILED', 'Не удалось загрузить профиль пользователя');
-  }
-
-  return {
-    user: authUser,
-    accessToken: rawToken,
-    expiresAt: expiresAt.toISOString(),
-  };
-}
-
 export async function authenticateSessionToken(rawToken: string): Promise<AuthUser | null> {
+  if (!rawToken || rawToken.length < 16 || rawToken.length > 512) {
+    return null;
+  }
   const tokenHash = hashSessionToken(rawToken);
   const session = await findActiveSessionByTokenHash(tokenHash);
   if (!session) return null;
@@ -336,18 +269,6 @@ export async function authenticateSessionToken(rawToken: string): Promise<AuthUs
   const user = await loadAuthUserById(session.userId);
   if (!user || !user.isActive) return null;
   return user;
-}
-
-export async function authenticateFirebaseBearer(idToken: string): Promise<AuthUser | null> {
-  const decoded = await verifyFirebaseIdToken(idToken);
-  if (!decoded) return null;
-
-  const user =
-    (await findUserByFirebaseUid(decoded.uid)) ??
-    (decoded.email ? await findUserByEmail(decoded.email) : null);
-
-  if (!user || !user.isActive) return null;
-  return loadAuthUserById(user.id);
 }
 
 export async function logoutSession(
@@ -369,4 +290,29 @@ export async function logoutSession(
       requestId,
     });
   }
+}
+
+export async function revokeSessionsForUser(params: {
+  targetUserId: string;
+  actorUserId: string;
+  requestId?: string;
+}): Promise<{ revokedCount: number }> {
+  const targetUser = await findUserById(params.targetUserId);
+  if (!targetUser) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'Пользователь не найден');
+  }
+
+  const revokedCount = await revokeAllUserSessions(targetUser.id);
+  await writeAuditLog({
+    actorUserId: params.actorUserId,
+    source: 'web_ui',
+    action: 'auth.sessions_revoked',
+    entityType: 'user',
+    entityId: targetUser.id,
+    newValues: { revokedCount },
+    result: 'success',
+    requestId: params.requestId,
+  });
+
+  return { revokedCount };
 }

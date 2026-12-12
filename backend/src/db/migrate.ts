@@ -3,6 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { Pool } from 'pg';
+import {
+  buildPostgresSslOption,
+  parsePostgresSslMode,
+} from '../infrastructure/database/ssl.ts';
 import { logger } from '../infrastructure/logging/logger.ts';
 
 dotenv.config();
@@ -22,12 +26,20 @@ async function runMigrations(): Promise<void> {
     throw new Error('Missing PostgreSQL environment variables (SQL_HOST, SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER).');
   }
 
+  const sslOption = buildPostgresSslOption({
+    mode: parsePostgresSslMode(process.env['SQL_SSL_MODE']),
+    caCert: process.env['SQL_SSL_CA_CERT'] || undefined,
+    caFile: process.env['SQL_SSL_CA_FILE'] || undefined,
+    allowSelfSigned: process.env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',
+  });
+
   const pool = new Pool({
     host,
     ...(port && Number.isFinite(port) ? { port } : {}),
     database,
     user,
     password,
+    ssl: sslOption,
     max: 2,
     connectionTimeoutMillis: 15000,
   });
