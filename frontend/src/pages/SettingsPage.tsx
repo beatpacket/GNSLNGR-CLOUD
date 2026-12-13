@@ -9,8 +9,19 @@ import { useAuth } from '../app/AuthContext.tsx';
 import { useTheme } from '../app/ThemeContext.tsx';
 import {
   Button,
+  DataTable,
+  FieldInput,
+  ICON_STROKE,
+  ListContainer,
+  ListRow,
+  PageHeader,
   SectionTitle,
+  SegmentedTabs,
   StatusText,
+  TableCell,
+  TableEmptyRow,
+  TableHeadCell,
+  TableRow,
 } from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 
@@ -121,45 +132,29 @@ export function SettingsPage({
     }
   };
 
+  const tabOptions: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'general', label: 'Параметры' },
+    { id: 'jobs', label: 'Очередь Worker' },
+    ...(hasPermission('audit.read') ? [{ id: 'audit' as const, label: 'Журнал аудита' }] : []),
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
-            Настройки
-          </h1>
-          <p className="text-[13px] text-[var(--text-secondary)]">
-            Системные параметры PostgreSQL, тема оформления, очередь фоновых задач и журнал аудита.
-          </p>
-        </div>
-        <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadData()}>
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
-          <span>Обновить</span>
-        </Button>
-      </div>
+      <PageHeader
+        title="Настройки"
+        description="Системные параметры PostgreSQL, тема оформления, очередь фоновых задач и журнал аудита."
+        action={
+          <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadData()}>
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              strokeWidth={ICON_STROKE}
+            />
+            <span>Обновить</span>
+          </Button>
+        }
+      />
 
-      <div className="flex items-center gap-1 p-0.5 rounded-[6px] bg-[var(--bg-subtle)] w-fit">
-        {(
-          [
-            { id: 'general', label: 'Параметры' },
-            { id: 'jobs', label: 'Очередь Worker' },
-            ...(hasPermission('audit.read') ? [{ id: 'audit', label: 'Журнал аудита' }] : []),
-          ] as Array<{ id: SettingsTab; label: string }>
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`h-7 px-3 rounded-[5px] text-[12px] transition-colors duration-100 whitespace-nowrap cursor-pointer ${
-              tab === item.id
-                ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs options={tabOptions} value={tab} onChange={setTab} />
 
       {error && (
         <p className="text-[12px] text-[var(--status-error)]">{error}</p>
@@ -167,53 +162,37 @@ export function SettingsPage({
 
       {tab === 'general' && (
         <div className="space-y-7">
-          <section>
+          <section className="space-y-1">
             <SectionTitle title="Оформление интерфейса" meta="Сохраняется локально в браузере" />
-            <div className="min-h-[34px] py-1.5 flex items-center justify-between gap-4">
-              <span className="text-[13px] text-[var(--text-secondary)]">Цветовая тема</span>
-              <div className="flex items-center gap-1 p-0.5 rounded-[6px] bg-[var(--bg-subtle)]">
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  className={`h-6 px-2.5 rounded-[4px] text-[12px] cursor-pointer ${
-                    theme === 'light'
-                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Светлая
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  className={`h-6 px-2.5 rounded-[4px] text-[12px] cursor-pointer ${
-                    theme === 'dark'
-                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Тёмная
-                </button>
-              </div>
-            </div>
+            <ListContainer>
+              <ListRow>
+                <span className="text-[13px] text-[var(--text-secondary)]">Цветовая тема</span>
+                <SegmentedTabs
+                  size="sm"
+                  value={theme}
+                  onChange={setTheme}
+                  options={[
+                    { id: 'light', label: 'Светлая' },
+                    { id: 'dark', label: 'Тёмная' },
+                  ]}
+                />
+              </ListRow>
+            </ListContainer>
           </section>
 
-          <section>
+          <section className="space-y-1">
             <SectionTitle
               title="Системные настройки"
               meta={`${settings.length} параметров в PostgreSQL`}
             />
-            <div className="divide-y divide-[var(--divider)]">
+            <ListContainer>
               {loading ? (
                 <p className="py-3 text-[12px] text-[var(--text-muted)]">Загрузка параметров...</p>
               ) : (
                 settings.map((item) => {
                   const isEditing = editingKey === item.key;
                   return (
-                    <div
-                      key={item.key}
-                      className="min-h-[36px] py-2 flex flex-wrap items-center justify-between gap-3"
-                    >
+                    <ListRow key={item.key} className="flex-wrap py-2">
                       <div className="min-w-0 space-y-0.5">
                         <div className="text-[13px] text-[var(--text-primary)] font-medium">
                           {item.key}
@@ -228,11 +207,13 @@ export function SettingsPage({
                       <div className="flex items-center gap-2 shrink-0">
                         {isEditing ? (
                           <>
-                            <input
+                            <FieldInput
+                              size="sm"
                               type="text"
+                              aria-label={item.key}
                               value={editingDraft}
                               onChange={(e) => setEditingDraft(e.target.value)}
-                              className="h-7 px-2 rounded-[5px] bg-[var(--input-bg)] text-[12px] text-[var(--text-primary)] w-44"
+                              className="w-48 tabular-nums"
                             />
                             <Button
                               size="sm"
@@ -267,17 +248,17 @@ export function SettingsPage({
                           </>
                         )}
                       </div>
-                    </div>
+                    </ListRow>
                   );
                 })
               )}
-            </div>
+            </ListContainer>
           </section>
         </div>
       )}
 
       {tab === 'jobs' && (
-        <section>
+        <section className="space-y-1">
           <SectionTitle
             title="Очередь фоновых задач"
             meta={`${jobs.length} последних записей`}
@@ -289,121 +270,105 @@ export function SettingsPage({
                   disabled={saving}
                   onClick={() => void handleEnqueueTestJob()}
                 >
-                  <Play className="w-3 h-3" strokeWidth={1.8} />
+                  <Play className="w-3 h-3" strokeWidth={ICON_STROKE} />
                   <span>Запустить тестовую задачу</span>
                 </Button>
               ) : undefined
             }
           />
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--divider)] text-[11px] text-[var(--text-muted)]">
-                  <th className="py-2 pr-4 font-normal">Тип задачи</th>
-                  <th className="py-2 pr-4 font-normal">Статус</th>
-                  <th className="py-2 pr-4 font-normal">Попытки</th>
-                  <th className="py-2 pr-4 font-normal">Создана</th>
-                  <th className="py-2 text-right font-normal">Завершена</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--divider)]">
-                {jobs.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-4 text-[12px] text-[var(--text-muted)]">
-                      Очередь пуста. Нажмите «Запустить тестовую задачу», чтобы проверить обработку воркером.
-                    </td>
-                  </tr>
-                ) : (
-                  jobs.map((job) => (
-                    <tr key={job.id} className="h-[34px] hover:bg-[var(--bg-subtle)]">
-                      <td className="py-1.5 pr-4 text-[13px] text-[var(--text-primary)] whitespace-nowrap">
-                        {job.jobType}
-                      </td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap">
-                        <StatusText
-                          tone={
-                            job.status === 'completed'
-                              ? 'ok'
-                              : job.status === 'pending' || job.status === 'running'
-                                ? 'warn'
-                                : 'error'
-                          }
-                        >
-                          {job.status}
-                        </StatusText>
-                      </td>
-                      <td className="py-1.5 pr-4 text-[12px] text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
-                        {job.attempts} / {job.maxAttempts}
-                      </td>
-                      <td className="py-1.5 pr-4 text-[12px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                        {formatDateTime(job.createdAt)}
-                      </td>
-                      <td className="py-1.5 text-right text-[12px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                        {formatDateTime(job.finishedAt)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            headers={
+              <>
+                <TableHeadCell>Тип задачи</TableHeadCell>
+                <TableHeadCell>Статус</TableHeadCell>
+                <TableHeadCell>Попытки</TableHeadCell>
+                <TableHeadCell>Создана</TableHeadCell>
+                <TableHeadCell align="right">Завершена</TableHeadCell>
+              </>
+            }
+          >
+            {jobs.length === 0 ? (
+              <TableEmptyRow colSpan={5}>
+                Очередь пуста. Нажмите «Запустить тестовую задачу», чтобы проверить обработку воркером.
+              </TableEmptyRow>
+            ) : (
+              jobs.map((job) => (
+                <TableRow key={job.id}>
+                  <TableCell>{job.jobType}</TableCell>
+                  <TableCell>
+                    <StatusText
+                      tone={
+                        job.status === 'completed'
+                          ? 'ok'
+                          : job.status === 'pending' || job.status === 'running'
+                            ? 'warn'
+                            : 'error'
+                      }
+                    >
+                      {job.status}
+                    </StatusText>
+                  </TableCell>
+                  <TableCell tone="secondary" tabular className="text-[12px]">
+                    {job.attempts} / {job.maxAttempts}
+                  </TableCell>
+                  <TableCell tone="muted" tabular>
+                    {formatDateTime(job.createdAt)}
+                  </TableCell>
+                  <TableCell align="right" tone="muted" tabular>
+                    {formatDateTime(job.finishedAt)}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </DataTable>
         </section>
       )}
 
       {tab === 'audit' && (
-        <section>
+        <section className="space-y-1">
           <SectionTitle
             title="Журнал аудита"
             meta={`${auditLogs.length} последних событий`}
           />
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--divider)] text-[11px] text-[var(--text-muted)]">
-                  <th className="py-2 pr-4 font-normal">Действие</th>
-                  <th className="py-2 pr-4 font-normal">Пользователь / источник</th>
-                  <th className="py-2 pr-4 font-normal">Результат</th>
-                  <th className="py-2 text-right font-normal">Время</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--divider)]">
-                {auditLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-4 text-[12px] text-[var(--text-muted)]">
-                      Записи аудита отсутствуют.
-                    </td>
-                  </tr>
-                ) : (
-                  auditLogs.map((entry) => (
-                    <tr key={entry.id} className="h-[34px] hover:bg-[var(--bg-subtle)]">
-                      <td className="py-1.5 pr-4 text-[13px] text-[var(--text-primary)] whitespace-nowrap">
-                        {entry.action}
-                      </td>
-                      <td className="py-1.5 pr-4 text-[12px] text-[var(--text-secondary)] whitespace-nowrap">
-                        {entry.actorEmail ?? entry.source}
-                      </td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap">
-                        <StatusText
-                          tone={
-                            entry.result === 'success'
-                              ? 'ok'
-                              : entry.result === 'denied'
-                                ? 'warn'
-                                : 'error'
-                          }
-                        >
-                          {entry.result}
-                        </StatusText>
-                      </td>
-                      <td className="py-1.5 text-right text-[12px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                        {formatDateTime(entry.createdAt)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            headers={
+              <>
+                <TableHeadCell>Действие</TableHeadCell>
+                <TableHeadCell>Пользователь / источник</TableHeadCell>
+                <TableHeadCell>Результат</TableHeadCell>
+                <TableHeadCell align="right">Время</TableHeadCell>
+              </>
+            }
+          >
+            {auditLogs.length === 0 ? (
+              <TableEmptyRow colSpan={4}>Записи аудита отсутствуют.</TableEmptyRow>
+            ) : (
+              auditLogs.map((entry) => (
+                <TableRow key={entry.id}>
+                  <TableCell>{entry.action}</TableCell>
+                  <TableCell tone="secondary" className="text-[12px]">
+                    {entry.actorEmail ?? entry.source}
+                  </TableCell>
+                  <TableCell>
+                    <StatusText
+                      tone={
+                        entry.result === 'success'
+                          ? 'ok'
+                          : entry.result === 'denied'
+                            ? 'warn'
+                            : 'error'
+                      }
+                    >
+                      {entry.result}
+                    </StatusText>
+                  </TableCell>
+                  <TableCell align="right" tone="muted" tabular>
+                    {formatDateTime(entry.createdAt)}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </DataTable>
         </section>
       )}
     </div>

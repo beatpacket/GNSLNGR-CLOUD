@@ -1,0 +1,38 @@
+import React from 'react';
+import {
+  BarChart2,
+  Boxes,
+  FileText,
+  Home,
+  Package,
+  Plug,
+  Receipt,
+  Settings,
+  ShoppingBag,
+  Truck,
+  UserCheck,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import type { NavSectionId } from '../../../../shared/index.ts';
+
+export type SectionIconComponent = React.ComponentType<{
+  className?: string;
+  strokeWidth?: number;
+}>;
+
+export const SECTION_ICONS: Record<NavSectionId, SectionIconComponent> = {
+  home: Home,
+  products: Package,
+  inventory: Boxes,
+  purchases: ShoppingBag,
+  sales: Receipt,
+  customers: Users,
+  suppliers: Truck,
+  finance: Wallet,
+  analytics: BarChart2,
+  documents: FileText,
+  employees: UserCheck,
+  integrations: Plug,
+  settings: Settings,
+};

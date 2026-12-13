@@ -134,7 +134,31 @@ export class LocalStorageAdapter implements StorageAdapter {
     return { key, segments, filePath: resolvedPath };
   }
 
-  private async ensureBaseNotSymlink(): Promise<string | null> {
+  private assertSafeDirectoryMode(stat: import('node:fs').Stats, dirPath: string): void {
+    if (process.platform !== 'win32' && (stat.mode & 0o022) !== 0) {
+      throw new StorageConfigError(
+        `Директория локального хранилища "${dirPath}" доступна для записи посторонним пользователям (mode ${(stat.mode & 0o777).toString(8)})`,
+      );
+    }
+  }
+
+  private assertNotHardLinked(stat: import('node:fs').Stats): void {
+    if (process.platform !== 'win32' && stat.isFile() && stat.nlink > 1) {
+      throw new StorageKeyError('Жёсткие ссылки в локальном хранилище запрещены');
+    }
+  }
+
+  private async ensureBaseNotSymlink(createIfMissing = false): Promise<string | null> {
+    if (createIfMissing) {
+      try {
+        await fs.mkdir(this.baseDir, { recursive: true, mode: 0o700 });
+      } catch (error) {
+        if (!isErrno(error, 'EEXIST')) {
+          throw error;
+        }
+      }
+    }
+
     try {
       const baseStat = await fs.lstat(this.baseDir);
       if (baseStat.isSymbolicLink()) {
@@ -143,6 +167,7 @@ export class LocalStorageAdapter implements StorageAdapter {
       if (!baseStat.isDirectory()) {
         throw new StorageKeyError('Корневой путь хранилища не является директорией');
       }
+      this.assertSafeDirectoryMode(baseStat, this.baseDir);
       return await fs.realpath(this.baseDir);
     } catch (error) {
       if (isErrno(error, 'ENOENT')) {
@@ -153,14 +178,15 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * Walks every segment under baseDir using lstat to reject symlinks anywhere on the path,
-   * and verifies realpath containment inside the canonical baseDir.
+   * Walks every segment under baseDir using lstat to reject symlinks and hard-linked files
+   * anywhere on the path, checks safe directory modes, and verifies realpath containment
+   * inside the canonical baseDir.
    */
   private async assertNoSymlinkEscape(segments: string[]): Promise<{
     baseReal: string | null;
     targetStat: import('node:fs').Stats | null;
   }> {
-    const baseReal = await this.ensureBaseNotSymlink();
+    const baseReal = await this.ensureBaseNotSymlink(false);
     if (!baseReal) {
       return { baseReal: null, targetStat: null };
     }
@@ -177,8 +203,13 @@ export class LocalStorageAdapter implements StorageAdapter {
         if (stat.isSymbolicLink()) {
           throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
         }
-        if (!isLast && !stat.isDirectory()) {
-          throw new StorageKeyError('Промежуточный сегмент пути не является директорией');
+        if (!isLast) {
+          if (!stat.isDirectory()) {
+            throw new StorageKeyError('Промежуточный сегмент пути не является директорией');
+          }
+          this.assertSafeDirectoryMode(stat, current);
+        } else if (stat.isFile()) {
+          this.assertNotHardLinked(stat);
         }
         const realCurrent = await fs.realpath(current);
         if (!realCurrent.startsWith(confinedRealPrefix)) {
@@ -198,6 +229,61 @@ export class LocalStorageAdapter implements StorageAdapter {
     return { baseReal, targetStat };
   }
 
+  /**
+   * Creates parent directories segment-by-segment with mode 0o700 while verifying
+   * at every step that no existing segment is a symlink, unsafe-mode dir, or escapes baseDir.
+   */
+  private async ensureParentDirectories(parentSegments: string[]): Promise<void> {
+    const baseReal = await this.ensureBaseNotSymlink(true);
+    if (!baseReal) {
+      throw new StorageConfigError('Не удалось инициализировать корневую директорию хранилища');
+    }
+
+    const confinedRealPrefix = baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`;
+    let current = this.baseDir;
+
+    for (const segment of parentSegments) {
+      current = path.join(current, segment);
+      let needMkdir = false;
+      try {
+        const existing = await fs.lstat(current);
+        if (existing.isSymbolicLink()) {
+          throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
+        }
+        if (!existing.isDirectory()) {
+          throw new StorageKeyError('Промежуточный сегмент пути не является директорией');
+        }
+        this.assertSafeDirectoryMode(existing, current);
+      } catch (error) {
+        if (isErrno(error, 'ENOENT')) {
+          needMkdir = true;
+        } else {
+          throw error;
+        }
+      }
+
+      if (needMkdir) {
+        try {
+          await fs.mkdir(current, { mode: 0o700 });
+        } catch (error) {
+          if (!isErrno(error, 'EEXIST')) {
+            throw error;
+          }
+        }
+      }
+
+      const verified = await fs.lstat(current);
+      if (verified.isSymbolicLink() || !verified.isDirectory()) {
+        throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
+      }
+      this.assertSafeDirectoryMode(verified, current);
+      const realCurrent = await fs.realpath(current);
+      if (!realCurrent.startsWith(confinedRealPrefix)) {
+        throw new StorageKeyError('Попытка выхода за пределы директории хранилища отклонена');
+      }
+    }
+  }
+
   async putObject(input: PutObjectInput): Promise<StoredObjectInfo> {
     const { key, segments, filePath } = this.resolveSafePath(input.key);
     const buffer =
@@ -210,18 +296,36 @@ export class LocalStorageAdapter implements StorageAdapter {
       throw new StorageKeyError('Ключ файла указывает на существующую директорию');
     }
 
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    // Re-verify ancestor chain after mkdir to prevent symlink races
+    await this.ensureParentDirectories(segments.slice(0, -1));
     await this.assertNoSymlinkEscape(segments);
 
     const noFollowFlag = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
+    const nonBlockFlag = typeof fsConstants.O_NONBLOCK === 'number' ? fsConstants.O_NONBLOCK : 0;
     let handle: fs.FileHandle | null = null;
     try {
+      // Intentionally omit O_TRUNC on open so an existing file outside baseDir
+      // cannot be truncated before post-open dev/ino/nlink verification completes.
       handle = await fs.open(
         filePath,
-        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | noFollowFlag,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | noFollowFlag | nonBlockFlag,
         0o600,
       );
+      const [fdStat, postCheck] = await Promise.all([
+        handle.stat(),
+        this.assertNoSymlinkEscape(segments),
+      ]);
+      if (!fdStat.isFile()) {
+        throw new StorageKeyError('Обнаружено изменение целевого пути во время записи файла');
+      }
+      this.assertNotHardLinked(fdStat);
+      if (
+        !postCheck.targetStat ||
+        fdStat.dev !== postCheck.targetStat.dev ||
+        fdStat.ino !== postCheck.targetStat.ino
+      ) {
+        throw new StorageKeyError('Обнаружено изменение целевого пути во время записи файла');
+      }
+      await handle.truncate(0);
       await handle.writeFile(buffer);
     } catch (error) {
       if (isErrno(error, 'ELOOP')) {
@@ -256,9 +360,25 @@ export class LocalStorageAdapter implements StorageAdapter {
     }
 
     const noFollowFlag = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
+    const nonBlockFlag = typeof fsConstants.O_NONBLOCK === 'number' ? fsConstants.O_NONBLOCK : 0;
     let handle: fs.FileHandle | null = null;
     try {
-      handle = await fs.open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+      handle = await fs.open(filePath, fsConstants.O_RDONLY | noFollowFlag | nonBlockFlag);
+      const [fdStat, postCheck] = await Promise.all([
+        handle.stat(),
+        this.assertNoSymlinkEscape(segments),
+      ]);
+      if (!fdStat.isFile()) {
+        throw new StorageKeyError('Обнаружено изменение целевого пути во время чтения файла');
+      }
+      this.assertNotHardLinked(fdStat);
+      if (
+        !postCheck.targetStat ||
+        fdStat.dev !== postCheck.targetStat.dev ||
+        fdStat.ino !== postCheck.targetStat.ino
+      ) {
+        throw new StorageKeyError('Обнаружено изменение целевого пути во время чтения файла');
+      }
       const body = await handle.readFile();
       return {
         key,

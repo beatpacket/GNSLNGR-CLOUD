@@ -36,14 +36,19 @@ function loadCaCertificate(caCert?: string, caFile?: string): string | undefined
   }
   if (caFile && caFile.trim().length > 0) {
     const filePath = caFile.trim();
+    let content: string;
     try {
-      return fs.readFileSync(filePath, 'utf8');
+      content = fs.readFileSync(filePath, 'utf8');
     } catch (error) {
       throw new Error(
         `Не удалось прочитать файл сертификата SQL_SSL_CA_FILE ("${filePath}")`,
         { cause: error },
       );
     }
+    if (!content.trim()) {
+      throw new Error(`Файл сертификата SQL_SSL_CA_FILE ("${filePath}") пуст`);
+    }
+    return content;
   }
   return undefined;
 }

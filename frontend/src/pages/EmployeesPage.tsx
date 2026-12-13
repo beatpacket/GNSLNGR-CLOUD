@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { SYSTEM_ROLES, type EmployeeSummary } from '../../../shared/index.ts';
-import { SectionTitle, StatusText } from '../components/ui/Primitives.tsx';
+import {
+  DataTable,
+  ListContainer,
+  ListRow,
+  PageHeader,
+  SectionTitle,
+  StatusText,
+  TableCell,
+  TableEmptyRow,
+  TableHeadCell,
+  TableRow,
+} from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 
 function formatDate(iso: string | null): string {
@@ -41,17 +52,13 @@ export function EmployeesPage() {
   }, []);
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-1">
-        <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
-          Сотрудники
-        </h1>
-        <p className="text-[13px] text-[var(--text-secondary)]">
-          Учётные записи сотрудников ERP и базовая ролевая модель. Авторизация покупателей сайта хранится отдельно на стороне интернет-магазина.
-        </p>
-      </div>
+    <div className="space-y-7">
+      <PageHeader
+        title="Сотрудники"
+        description="Учётные записи сотрудников ERP и базовая ролевая модель. Авторизация покупателей сайта хранится отдельно на стороне интернет-магазина."
+      />
 
-      <section>
+      <section className="space-y-1">
         <SectionTitle
           title="Учётные записи"
           meta={`${employees.length} записей`}
@@ -61,81 +68,60 @@ export function EmployeesPage() {
           <p className="text-[12px] text-[var(--status-error)] py-2">{error}</p>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--divider)] text-[11px] text-[var(--text-muted)]">
-                <th className="py-2 pr-4 font-normal">Сотрудник</th>
-                <th className="py-2 pr-4 font-normal">Email</th>
-                <th className="py-2 pr-4 font-normal">Роль</th>
-                <th className="py-2 pr-4 font-normal">Статус</th>
-                <th className="py-2 text-right font-normal">Последний вход</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--divider)]">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="py-3 text-[12px] text-[var(--text-muted)]">
-                    Загрузка списка сотрудников...
-                  </td>
-                </tr>
-              ) : employees.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-3 text-[12px] text-[var(--text-muted)]">
-                    Сотрудники пока не добавлены.
-                  </td>
-                </tr>
-              ) : (
-                employees.map((emp) => (
-                  <tr
-                    key={emp.id}
-                    className="h-[34px] hover:bg-[var(--bg-subtle)] transition-colors duration-100"
-                  >
-                    <td className="py-1.5 pr-4 text-[13px] font-medium text-[var(--text-primary)] whitespace-nowrap">
-                      {emp.fullName}
-                    </td>
-                    <td className="py-1.5 pr-4 text-[13px] text-[var(--text-secondary)] whitespace-nowrap">
-                      {emp.email}
-                    </td>
-                    <td className="py-1.5 pr-4 text-[13px] text-[var(--text-secondary)] whitespace-nowrap">
-                      {emp.roles.map((r) => r.name).join(', ') || 'Без роли'}
-                    </td>
-                    <td className="py-1.5 pr-4 whitespace-nowrap">
-                      {emp.isActive ? (
-                        <StatusText tone="ok">Активен</StatusText>
-                      ) : (
-                        <StatusText tone="neutral">Отключён</StatusText>
-                      )}
-                    </td>
-                    <td className="py-1.5 text-right text-[12px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                      {formatDate(emp.lastLoginAt)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          headers={
+            <>
+              <TableHeadCell>Сотрудник</TableHeadCell>
+              <TableHeadCell>Email</TableHeadCell>
+              <TableHeadCell>Роль</TableHeadCell>
+              <TableHeadCell>Статус</TableHeadCell>
+              <TableHeadCell align="right">Последний вход</TableHeadCell>
+            </>
+          }
+        >
+          {loading ? (
+            <TableEmptyRow colSpan={5}>Загрузка списка сотрудников...</TableEmptyRow>
+          ) : employees.length === 0 ? (
+            <TableEmptyRow colSpan={5}>Сотрудники пока не добавлены.</TableEmptyRow>
+          ) : (
+            employees.map((emp) => (
+              <TableRow key={emp.id}>
+                <TableCell emphasis>{emp.fullName}</TableCell>
+                <TableCell tone="secondary">{emp.email}</TableCell>
+                <TableCell tone="secondary">
+                  {emp.roles.map((r) => r.name).join(', ') || 'Без роли'}
+                </TableCell>
+                <TableCell>
+                  {emp.isActive ? (
+                    <StatusText tone="ok">Активен</StatusText>
+                  ) : (
+                    <StatusText tone="neutral">Отключён</StatusText>
+                  )}
+                </TableCell>
+                <TableCell align="right" tone="muted" tabular>
+                  {formatDate(emp.lastLoginAt)}
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </DataTable>
       </section>
 
-      <section>
+      <section className="space-y-1">
         <SectionTitle
           title="Системные роли доступа"
           meta={`${SYSTEM_ROLES.length} ролей`}
         />
-        <div className="divide-y divide-[var(--divider)]">
+        <ListContainer>
           {SYSTEM_ROLES.map((role) => (
-            <div
-              key={role.code}
-              className="min-h-[34px] py-1.5 flex items-center justify-between gap-4"
-            >
+            <ListRow key={role.code}>
               <span className="text-[13px] text-[var(--text-primary)]">{role.name}</span>
               <span className="text-[12px] text-[var(--text-muted)] tabular-nums">
                 {role.code}
               </span>
-            </div>
+            </ListRow>
           ))}
-        </div>
+        </ListContainer>
       </section>
     </div>
   );

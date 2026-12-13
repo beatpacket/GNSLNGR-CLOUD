@@ -5,6 +5,7 @@ import {
   type SystemOverviewResponse,
 } from '../../../shared/index.ts';
 import { AppLayout } from '../components/layout/AppLayout.tsx';
+import { PageHeader } from '../components/ui/Primitives.tsx';
 import { AuthPage } from '../pages/AuthPage.tsx';
 import { EmployeesPage } from '../pages/EmployeesPage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
@@ -89,14 +90,10 @@ function ErpShell() {
   const renderPage = () => {
     if (!hasPermission(activeSection.permission)) {
       return (
-        <div className="space-y-2 max-w-lg">
-          <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
-            Доступ ограничен
-          </h1>
-          <p className="text-[13px] text-[var(--text-secondary)]">
-            У вашей текущей роли нет прав для просмотра раздела «{activeSection.label}».
-          </p>
-        </div>
+        <PageHeader
+          title="Доступ ограничен"
+          description={`У вашей текущей роли нет прав для просмотра раздела «${activeSection.label}».`}
+        />
       );
     }
 
@@ -126,9 +123,9 @@ function ErpShell() {
 
   return (
     <AppLayout
+      activeSectionId={activeSection.id}
       activePath={activeSection.path}
       pageTitle={activeSection.label}
-      overview={overview}
       onNavigate={navigate}
     >
       {renderPage()}

@@ -3,53 +3,116 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
+
+  /* Shell, Canvas & Surfaces (Light — Linear neutral scale) */
+  --bg-shell: #f3f3f5;
   --bg-canvas: #ffffff;
-  --bg-sidebar: #f7f7f8;
+  --bg-sidebar: #f3f3f5;
   --bg-surface: #ffffff;
-  --bg-subtle: #f5f5f7;
-  --bg-hover: #efeff2;
-  --bg-active: #e8e9ed;
-  --text-primary: #1f2328;
-  --text-secondary: #5f6570;
-  --text-muted: #8b919c;
+  --bg-subtle: #f6f6f8;
+  --bg-hover: rgba(24, 26, 31, 0.055);
+  --bg-active: rgba(24, 26, 31, 0.075);
+  --bg-elevated: #ffffff;
+  --bg-backdrop: rgba(15, 16, 18, 0.34);
+
+  /* Typography & Navigation Ink */
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --text-primary: #1c1f24;
+  --text-secondary: #5c626d;
+  --text-muted: #848a96;
+  --nav-item-text: #22252b;
+  --nav-icon: #525763;
+  --nav-icon-active: #1c1f24;
+
+  /* Borders & Hairlines */
   --divider: #ececef;
+  --border-subtle: #e4e5e9;
+  --border-strong: #cfd2da;
+  --focus-ring: rgba(28, 31, 36, 0.22);
+
+  /* Elevation (restrained) */
+  --shadow-sheet: 0 1px 2px rgba(15, 17, 21, 0.035);
+  --shadow-popover: 0 6px 20px rgba(15, 17, 21, 0.08), 0 1px 3px rgba(15, 17, 21, 0.05);
+
+  /* Controls */
   --input-bg: #f6f7f8;
   --input-focus-bg: #ffffff;
-  --button-primary-bg: #26282e;
-  --button-primary-hover: #181a1f;
+  --button-primary-bg: #23262c;
+  --button-primary-hover: #16181d;
   --button-primary-text: #ffffff;
   --button-secondary-bg: #f3f4f6;
   --button-secondary-hover: #e9eaee;
-  --button-secondary-text: #1f2328;
-  --status-ok: #2b7a4b;
+  --button-secondary-text: #1c1f24;
+
+  /* Semantic Status (data-state only) */
+  --status-ok: #1f7a4c;
   --status-warn: #9a6700;
-  --status-error: #b42318;
-  --radius-sm: 5px;
+  --status-error: #c23028;
+
+  /* Geometry, Density & Typography Scale */
+  --sidebar-width: 232px;
+  --topbar-height: 44px;
+  --row-height: 36px;
+  --nav-item-height: 30px;
+  --control-height-sm: 28px;
+  --control-height-md: 32px;
+  --page-max-width: 1080px;
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
   --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-sheet: 10px;
 }
 
 .dark {
-  --bg-canvas: #141517;
-  --bg-sidebar: #101113;
-  --bg-surface: #18191d;
-  --bg-subtle: #1c1e22;
-  --bg-hover: #22242a;
-  --bg-active: #282b32;
-  --text-primary: #dfe1e6;
-  --text-secondary: #9297a2;
-  --text-muted: #666c77;
-  --divider: #23252b;
-  --input-bg: #1c1e22;
-  --input-focus-bg: #202227;
-  --button-primary-bg: #dfe1e6;
-  --button-primary-hover: #eef0f3;
-  --button-primary-text: #141517;
-  --button-secondary-bg: #1e2025;
-  --button-secondary-hover: #262830;
-  --button-secondary-text: #dfe1e6;
-  --status-ok: #50b27a;
-  --status-warn: #d4a72c;
-  --status-error: #e56b6f;
+  color-scheme: dark;
+
+  /* Shell, Canvas & Surfaces (Dark — Linear deep charcoal) */
+  --bg-shell: #0c0d0f;
+  --bg-canvas: #141518;
+  --bg-sidebar: #0c0d0f;
+  --bg-surface: #181a1e;
+  --bg-subtle: #1c1e23;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.085);
+  --bg-elevated: #1e2026;
+  --bg-backdrop: rgba(0, 0, 0, 0.58);
+
+  /* Typography & Navigation Ink */
+  --text-primary: #e4e6eb;
+  --text-secondary: #989ea9;
+  --text-muted: #6c727e;
+  --nav-item-text: #d6d9e0;
+  --nav-icon: #8d93a0;
+  --nav-icon-active: #eef0f4;
+
+  /* Borders & Hairlines */
+  --divider: #22242a;
+  --border-subtle: #252830;
+  --border-strong: #363a44;
+  --focus-ring: rgba(228, 230, 235, 0.24);
+
+  /* Elevation (restrained) */
+  --shadow-sheet: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.32);
+
+  /* Controls */
+  --input-bg: #1a1c20;
+  --input-focus-bg: #1f2127;
+  --button-primary-bg: #e4e6eb;
+  --button-primary-hover: #f2f4f7;
+  --button-primary-text: #131416;
+  --button-secondary-bg: #1d1f24;
+  --button-secondary-hover: #25282f;
+  --button-secondary-text: #e4e6eb;
+
+  /* Semantic Status (data-state only) */
+  --status-ok: #52b788;
+  --status-warn: #e0a938;
+  --status-error: #ef6c70;
 }
 
 @layer base {
@@ -59,9 +122,9 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: var(--bg-canvas);
+    background-color: var(--bg-shell);
     color: var(--text-primary);
-    font-family: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
     font-size: 13px;
     line-height: 1.45;
     font-weight: 400;
@@ -83,7 +146,7 @@
   }
 
   *:focus-visible {
-    outline: 1.5px solid var(--text-secondary);
+    outline: 1.5px solid var(--focus-ring);
     outline-offset: 1px;
   }
 }

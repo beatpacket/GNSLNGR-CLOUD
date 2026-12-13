@@ -1,6 +1,12 @@
 import React from 'react';
 import type { NavSectionDefinition } from '../../../shared/rbac.ts';
-import { Button } from '../components/ui/Primitives.tsx';
+import {
+  Button,
+  ListContainer,
+  ListRow,
+  PageHeader,
+  SurfaceCard,
+} from '../components/ui/Primitives.tsx';
 
 interface ModulePlaceholderPageProps {
   section: NavSectionDefinition;
@@ -13,21 +19,13 @@ export function ModulePlaceholderPage({
 }: ModulePlaceholderPageProps) {
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
-            {section.label}
-          </h1>
-          <span className="text-[12px] text-[var(--text-muted)]">
-            {section.stageLabel}
-          </span>
-        </div>
-        <p className="text-[13px] text-[var(--text-secondary)] max-w-2xl">
-          {section.summary}
-        </p>
-      </div>
+      <PageHeader
+        title={section.label}
+        meta={section.stageLabel}
+        description={section.summary}
+      />
 
-      <div className="p-5 rounded-[6px] bg-[var(--bg-subtle)] space-y-4 max-w-2xl">
+      <SurfaceCard className="p-5 space-y-4 max-w-2xl">
         <div className="space-y-1">
           <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
             Раздел подготовлен в структуре каркаса
@@ -42,16 +40,13 @@ export function ModulePlaceholderPage({
             <div className="text-[11px] text-[var(--text-muted)]">
               Запланированный состав раздела
             </div>
-            <ul className="divide-y divide-[var(--divider)]">
+            <ListContainer>
               {section.plannedCapabilities.map((item) => (
-                <li
-                  key={item}
-                  className="py-2 text-[13px] text-[var(--text-primary)]"
-                >
-                  {item}
-                </li>
+                <ListRow key={item}>
+                  <span className="text-[13px] text-[var(--text-primary)]">{item}</span>
+                </ListRow>
               ))}
-            </ul>
+            </ListContainer>
           </div>
         )}
 
@@ -60,7 +55,7 @@ export function ModulePlaceholderPage({
             Вернуться на Главную
           </Button>
         </div>
-      </div>
+      </SurfaceCard>
     </div>
   );
 }

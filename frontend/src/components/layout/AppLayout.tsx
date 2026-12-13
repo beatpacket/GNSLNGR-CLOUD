@@ -1,42 +1,44 @@
 import React, { useState } from 'react';
-import type { SystemOverviewResponse } from '../../../../shared/types.ts';
+import type { NavSectionId } from '../../../../shared/index.ts';
 import { Sidebar } from './Sidebar.tsx';
 import { TopBar } from './TopBar.tsx';
 
 interface AppLayoutProps {
+  activeSectionId: NavSectionId;
   activePath: string;
   pageTitle: string;
-  overview: SystemOverviewResponse | null;
   onNavigate: (path: string) => void;
   children: React.ReactNode;
 }
 
 export function AppLayout({
+  activeSectionId,
   activePath,
   pageTitle,
-  overview,
   onNavigate,
   children,
 }: AppLayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="h-full w-full flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="h-full w-full flex overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">
       <Sidebar
         activePath={activePath}
         onNavigate={onNavigate}
-        overview={overview}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />
-      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-        <TopBar
-          title={pageTitle}
-          onOpenMobileMenu={() => setMobileOpen(true)}
-        />
-        <main className="flex-1 overflow-y-auto px-5 py-6 md:px-8 md:py-7">
-          <div className="max-w-[1040px] mx-auto w-full">{children}</div>
-        </main>
+      <div className="flex-1 min-w-0 h-full md:py-2 md:pr-2 md:pl-0 flex flex-col">
+        <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden bg-[var(--bg-canvas)] md:rounded-[var(--radius-sheet)] md:border md:border-[var(--border-subtle)] md:shadow-[var(--shadow-sheet)]">
+          <TopBar
+            sectionId={activeSectionId}
+            title={pageTitle}
+            onOpenMobileMenu={() => setMobileOpen(true)}
+          />
+          <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+            <div className="max-w-[var(--page-max-width)] mx-auto w-full">{children}</div>
+          </main>
+        </div>
       </div>
     </div>
   );

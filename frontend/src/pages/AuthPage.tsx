@@ -3,7 +3,7 @@ import { Moon, Sun } from 'lucide-react';
 import { APP_VERSION } from '../../../shared/rbac.ts';
 import { useAuth } from '../app/AuthContext.tsx';
 import { useTheme } from '../app/ThemeContext.tsx';
-import { Button, FieldInput } from '../components/ui/Primitives.tsx';
+import { Button, Divider, FieldInput, ICON_STROKE, SurfaceCard } from '../components/ui/Primitives.tsx';
 
 export function AuthPage() {
   const {
@@ -42,33 +42,29 @@ export function AuthPage() {
 
   return (
     <div className="min-h-full w-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <div className="h-11 px-5 flex items-center justify-between border-b border-[var(--divider)]">
-        <span className="text-[15px] font-medium tracking-[-0.015em]">
+      <div className="h-[var(--topbar-height)] px-5 flex items-center justify-between border-b border-[var(--divider)]">
+        <span className="text-[14px] font-medium tracking-[-0.015em]">
           GUNSLINGER
         </span>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="h-7 px-2 rounded-[5px] inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-        >
+        <Button type="button" variant="ghost" size="sm" onClick={toggleTheme}>
           {theme === 'light' ? (
             <>
-              <Moon className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <Moon className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
               <span>Тёмная</span>
             </>
           ) : (
             <>
-              <Sun className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <Sun className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
               <span>Светлая</span>
             </>
           )}
-        </button>
+        </Button>
       </div>
 
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-[360px] space-y-6">
           <div className="space-y-1.5">
-            <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
+            <h1 className="text-[18px] leading-6 font-medium tracking-[-0.015em] text-[var(--text-primary)]">
               {requiresSetup
                 ? 'Создание администратора'
                 : 'Вход в GUNSLINGER ERP'}
@@ -81,12 +77,12 @@ export function AuthPage() {
           </div>
 
           {bootstrapError && (
-            <div className="p-3 rounded-[6px] bg-[var(--bg-subtle)] space-y-2">
+            <SurfaceCard padding="sm" className="space-y-2">
               <p className="text-[12px] text-[var(--status-error)]">{bootstrapError}</p>
               <Button size="sm" onClick={() => void refreshAuth()}>
                 Повторить проверку
               </Button>
-            </div>
+            </SurfaceCard>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -150,8 +146,11 @@ export function AuthPage() {
             </div>
           </form>
 
-          <div className="pt-4 border-t border-[var(--divider)] text-[11px] text-[var(--text-muted)] tabular-nums">
-            GUNSLINGER ERP · v{APP_VERSION} · Доступ только для сотрудников
+          <div className="space-y-4">
+            <Divider />
+            <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+              GUNSLINGER ERP · v{APP_VERSION} · Доступ только для сотрудников
+            </div>
           </div>
         </div>
       </div>

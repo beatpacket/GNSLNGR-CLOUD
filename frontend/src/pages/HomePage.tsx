@@ -4,7 +4,11 @@ import type { SystemOverviewResponse } from '../../../shared/types.ts';
 import { useAuth } from '../app/AuthContext.tsx';
 import {
   Button,
+  ICON_STROKE,
+  InteractiveCard,
   KeyValueRow,
+  ListContainer,
+  PageHeader,
   SectionTitle,
   StatusText,
 } from '../components/ui/Primitives.tsx';
@@ -91,33 +95,32 @@ export function HomePage({
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-[18px] font-medium text-[var(--text-primary)]">
-            Главная
-          </h1>
-          <p className="text-[13px] text-[var(--text-secondary)]">
-            Базовый каркас GUNSLINGER ERP. Техническое состояние подключений, фоновых процессов и учётной записи.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={loading}
-          onClick={() => void onRefresh()}
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
-          <span>Обновить</span>
-        </Button>
-      </div>
+    <div className="space-y-7">
+      <PageHeader
+        title="Главная"
+        description="Базовый каркас GUNSLINGER ERP. Техническое состояние подключений, фоновых процессов и учётной записи."
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => void onRefresh()}
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              strokeWidth={ICON_STROKE}
+            />
+            <span>Обновить</span>
+          </Button>
+        }
+      />
 
-      <section>
+      <section className="space-y-1">
         <SectionTitle
           title="Состояние системы"
           meta={overview ? `Среда: ${overview.environment} · v${overview.version}` : undefined}
         />
-        <div className="divide-y divide-[var(--divider)]">
+        <ListContainer>
           <KeyValueRow
             label="База данных"
             value={
@@ -170,7 +173,7 @@ export function HomePage({
                   disabled={enqueueing}
                   onClick={() => void handleEnqueueTestJob()}
                 >
-                  <Play className="w-3 h-3" strokeWidth={1.8} />
+                  <Play className="w-3 h-3" strokeWidth={ICON_STROKE} />
                   <span>Тестовая задача</span>
                 </Button>
               ) : undefined
@@ -215,40 +218,39 @@ export function HomePage({
                 : undefined
             }
           />
-        </div>
+        </ListContainer>
 
         {jobFeedback && (
-          <p className="mt-2 text-[12px] text-[var(--text-secondary)]">
+          <p className="pt-1.5 text-[12px] text-[var(--text-secondary)]">
             {jobFeedback}
           </p>
         )}
       </section>
 
-      <section>
+      <section className="space-y-3">
         <SectionTitle
           title="Рабочие контуры ERP"
           meta="Без вымышленных показателей до подключения реального импорта"
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {CONTOUR_PLACEHOLDERS.map((block) => (
-            <button
+            <InteractiveCard
               key={block.path}
-              type="button"
               onClick={() => onNavigate(block.path)}
-              className="text-left p-4 rounded-[6px] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] transition-colors duration-100 space-y-1.5 cursor-pointer"
+              className="space-y-1.5"
             >
-              <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-medium text-[var(--text-primary)]">
                   {block.title}
                 </span>
-                <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
                   {block.stage}
                 </span>
-              </div>
-              <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+              </span>
+              <span className="block text-[12px] text-[var(--text-secondary)] leading-relaxed">
                 {block.description}
-              </p>
-            </button>
+              </span>
+            </InteractiveCard>
           ))}
         </div>
       </section>

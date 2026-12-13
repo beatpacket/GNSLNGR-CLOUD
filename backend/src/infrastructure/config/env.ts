@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import dotenv from 'dotenv';
 import {
   parsePostgresSslMode,
@@ -87,12 +88,20 @@ function parseStorageDriver(raw: string | undefined): 'local' | 's3' {
   );
 }
 
-export function isLocalOrPrivateDbHost(host: string): boolean {
+/**
+ * Returns true ONLY for same-host transports:
+ * - Unix domain sockets (e.g. Cloud SQL Auth Proxy `/cloudsql/...` or `/var/run/postgresql`);
+ * - Loopback addresses (`localhost`, `127.0.0.0/8`, `::1`, `[::1]`).
+ *
+ * RFC1918 private IP ranges (10/8, 172.16/12, 192.168/16) are intentionally NOT treated
+ * as trusted local hosts because PaaS VPC / cloud overlay networks are still remote network links.
+ */
+export function isLocalDbHost(host: string): boolean {
   const trimmed = host.trim().toLowerCase();
   if (!trimmed) return false;
   if (trimmed.startsWith('/')) return true; // Unix domain socket (e.g. Cloud SQL Auth Proxy)
-  if (trimmed === 'localhost' || trimmed === '127.0.0.1' || trimmed === '::1') return true;
-  if (/^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(trimmed)) return true;
+  if (trimmed === 'localhost' || trimmed === '::1' || trimmed === '[::1]') return true;
+  if (net.isIPv4(trimmed) && trimmed.startsWith('127.')) return true;
   return false;
 }
 
@@ -161,8 +170,14 @@ export function validateRuntimeConfig(config: AppConfig): { warnings: string[] }
     errors.push('APP_URL должен содержать корректный URL');
   }
 
-  if (config.db.ssl.caFile && !fs.existsSync(config.db.ssl.caFile)) {
-    errors.push(`Файл сертификата SQL_SSL_CA_FILE не найден: ${config.db.ssl.caFile}`);
+  if (config.db.ssl.caFile) {
+    try {
+      if (!fs.statSync(config.db.ssl.caFile).isFile()) {
+        errors.push(`Путь SQL_SSL_CA_FILE не является файлом: ${config.db.ssl.caFile}`);
+      }
+    } catch {
+      errors.push(`Файл сертификата SQL_SSL_CA_FILE не найден: ${config.db.ssl.caFile}`);
+    }
   }
 
   const hasS3AccessKey = Boolean(config.storage.s3AccessKeyId);
@@ -200,10 +215,20 @@ export function validateRuntimeConfig(config: AppConfig): { warnings: string[] }
     if (
       config.db.host &&
       config.db.ssl.mode === 'disable' &&
-      !isLocalOrPrivateDbHost(config.db.host)
+      !isLocalDbHost(config.db.host)
     ) {
       errors.push(
-        'В production запрещено отключать TLS (SQL_SSL_MODE=disable) при подключении к внешнему хосту PostgreSQL',
+        'В production запрещено отключать TLS (SQL_SSL_MODE=disable) при подключении к удалённому или частному сетевому хосту PostgreSQL; используйте verify-full, verify-ca или Unix socket',
+      );
+    }
+
+    if (
+      config.db.ssl.mode === 'verify-ca' &&
+      !config.db.ssl.caCert?.trim() &&
+      !config.db.ssl.caFile
+    ) {
+      errors.push(
+        'В production режим SQL_SSL_MODE=verify-ca требует явного корневого сертификата (SQL_SSL_CA_CERT или SQL_SSL_CA_FILE); для публичных CA используйте SQL_SSL_MODE=verify-full',
       );
     }
 

@@ -139,6 +139,59 @@ describe('StorageAdapter — key validation & LocalStorageAdapter', () => {
     await assert.rejects(() => linkedAdapter.exists('secret.txt'), StorageKeyError);
     await assert.rejects(() => linkedAdapter.getObject('secret.txt'), StorageKeyError);
   });
+
+  it('creates private 0700/0600 permissions and rejects group/world-writable baseDir', async () => {
+    await adapter.putObject({ key: 'nested/sub/doc.txt', body: 'private-data' });
+    const baseStat = await fs.stat(storageDir);
+    const subStat = await fs.stat(path.join(storageDir, 'nested', 'sub'));
+    const fileStat = await fs.stat(path.join(storageDir, 'nested', 'sub', 'doc.txt'));
+
+    assert.equal(baseStat.mode & 0o077, 0);
+    assert.equal(subStat.mode & 0o077, 0);
+    assert.equal(fileStat.mode & 0o077, 0);
+
+    // If baseDir becomes writable by group or others, refuse access
+    await fs.chmod(storageDir, 0o775);
+    await assert.rejects(() => adapter.exists('nested/sub/doc.txt'), StorageConfigError);
+    await assert.rejects(
+      () => adapter.putObject({ key: 'nested/sub/doc2.txt', body: 'x' }),
+      StorageConfigError,
+    );
+    await fs.chmod(storageDir, 0o700);
+
+    // If an intermediate subdirectory becomes group/world-writable, refuse access too
+    const subDir = path.join(storageDir, 'nested', 'sub');
+    await fs.chmod(subDir, 0o775);
+    await assert.rejects(() => adapter.exists('nested/sub/doc.txt'), StorageConfigError);
+    await assert.rejects(() => adapter.getObject('nested/sub/doc.txt'), StorageConfigError);
+    await assert.rejects(
+      () => adapter.putObject({ key: 'nested/sub/doc2.txt', body: 'x' }),
+      StorageConfigError,
+    );
+    await fs.chmod(subDir, 0o700);
+  });
+
+  it('blocks hard-linked files pointing to external files without truncating or leaking them', async () => {
+    await fs.mkdir(path.join(storageDir, 'docs'), { recursive: true, mode: 0o700 });
+    await fs.link(
+      path.join(outsideDir, 'secret.txt'),
+      path.join(storageDir, 'docs', 'hardlinked.txt'),
+    );
+
+    await assert.rejects(() => adapter.exists('docs/hardlinked.txt'), StorageKeyError);
+    await assert.rejects(() => adapter.getObject('docs/hardlinked.txt'), StorageKeyError);
+    await assert.rejects(
+      () => adapter.putObject({ key: 'docs/hardlinked.txt', body: 'overwritten' }),
+      StorageKeyError,
+    );
+    await assert.rejects(() => adapter.deleteObject('docs/hardlinked.txt'), StorageKeyError);
+
+    // Ensure outside file was neither modified nor truncated
+    assert.equal(
+      await fs.readFile(path.join(outsideDir, 'secret.txt'), 'utf8'),
+      'TOP_SECRET',
+    );
+  });
 });
 
 describe('StorageAdapter — S3StorageAdapter & factory', () => {
