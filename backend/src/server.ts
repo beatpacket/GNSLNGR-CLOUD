@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
-import { appConfig } from './infrastructure/config/env.ts';
+import { appConfig, validateRuntimeConfig } from './infrastructure/config/env.ts';
 import { closePool } from './infrastructure/database/pool.ts';
 import { logger } from './infrastructure/logging/logger.ts';
 import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
@@ -21,6 +21,11 @@ export async function createApp() {
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   app.use(requestContextMiddleware);
   app.use(express.json({ limit: '1mb' }));
@@ -64,6 +69,11 @@ export async function createApp() {
 }
 
 export async function startServer() {
+  const { warnings } = validateRuntimeConfig(appConfig);
+  for (const warning of warnings) {
+    logger.warn('Configuration warning', { warning });
+  }
+
   const app = await createApp();
 
   let embeddedWorker: WorkerRuntimeHandle | null = null;
@@ -82,7 +92,10 @@ export async function startServer() {
     });
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('Shutting down HTTP server', { signal });
     if (embeddedWorker) {
       await embeddedWorker.stop();

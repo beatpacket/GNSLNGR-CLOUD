@@ -10,17 +10,24 @@ export interface PostgresSslConfigInput {
   allowSelfSigned?: boolean;
 }
 
+const VALID_SSL_MODES: readonly PostgresSslMode[] = [
+  'disable',
+  'require',
+  'verify-ca',
+  'verify-full',
+];
+
 export function parsePostgresSslMode(raw: string | undefined): PostgresSslMode {
-  const normalized = raw?.trim().toLowerCase();
-  if (
-    normalized === 'disable' ||
-    normalized === 'require' ||
-    normalized === 'verify-ca' ||
-    normalized === 'verify-full'
-  ) {
-    return normalized;
+  if (raw === undefined || raw.trim() === '') {
+    return 'disable';
   }
-  return 'disable';
+  const normalized = raw.trim().toLowerCase();
+  if ((VALID_SSL_MODES as readonly string[]).includes(normalized)) {
+    return normalized as PostgresSslMode;
+  }
+  throw new Error(
+    `Некорректное значение SQL_SSL_MODE="${raw}". Допустимые значения: ${VALID_SSL_MODES.join(', ')}.`,
+  );
 }
 
 function loadCaCertificate(caCert?: string, caFile?: string): string | undefined {
@@ -28,7 +35,15 @@ function loadCaCertificate(caCert?: string, caFile?: string): string | undefined
     return caCert.replace(/\\n/g, '\n');
   }
   if (caFile && caFile.trim().length > 0) {
-    return fs.readFileSync(caFile.trim(), 'utf8');
+    const filePath = caFile.trim();
+    try {
+      return fs.readFileSync(filePath, 'utf8');
+    } catch (error) {
+      throw new Error(
+        `Не удалось прочитать файл сертификата SQL_SSL_CA_FILE ("${filePath}")`,
+        { cause: error },
+      );
+    }
   }
   return undefined;
 }

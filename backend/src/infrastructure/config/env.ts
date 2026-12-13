@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import dotenv from 'dotenv';
 import {
   parsePostgresSslMode,
@@ -5,6 +6,13 @@ import {
 } from '../database/ssl.ts';
 
 dotenv.config();
+
+export class ConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigurationError';
+  }
+}
 
 export interface AppConfig {
   nodeEnv: 'development' | 'production' | 'test';
@@ -46,67 +54,179 @@ export interface AppConfig {
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (!raw) return fallback;
+  if (!raw || !raw.trim()) return fallback;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function parseOptionalInt(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
+  if (!raw || !raw.trim()) return undefined;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-export function loadConfig(): AppConfig {
-  const rawEnv = process.env['NODE_ENV'];
-  const nodeEnv: AppConfig['nodeEnv'] =
-    rawEnv === 'production' || rawEnv === 'test' ? rawEnv : 'development';
+function parseNodeEnv(raw: string | undefined): AppConfig['nodeEnv'] {
+  if (!raw || !raw.trim()) return 'development';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'development' || normalized === 'production' || normalized === 'test') {
+    return normalized;
+  }
+  throw new ConfigurationError(
+    `Некорректное значение NODE_ENV="${raw}". Допустимые значения: development, production, test.`,
+  );
+}
 
-  const storageDriver = process.env['STORAGE_DRIVER'] === 's3' ? 's3' : 'local';
+function parseStorageDriver(raw: string | undefined): 'local' | 's3' {
+  if (!raw || !raw.trim()) return 'local';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'local' || normalized === 's3') {
+    return normalized;
+  }
+  throw new ConfigurationError(
+    `Некорректное значение STORAGE_DRIVER="${raw}". Допустимые значения: local, s3.`,
+  );
+}
+
+export function isLocalOrPrivateDbHost(host: string): boolean {
+  const trimmed = host.trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return true; // Unix domain socket (e.g. Cloud SQL Auth Proxy)
+  if (trimmed === 'localhost' || trimmed === '127.0.0.1' || trimmed === '::1') return true;
+  if (/^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(trimmed)) return true;
+  return false;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const nodeEnv = parseNodeEnv(env['NODE_ENV']);
+  const storageDriver = parseStorageDriver(env['STORAGE_DRIVER']);
 
   return {
     nodeEnv,
-    port: parsePositiveInt(process.env['PORT'], 3000),
-    appUrl: process.env['APP_URL'] || 'http://localhost:3000',
-    runEmbeddedWorker: process.env['RUN_EMBEDDED_WORKER'] === 'true',
+    port: parsePositiveInt(env['PORT'], 3000),
+    appUrl: (env['APP_URL'] || 'http://localhost:3000').trim(),
+    runEmbeddedWorker: env['RUN_EMBEDDED_WORKER'] === 'true',
     db: {
-      host: process.env['SQL_HOST'],
-      port: parseOptionalInt(process.env['SQL_PORT']),
-      database: process.env['SQL_DB_NAME'],
-      user: process.env['SQL_USER'],
-      password: process.env['SQL_PASSWORD'],
-      adminUser: process.env['SQL_ADMIN_USER'],
-      adminPassword: process.env['SQL_ADMIN_PASSWORD'],
+      host: env['SQL_HOST']?.trim() || undefined,
+      port: parseOptionalInt(env['SQL_PORT']),
+      database: env['SQL_DB_NAME']?.trim() || undefined,
+      user: env['SQL_USER']?.trim() || undefined,
+      password: env['SQL_PASSWORD'] || undefined,
+      adminUser: env['SQL_ADMIN_USER']?.trim() || undefined,
+      adminPassword: env['SQL_ADMIN_PASSWORD'] || undefined,
       ssl: {
-        mode: parsePostgresSslMode(process.env['SQL_SSL_MODE']),
-        caCert: process.env['SQL_SSL_CA_CERT'] || undefined,
-        caFile: process.env['SQL_SSL_CA_FILE'] || undefined,
-        allowSelfSigned: process.env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',
+        mode: parsePostgresSslMode(env['SQL_SSL_MODE']),
+        caCert: env['SQL_SSL_CA_CERT'] || undefined,
+        caFile: env['SQL_SSL_CA_FILE']?.trim() || undefined,
+        allowSelfSigned: env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',
       },
     },
     worker: {
-      id:
-        process.env['WORKER_ID'] ||
-        `gunslinger-worker-${process.pid}`,
-      pollIntervalMs: parsePositiveInt(process.env['WORKER_POLL_INTERVAL_MS'], 3000),
-      heartbeatIntervalMs: parsePositiveInt(process.env['WORKER_HEARTBEAT_INTERVAL_MS'], 10000),
+      id: env['WORKER_ID']?.trim() || `gunslinger-worker-${process.pid}`,
+      pollIntervalMs: parsePositiveInt(env['WORKER_POLL_INTERVAL_MS'], 3000),
+      heartbeatIntervalMs: parsePositiveInt(env['WORKER_HEARTBEAT_INTERVAL_MS'], 10000),
       staleJobTimeoutMinutes: parsePositiveInt(
-        process.env['WORKER_STALE_JOB_TIMEOUT_MINUTES'],
+        env['WORKER_STALE_JOB_TIMEOUT_MINUTES'],
         15,
       ),
-      healthPort: parseOptionalInt(process.env['WORKER_HEALTH_PORT']) ?? null,
+      healthPort: parseOptionalInt(env['WORKER_HEALTH_PORT']) ?? null,
     },
     storage: {
       driver: storageDriver,
-      localDir: process.env['LOCAL_STORAGE_DIR'] || './.runtime-storage',
-      s3Endpoint: process.env['S3_ENDPOINT'] || undefined,
-      s3Region: process.env['S3_REGION'] || 'ru-central1',
-      s3Bucket: process.env['S3_BUCKET'] || undefined,
-      s3AccessKeyId: process.env['S3_ACCESS_KEY_ID'] || undefined,
-      s3SecretAccessKey: process.env['S3_SECRET_ACCESS_KEY'] || undefined,
-      s3ForcePathStyle: process.env['S3_FORCE_PATH_STYLE'] !== 'false',
+      localDir: env['LOCAL_STORAGE_DIR']?.trim() || './.runtime-storage',
+      s3Endpoint: env['S3_ENDPOINT']?.trim() || undefined,
+      s3Region: env['S3_REGION']?.trim() || 'ru-central1',
+      s3Bucket: env['S3_BUCKET']?.trim() || undefined,
+      s3AccessKeyId: env['S3_ACCESS_KEY_ID']?.trim() || undefined,
+      s3SecretAccessKey: env['S3_SECRET_ACCESS_KEY']?.trim() || undefined,
+      s3ForcePathStyle: env['S3_FORCE_PATH_STYLE'] !== 'false',
     },
   };
+}
+
+/**
+ * Validates runtime configuration and prevents silently starting production with unsafe settings.
+ * Returns non-fatal operational warnings (for example, using local storage in staging/initial PaaS).
+ */
+export function validateRuntimeConfig(config: AppConfig): { warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  let parsedAppUrl: URL | null = null;
+  try {
+    parsedAppUrl = new URL(config.appUrl);
+    if (parsedAppUrl.protocol !== 'http:' && parsedAppUrl.protocol !== 'https:') {
+      errors.push('APP_URL должен использовать протокол http:// или https://');
+    }
+  } catch {
+    errors.push('APP_URL должен содержать корректный URL');
+  }
+
+  if (config.db.ssl.caFile && !fs.existsSync(config.db.ssl.caFile)) {
+    errors.push(`Файл сертификата SQL_SSL_CA_FILE не найден: ${config.db.ssl.caFile}`);
+  }
+
+  const hasS3AccessKey = Boolean(config.storage.s3AccessKeyId);
+  const hasS3SecretKey = Boolean(config.storage.s3SecretAccessKey);
+  if (hasS3AccessKey !== hasS3SecretKey) {
+    errors.push('S3_ACCESS_KEY_ID и S3_SECRET_ACCESS_KEY должны задаваться вместе');
+  }
+
+  if (config.storage.s3Endpoint) {
+    try {
+      const endpointUrl = new URL(config.storage.s3Endpoint);
+      if (endpointUrl.protocol !== 'http:' && endpointUrl.protocol !== 'https:') {
+        errors.push('S3_ENDPOINT должен использовать протокол http:// или https://');
+      } else if (config.nodeEnv === 'production' && endpointUrl.protocol !== 'https:') {
+        errors.push('В production S3_ENDPOINT обязан использовать HTTPS');
+      }
+    } catch {
+      errors.push('S3_ENDPOINT должен содержать корректный URL');
+    }
+  }
+
+  if (config.nodeEnv === 'production') {
+    if (!config.db.host || !config.db.database || !config.db.user || !config.db.password) {
+      errors.push(
+        'В production обязательны параметры PostgreSQL: SQL_HOST, SQL_DB_NAME, SQL_USER, SQL_PASSWORD',
+      );
+    }
+
+    if (config.db.ssl.allowSelfSigned) {
+      errors.push(
+        'В production запрещён SQL_SSL_ALLOW_SELF_SIGNED=true; используйте SQL_SSL_MODE=verify-full или verify-ca с доверенным CA',
+      );
+    }
+
+    if (
+      config.db.host &&
+      config.db.ssl.mode === 'disable' &&
+      !isLocalOrPrivateDbHost(config.db.host)
+    ) {
+      errors.push(
+        'В production запрещено отключать TLS (SQL_SSL_MODE=disable) при подключении к внешнему хосту PostgreSQL',
+      );
+    }
+
+    if (config.storage.driver === 's3' && !config.storage.s3Bucket) {
+      errors.push('При STORAGE_DRIVER=s3 в production обязательна переменная S3_BUCKET');
+    }
+
+    if (config.storage.driver === 'local') {
+      warnings.push(
+        'STORAGE_DRIVER=local в production: файловая система PaaS-контейнера эфемерна; для постоянных файлов переключитесь на STORAGE_DRIVER=s3',
+      );
+    }
+
+    if (parsedAppUrl && parsedAppUrl.protocol !== 'https:') {
+      warnings.push('APP_URL в production использует не-HTTPS протокол');
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new ConfigurationError(`Некорректная конфигурация приложения:\n- ${errors.join('\n- ')}`);
+  }
+
+  return { warnings };
 }
 
 export const appConfig = loadConfig();

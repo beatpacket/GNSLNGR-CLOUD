@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { APP_VERSION } from '../../shared/rbac.ts';
-import { appConfig } from './infrastructure/config/env.ts';
+import { appConfig, validateRuntimeConfig } from './infrastructure/config/env.ts';
 import { closePool, isDatabaseConfigured } from './infrastructure/database/pool.ts';
 import { logger } from './infrastructure/logging/logger.ts';
 import {
@@ -197,6 +197,19 @@ export function startWorkerLoop(options?: {
       clearInterval(pollTimer);
       clearInterval(heartbeatTimer);
       await beat('draining');
+
+      // Wait up to 15s for any in-flight job to complete before closing DB pool
+      const drainDeadline = Date.now() + 15_000;
+      while ((pollingInFlight || activeJobsCount > 0) && Date.now() < drainDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (pollingInFlight || activeJobsCount > 0) {
+        logger.warn('Worker drain timeout reached while job still in flight', {
+          workerId,
+          activeJobsCount,
+        });
+      }
+
       if (healthServer) {
         await new Promise<void>((resolve) => healthServer?.close(() => resolve()));
       }
@@ -211,9 +224,17 @@ const isDirectExecution =
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isDirectExecution) {
+  const { warnings } = validateRuntimeConfig(appConfig);
+  for (const warning of warnings) {
+    logger.warn('Worker configuration warning', { warning });
+  }
+
   const handle = startWorkerLoop({ enableHealthHttp: true });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('Received shutdown signal for worker', { signal });
     await handle.stop();
     await closePool();

@@ -1,3 +1,4 @@
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -45,6 +46,32 @@ export class StorageKeyError extends Error {
   }
 }
 
+export class StorageConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageConfigError';
+  }
+}
+
+export class StorageOperationError extends Error {
+  public readonly driver: 'local' | 's3';
+  public readonly operation: string;
+  public readonly code?: string;
+
+  constructor(
+    driver: 'local' | 's3',
+    operation: string,
+    message: string,
+    options?: { cause?: unknown; code?: string },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'StorageOperationError';
+    this.driver = driver;
+    this.operation = operation;
+    this.code = options?.code;
+  }
+}
+
 export function normalizeStorageKey(rawKey: string): string {
   const trimmed = rawKey.trim();
   if (!trimmed || trimmed.length > 512) {
@@ -72,17 +99,29 @@ export function normalizeStorageKey(rawKey: string): string {
   return segments.join('/');
 }
 
+function isErrno(error: unknown, code: string): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === code;
+}
+
 export class LocalStorageAdapter implements StorageAdapter {
   public readonly driver = 'local' as const;
   public readonly label = 'Локальное хранилище (dev)';
   private readonly baseDir: string;
 
   constructor(baseDir: string) {
+    if (!baseDir || !baseDir.trim()) {
+      throw new StorageConfigError('Не указана директория локального хранилища');
+    }
     this.baseDir = path.resolve(baseDir);
   }
 
-  private resolveSafePath(rawKey: string): { key: string; filePath: string } {
+  private resolveSafePath(rawKey: string): {
+    key: string;
+    segments: string[];
+    filePath: string;
+  } {
     const key = normalizeStorageKey(rawKey);
+    const segments = key.split('/');
     const resolvedPath = path.resolve(this.baseDir, key);
     const confinedPrefix = this.baseDir.endsWith(path.sep)
       ? this.baseDir
@@ -92,18 +131,111 @@ export class LocalStorageAdapter implements StorageAdapter {
       throw new StorageKeyError('Попытка выхода за пределы директории хранилища отклонена');
     }
 
-    return { key, filePath: resolvedPath };
+    return { key, segments, filePath: resolvedPath };
+  }
+
+  private async ensureBaseNotSymlink(): Promise<string | null> {
+    try {
+      const baseStat = await fs.lstat(this.baseDir);
+      if (baseStat.isSymbolicLink()) {
+        throw new StorageKeyError('Корневая директория хранилища не может быть символьной ссылкой');
+      }
+      if (!baseStat.isDirectory()) {
+        throw new StorageKeyError('Корневой путь хранилища не является директорией');
+      }
+      return await fs.realpath(this.baseDir);
+    } catch (error) {
+      if (isErrno(error, 'ENOENT')) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Walks every segment under baseDir using lstat to reject symlinks anywhere on the path,
+   * and verifies realpath containment inside the canonical baseDir.
+   */
+  private async assertNoSymlinkEscape(segments: string[]): Promise<{
+    baseReal: string | null;
+    targetStat: import('node:fs').Stats | null;
+  }> {
+    const baseReal = await this.ensureBaseNotSymlink();
+    if (!baseReal) {
+      return { baseReal: null, targetStat: null };
+    }
+
+    const confinedRealPrefix = baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`;
+    let current = this.baseDir;
+    let targetStat: import('node:fs').Stats | null = null;
+
+    for (let i = 0; i < segments.length; i += 1) {
+      current = path.join(current, segments[i]!);
+      const isLast = i === segments.length - 1;
+      try {
+        const stat = await fs.lstat(current);
+        if (stat.isSymbolicLink()) {
+          throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
+        }
+        if (!isLast && !stat.isDirectory()) {
+          throw new StorageKeyError('Промежуточный сегмент пути не является директорией');
+        }
+        const realCurrent = await fs.realpath(current);
+        if (!realCurrent.startsWith(confinedRealPrefix)) {
+          throw new StorageKeyError('Попытка выхода за пределы директории хранилища отклонена');
+        }
+        if (isLast) {
+          targetStat = stat;
+        }
+      } catch (error) {
+        if (isErrno(error, 'ENOENT')) {
+          break;
+        }
+        throw error;
+      }
+    }
+
+    return { baseReal, targetStat };
   }
 
   async putObject(input: PutObjectInput): Promise<StoredObjectInfo> {
-    const { key, filePath } = this.resolveSafePath(input.key);
+    const { key, segments, filePath } = this.resolveSafePath(input.key);
     const buffer =
       typeof input.body === 'string'
         ? Buffer.from(input.body, 'utf8')
         : Buffer.from(input.body);
 
+    const { targetStat } = await this.assertNoSymlinkEscape(segments);
+    if (targetStat && targetStat.isDirectory()) {
+      throw new StorageKeyError('Ключ файла указывает на существующую директорию');
+    }
+
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, buffer);
+    // Re-verify ancestor chain after mkdir to prevent symlink races
+    await this.assertNoSymlinkEscape(segments);
+
+    const noFollowFlag = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
+    let handle: fs.FileHandle | null = null;
+    try {
+      handle = await fs.open(
+        filePath,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | noFollowFlag,
+        0o600,
+      );
+      await handle.writeFile(buffer);
+    } catch (error) {
+      if (isErrno(error, 'ELOOP')) {
+        throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
+      }
+      if (isErrno(error, 'EISDIR')) {
+        throw new StorageKeyError('Ключ файла указывает на существующую директорию');
+      }
+      throw error;
+    } finally {
+      if (handle) {
+        await handle.close();
+      }
+    }
 
     return {
       key,
@@ -114,41 +246,66 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async getObject(rawKey: string): Promise<GetObjectResult | null> {
-    const { key, filePath } = this.resolveSafePath(rawKey);
+    const { key, segments, filePath } = this.resolveSafePath(rawKey);
+    const { targetStat } = await this.assertNoSymlinkEscape(segments);
+    if (!targetStat) {
+      return null;
+    }
+    if (targetStat.isDirectory()) {
+      throw new StorageKeyError('Ключ файла указывает на директорию, а не на файл');
+    }
+
+    const noFollowFlag = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
+    let handle: fs.FileHandle | null = null;
     try {
-      const body = await fs.readFile(filePath);
+      handle = await fs.open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+      const body = await handle.readFile();
       return {
         key,
         body,
         sizeBytes: body.byteLength,
       };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      if (isErrno(error, 'ENOENT')) {
         return null;
       }
+      if (isErrno(error, 'ELOOP')) {
+        throw new StorageKeyError('Символьные ссылки в локальном хранилище запрещены');
+      }
+      if (isErrno(error, 'EISDIR')) {
+        throw new StorageKeyError('Ключ файла указывает на директорию, а не на файл');
+      }
       throw error;
+    } finally {
+      if (handle) {
+        await handle.close();
+      }
     }
   }
 
   async deleteObject(rawKey: string): Promise<void> {
-    const { filePath } = this.resolveSafePath(rawKey);
+    const { segments, filePath } = this.resolveSafePath(rawKey);
+    const { targetStat } = await this.assertNoSymlinkEscape(segments);
+    if (!targetStat) {
+      return;
+    }
+    if (targetStat.isDirectory()) {
+      throw new StorageKeyError('Удаление директорий через deleteObject запрещено');
+    }
+
     try {
       await fs.unlink(filePath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      if (!isErrno(error, 'ENOENT')) {
         throw error;
       }
     }
   }
 
   async exists(rawKey: string): Promise<boolean> {
-    const { filePath } = this.resolveSafePath(rawKey);
-    try {
-      await fs.access(filePath);
-      return true;
-    } catch {
-      return false;
-    }
+    const { segments } = this.resolveSafePath(rawKey);
+    const { targetStat } = await this.assertNoSymlinkEscape(segments);
+    return Boolean(targetStat && targetStat.isFile());
   }
 }
 
@@ -161,38 +318,91 @@ export interface S3StorageConfig {
   forcePathStyle: boolean;
 }
 
+function isS3NotFoundError(error: unknown): boolean {
+  const errName = (error as { name?: string })?.name;
+  const errCode = (error as { Code?: string; code?: string })?.Code ??
+    (error as { code?: string })?.code;
+  const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+    ?.httpStatusCode;
+  return (
+    errName === 'NoSuchKey' ||
+    errName === 'NotFound' ||
+    errCode === 'NoSuchKey' ||
+    errCode === 'NotFound' ||
+    statusCode === 404
+  );
+}
+
+function wrapS3Error(operation: string, error: unknown): StorageOperationError {
+  if (error instanceof StorageOperationError) {
+    return error;
+  }
+  const errName = (error as { name?: string })?.name;
+  const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+    ?.httpStatusCode;
+  const code = errName || (statusCode ? `HTTP_${statusCode}` : 'S3_ERROR');
+  return new StorageOperationError(
+    's3',
+    operation,
+    `Ошибка операции S3 (${operation}): ${code}`,
+    { cause: error, code },
+  );
+}
+
 export class S3StorageAdapter implements StorageAdapter {
   public readonly driver = 's3' as const;
   public readonly label = 'S3-compatible Object Storage';
   private readonly config: S3StorageConfig;
   private client: S3Client | null = null;
 
-  constructor(config: S3StorageConfig) {
+  constructor(config: S3StorageConfig, injectedClient?: S3Client) {
     this.config = config;
+    this.client = injectedClient ?? null;
   }
 
   private ensureClient(): { client: S3Client; bucket: string } {
-    if (!this.config.bucket) {
-      throw new Error('Не задана переменная окружения S3_BUCKET для S3StorageAdapter');
+    const bucket = this.config.bucket?.trim();
+    if (!bucket) {
+      throw new StorageConfigError('Не задана переменная окружения S3_BUCKET для S3StorageAdapter');
+    }
+
+    const hasAccessKey = Boolean(this.config.accessKeyId?.trim());
+    const hasSecretKey = Boolean(this.config.secretAccessKey?.trim());
+    if (hasAccessKey !== hasSecretKey) {
+      throw new StorageConfigError(
+        'Для S3StorageAdapter необходимо задать обе переменные: S3_ACCESS_KEY_ID и S3_SECRET_ACCESS_KEY',
+      );
+    }
+
+    if (this.config.endpoint) {
+      let parsed: URL;
+      try {
+        parsed = new URL(this.config.endpoint);
+      } catch {
+        throw new StorageConfigError('Некорректный URL в переменной S3_ENDPOINT');
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new StorageConfigError('S3_ENDPOINT должен использовать протокол http:// или https://');
+      }
     }
 
     if (!this.client) {
       this.client = new S3Client({
-        region: this.config.region,
+        region: this.config.region || 'ru-central1',
         ...(this.config.endpoint ? { endpoint: this.config.endpoint } : {}),
         forcePathStyle: this.config.forcePathStyle,
-        ...(this.config.accessKeyId && this.config.secretAccessKey
+        ...(hasAccessKey && hasSecretKey
           ? {
               credentials: {
-                accessKeyId: this.config.accessKeyId,
-                secretAccessKey: this.config.secretAccessKey,
+                accessKeyId: this.config.accessKeyId!.trim(),
+                secretAccessKey: this.config.secretAccessKey!.trim(),
               },
             }
           : {}),
       });
     }
 
-    return { client: this.client, bucket: this.config.bucket };
+    return { client: this.client, bucket };
   }
 
   async putObject(input: PutObjectInput): Promise<StoredObjectInfo> {
@@ -204,14 +414,18 @@ export class S3StorageAdapter implements StorageAdapter {
         : Buffer.from(input.body);
     const contentType = input.contentType || 'application/octet-stream';
 
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: buffer,
-        ContentType: contentType,
-      }),
-    );
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: buffer,
+          ContentType: contentType,
+        }),
+      );
+    } catch (error) {
+      throw wrapS3Error('putObject', error);
+    }
 
     return {
       key,
@@ -242,25 +456,29 @@ export class S3StorageAdapter implements StorageAdapter {
         contentType: response.ContentType,
       };
     } catch (error) {
-      const errName = (error as { name?: string })?.name;
-      const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
-        ?.httpStatusCode;
-      if (errName === 'NoSuchKey' || statusCode === 404) {
+      if (isS3NotFoundError(error)) {
         return null;
       }
-      throw error;
+      throw wrapS3Error('getObject', error);
     }
   }
 
   async deleteObject(rawKey: string): Promise<void> {
     const key = normalizeStorageKey(rawKey);
     const { client, bucket } = this.ensureClient();
-    await client.send(
-      new DeleteObjectCommand({
-        Bucket: bucket,
-        Key: key,
-      }),
-    );
+    try {
+      await client.send(
+        new DeleteObjectCommand({
+          Bucket: bucket,
+          Key: key,
+        }),
+      );
+    } catch (error) {
+      if (isS3NotFoundError(error)) {
+        return;
+      }
+      throw wrapS3Error('deleteObject', error);
+    }
   }
 
   async exists(rawKey: string): Promise<boolean> {
@@ -275,13 +493,10 @@ export class S3StorageAdapter implements StorageAdapter {
       );
       return true;
     } catch (error) {
-      const errName = (error as { name?: string })?.name;
-      const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
-        ?.httpStatusCode;
-      if (errName === 'NotFound' || errName === 'NoSuchKey' || statusCode === 404) {
+      if (isS3NotFoundError(error)) {
         return false;
       }
-      throw error;
+      throw wrapS3Error('exists', error);
     }
   }
 }
