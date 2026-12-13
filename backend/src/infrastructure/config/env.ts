@@ -98,7 +98,7 @@ export function loadConfig(): AppConfig {
     },
     storage: {
       driver: storageDriver,
-      localDir: process.env['LOCAL_STORAGE_DIR'] || './storage',
+      localDir: process.env['LOCAL_STORAGE_DIR'] || './.runtime-storage',
       s3Endpoint: process.env['S3_ENDPOINT'] || undefined,
       s3Region: process.env['S3_REGION'] || 'ru-central1',
       s3Bucket: process.env['S3_BUCKET'] || undefined,
