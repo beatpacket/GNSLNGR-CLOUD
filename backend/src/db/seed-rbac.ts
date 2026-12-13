@@ -43,6 +43,31 @@ const DEFAULT_SYSTEM_SETTINGS: Array<{
     value: 15,
     description: 'Порог свежести остатков для онлайн-резервирования (минуты)',
   },
+  {
+    key: 'cloudshop_sync_enabled',
+    value: false,
+    description: 'Включена ли фоновая READ ONLY синхронизация с CloudShop (на старте выключена)',
+  },
+  {
+    key: 'cloudshop_mirror_images_enabled',
+    value: false,
+    description: 'Включено ли фоновое зеркалирование изображений товаров из CloudShop в хранилище ERP',
+  },
+  {
+    key: 'cloudshop_warehouse_allowlist',
+    value: ['5d29ab510bd70c0fae06f8eb'],
+    description: 'Белый список external_id активных физических складов CloudShop (финансовые счета и кассы исключены)',
+  },
+  {
+    key: 'cloudshop_payment_account_map',
+    value: {},
+    description: 'Карта соответствия _store финансовых счетов CloudShop способам оплаты ERP (настраивается вручную в UI)',
+  },
+  {
+    key: 'cloudshop_system_customer_ids',
+    value: ['5d29ab510bd70c0fae06f8ed'],
+    description: 'Список системных external_id обезличенного покупателя CloudShop (например, Розничный покупатель)',
+  },
 ];
 
 export async function ensureSystemRbacAndSettings(executor: DbExecutor = db): Promise<void> {
