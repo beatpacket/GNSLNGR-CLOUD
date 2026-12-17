@@ -12,6 +12,11 @@ import {
   upsertWorkerHeartbeat,
   type ClaimedJob,
 } from './infrastructure/queue/job-queue.ts';
+import { createCloudShopNormalizationJobHandlers } from './integrations/cloudshop/normalization-worker-jobs.ts';
+import {
+  classifyWorkerJobError,
+  createCloudShopIngestionJobHandlers,
+} from './integrations/cloudshop/worker-jobs.ts';
 import { writeAuditLog } from './repositories/audit.repository.ts';
 import { deleteExpiredSessions } from './repositories/auth.repository.ts';
 
@@ -52,6 +57,9 @@ const JOB_HANDLERS: Record<string, JobHandler> = {
       processedAt: new Date().toISOString(),
     };
   },
+
+  ...createCloudShopIngestionJobHandlers(),
+  ...createCloudShopNormalizationJobHandlers(),
 };
 
 export interface WorkerRuntimeHandle {
@@ -120,16 +128,24 @@ export function startWorkerLoop(options?: {
           jobType: job.jobType,
         });
       } catch (jobErr) {
-        const message = jobErr instanceof Error ? jobErr.message : String(jobErr);
-        lastError = message;
-        const nextStatus = await failJob(job.id, job.attempts, job.maxAttempts, message);
+        const classified = classifyWorkerJobError(jobErr);
+        lastError = classified.safeMessage;
+        const nextStatus = await failJob(
+          job.id,
+          job.attempts,
+          job.maxAttempts,
+          classified.safeMessage,
+          classified.failOptions,
+        );
         logger.error('Worker job execution failed', {
           workerId,
           jobId: job.id,
           jobType: job.jobType,
           attempt: job.attempts,
           nextStatus,
-          error: jobErr,
+          retryable: classified.failOptions?.retryable,
+          retryAfterMs: classified.failOptions?.retryAfterMs,
+          detail: classified.safeMessage,
         });
       } finally {
         activeJobsCount = Math.max(0, activeJobsCount - 1);

@@ -24,10 +24,9 @@
 - **Параметры действующего аккаунта (`GET /company`):** **[реальный запрос]**
   - `id`: `5d29ab500bd70c0fae06f8ea`
   - `plan`: `"base"`
-  - `country`: `"country_RU"`
-  - `currency`: `RUB` (`"руб."`)
-  - `timezone`: `14400` секунд (**UTC+4**)
-  - `invited`: `1563011920` (`2019-07-13T10:58:40Z` — дата создания аккаунта)
+  - `settings.company.country`: `"country_RU"`
+  - `settings.company.currency_iso`: `"RUB"` (`settings.company.currency`: `"руб."`)
+  - `settings.company.timezone`: `14400` секунд (**UTC+4**)
   - `ecommerce`: `false` (по `GET /company/statistic`)
 
 ---
@@ -48,10 +47,10 @@
 | 8 | `GET /product/ext-tags` | `200 OK` **[реальный запрос]** | JSON-массив строк `[...]` | нет | **41** тег (`"Оптика"`, `"Ножи"`, `"Арбалеты"` и др.) |
 | 9 | `GET /product/updated` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `start_time` (`YYYY-MM-DD HH:mm:ss`) | **352** товара за последние 30 дней; **нет параметров `limit`/`offset`** **[Swagger]** |
 | 10 | `GET /product/deleted` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `start_time` (`YYYY-MM-DD HH:mm:ss`) | **88** удалённых товаров за последние 180 дней; полная 23-польная структура карточки |
-| 11 | `GET /documents/sales` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset`, `include_inventory_movements=1\|0`, `deleted=1\|0` | Активные продажи с **июля 2019 г.**; `deleted=1` вернул 0 за 30 дн. |
-| 12 | `GET /documents/return` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | **`type=sales\|purchases` (обязателен!)**, `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset`, `deleted=1\|0` | 2 возврата покупателей за 30 дн.; 0 возвратов поставщикам за 30 дн. |
-| 13 | `GET /documents/purchases` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset`, `deleted=1\|0` | 31 поступление за 30 дн.; история с **октября 2019 г.** |
-| 14 | `GET /documents/changes` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset`, `deleted=1\|0` | 36 корректировок/списаний за 30 дн. |
+| 11 | `GET /documents/sales` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset`, `include_inventory_movements=1\|0` *(без `deleted`!)* | Активные продажи с **июля 2019 г.**; `deleted=0` возвращает `[]` (см. разд. 4) |
+| 12 | `GET /documents/return` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | **`type=sales\|purchases` (обязателен!)**, `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset` *(без `deleted`!)* | `type=sales`: 1–2 возврата за 30 дн. без `deleted` (`0` при `deleted=0`); `type=purchases`: 0 за 30 дн. |
+| 13 | `GET /documents/purchases` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset` *(без `deleted`!)* | Активные поступления с **октября 2019 г.**; `deleted=0` возвращает `[]` |
+| 14 | `GET /documents/changes` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `time_start`, `time_end` (`≤ 31 дн.`), `limit` (`1..100`), `offset` *(без `deleted`!)* | Активные корректировки/списания; `deleted=0` возвращает `[]` |
 | 15 | `GET /customers` | `200 OK` **[реальный запрос]** | JSON-массив `[...]` | `limit` (`1..1000`), `offset`, `has_debt=1\|0` | **824** покупателя (100% совпадение с `statistic.clients`); `has_debt=1` вернул 10 записей |
 | 16 | `GET /customers/{customer}` | `200 OK` **[реальный запрос]** | JSON-объект `{...}` | path `customer` | Детальная карточка покупателя |
 
@@ -71,12 +70,26 @@
 // GET /company (ПДн владельца удалены)
 {
   "id": "5d29ab500bd70c0fae06f8ea",
-  "name": "Стрелковый клуб ГАНСЛИНГЕР",
   "plan": "base",
-  "country": "country_RU",
-  "currency": { "code": "RUB", "symbol": "руб." },
-  "timezone": 14400,
-  "invited": 1563011920,
+  "email": "[REDACTED_EMAIL]",
+  "contacts": {
+    "name": "[REDACTED_OWNER_NAME]",
+    "phone": "[REDACTED_PHONE]",
+    "email": "[REDACTED_EMAIL]"
+  },
+  "settings": {
+    "company": {
+      "name": "[REDACTED_COMPANY_NAME]",
+      "email": "[REDACTED_EMAIL]",
+      "phones": ["[REDACTED_PHONE]"],
+      "country": "country_RU",
+      "currency_iso": "RUB",
+      "currency": "руб.",
+      "timezone": 14400,
+      "daily_email_report": true,
+      "ecom_invite_accepted": null
+    }
+  },
   "currentUser": {
     "id": "5d29ab4f0bd70c0fae06f8e9",
     "type": "owner",
@@ -233,12 +246,17 @@
   "orders": [
     {
       "id": "693af...",
+      "number": 36547,
       "type": "debit",
-      "sign": 1,
-      "sum": 2500,
+      "status": true,
+      "sum": "2500.00",
+      "date": "2026-12-11T16:18:55+00:00",
       "cash": false,
-      "_store": "5d29ab510bd70c0fae06f8ee",
       "legacy_order": {
+        "_store": "5d29ab510bd70c0fae06f8ee",
+        "store": "5d29ab510bd70c0fae06f8ee",
+        "sign": 1,
+        "cash": false,
         "meta": { "paymentMethod": "sberbank" }
       }
     }
@@ -293,10 +311,10 @@
 1. **Отрицательное количество (`quantity < 0`):** во всех 213/213 строках продаж `line_items[].quantity` и `legacy_line.qty` **отрицательны** (например, `-1`), тогда как `price`, `total_price`, `legacy_line.sum` положительны. В ERP: `sale_items.qty = ABS(quantity)` (соблюдает `CHECK (qty > 0)`), `stock_movements.qty_delta = -ABS(quantity)`.
 2. **Идентификатор товара:** `line_items[].id` (и `legacy_line._id`) равен `product.id` из `/product`. Тип позиции доступен в `legacy_line.product.type` (например, `"inventory"`).
 3. **Анонимный розничный покупатель:** обезличенные розничные чеки привязаны к системной карточке `customer.id = "5d29ab510bd70c0fae06f8ed"` (`"Розничный покупатель"`). При импорте ERP **должна** распознавать этот ID как системный анонимный профиль и записывать `sales.customer_id = NULL` (`BR-059`, `BR-060`), иначе аналитика покупателей будет искажена.
-4. **Способ оплаты:** `payment_terms` **не содержит** способа оплаты (только флаги `paid`, `underpayment`, `overpayment`, `orders_sum`). Фактический способ оплаты извлекается из массива **`orders[]`** (присутствует у 100/100 чеков):
-   - `cash === true` (46/100, `_store = 5d29ab510bd70c0fae06f8eb`) → `cash` (наличные);
-   - `cash === false` (47/100, `_store = 5d29ab510bd70c0fae06f8ee`, `legacy_order.meta.paymentMethod = "sberbank"`) → `card` (безнал/эквайринг);
-   - `cash === null` (7/100) → `unknown` (требует уточнения у владельца: СБП/перевод/отсрочка);
+4. **Способ оплаты:** `payment_terms` **не содержит** способа оплаты (только флаги `paid`, `underpayment`, `overpayment`, `orders_sum`). Фактический способ оплаты извлекается из массива **`orders[]`** (присутствует у 100/100 чеков). **Важно:** в реальном ответе API поле `_store` отсутствует на верхнем уровне элемента `orders[]` и передаётся внутри **`orders[].legacy_order._store`** (дублируется в `orders[].legacy_order.store`), поэтому парсер ERP проверяет цепочку `rawOrder._store → legacy_order._store → legacy_order.store`:
+   - `cash === true` (`legacy_order._store = 5d29ab510bd70c0fae06f8eb`) → `cash` (наличные);
+   - `cash === false` (`legacy_order._store = 5d29ab510bd70c0fae06f8ee`, `legacy_order.meta.paymentMethod = "sberbank"`) → сопоставляется через `cloudshop_payment_account_map` (без заполненной карты → `unknown` + предупреждение `unmapped_payment_account`);
+   - `cash === null` (встречалось в 7/100 чеков исторической выборки) → `unknown` (требует уточнения у владельца: СБП/перевод/отсрочка);
    - несколько разных методов в одном чеке → `mixed`.
 5. **Ограничения `inventory_movements[]` и себестоимости (`cost`):**
    - Работает **только** при `include_inventory_movements=1` (значение `true` отклоняется с HTTP `422`).
@@ -354,6 +372,7 @@
 |---|---|---|
 | Лимит частоты запросов (Rate Limit) | **60 запросов в минуту** (`x-ratelimit-limit: 60`, `x-ratelimit-remaining: N`) | **[реальный запрос]** |
 | Булевы query-параметры (`include_inventory_movements`, `deleted`, `has_debt`) | **Только `1` или `0`**! Строки `true` / `false` возвращают **HTTP 422** | **[реальный запрос]** |
+| Поведение `deleted` на `/documents/*` | **Не передавать `deleted=0` для активных документов!** На боевом API передача `deleted=0` возвращает `[]` во всех потоках с данными (`sales`: 20 → 0, `return?type=sales`: 1 → 0, `purchases`: 10 → 0, `changes`: 10 → 0; `return?type=purchases`: 0 → 0 за 30 дн.). Запросы без параметра `deleted` возвращают активные документы. | **[реальный запрос]** |
 | Формат дат в query (`start_time`, `time_start`, `time_end`) | `YYYY-MM-DD HH:mm:ss` | **[реальный запрос]** |
 | Макс. окно для `/documents/*` | **Не более 31 дня** (при 45 днях → HTTP `422`: `"The period between start and end must not exceed 31 days."`) | **[реальный запрос]** |
 | Дефолтное окно `/documents/*` без `time_start`/`time_end` | Последние 7 дней (`200 OK`) | **[реальный запрос]** |
@@ -480,3 +499,23 @@
 3. **Скрытие в логах:** заголовки `X-CloudShop-API-Access-Token` и поля ПДн покупателей (`billing.phone`, `billing.email`, `name`) принудительно редактируются в структурированных логах воркера.
 4. **Доступ к сырым снимкам:** таблица `cloudshop_raw_records` содержит ПДн покупателей из `/customers` и `/documents/sales`, поэтому доступ к ней в ERP ограничен ролями `owner`/`admin`.
 5. **Изоляция ядра (`BR-090`):** UI и оперативные API-запросы сотрудников никогда не обращаются к CloudShop напрямую — только через накопленную PostgreSQL ERP.
+
+---
+
+## 11. Фактические итоги исторической миграции (Stage 1.8 — Stage 1.9)
+
+По итогам выполнения контролируемого backfill и нормализации всех потоков (подробная сводка, реестр решений и ограничений — в `docs/00_MASTER_PLAN.md`):
+
+1. **Уточнённые особенности API, подтверждённые на полной 7-летней истории (`2019-07-01` — `2026-12-17`):**
+   - В потоке `GET /documents/sales` дополнительно возвращаются документы возвратов с `tags = "return_sales"` (**452** записи, 1:1 пересекающиеся с `/documents/return?type=sales`). Нормализатор продаж пропускает их со статусом `skipped_unchanged` (`return_sale_in_sales_stream`), исключая дублирование движений.
+   - В `/documents/return?type=sales` контрагент-покупатель находится в `payload.source` (во всех 452 исторических возвратах это системный «Розничный покупатель» `5d29ab510bd70c0fae06f8ed` → `customer_id = NULL`), а в `/documents/return?type=purchases` поставщик находится в `payload.destination`.
+   - Запрос `GET /product/deleted?start_time=2019-07-01 00:00:00` (с учётом UTC+4) вернул **2 688** архивных удалённых карточек, что восстановило **2 557 из 2 558 (99.96%)** исторических товарных ссылок. Единственная невосстановимая позиция — товар типа `set` (`69c7c8dfa330f87372133524`) в одной продаже от `2026-03-28`.
+   - Для безналичного счёта `5d29ab510bd70c0fae06f8ee` утверждена и применена классификация оплат: активные ордера с `legacy_order.meta.paymentMethod = "sberbank"` → `sbp` (`2 111`), остальные активные безналичные этого счёта → `card` (`11 434`), неактивные ордера `status = false` → `unknown` (`819`), неоднозначный `cash = null` → `unknown` (`1`), `mixed` (`418`), `cash` (`11 780`), без ордеров → `NULL` (`134`).
+2. **Итоговые объёмы в PostgreSQL ERP:**
+   - Raw-документов: **`34 480`** (`27 321` `sale`, `4 355` `stock_change`, `2 350` `purchase`, `452` `return_sale`, `2` `return_purchase`).
+   - Нормализовано документов: **`33 686`** (`26 697` `sales`, `4 189` `stock_adjustments`, `2 349` `purchase_receipts`, `449` `customer_return`, `2` `supplier_return`); складских движений `stock_movements`: **`72 490`** (`0` дублей, `0` сирот).
+   - Каталог и контрагенты: **`3 886`** активных товаров, **`2 688`** архивных удалённых товаров, **`26`** поставщиков (включая обобщённого поставщика по умолчанию «Поставщик» `5d29ab510bd70c0fae06f8ec` в `2 228` приходах и `2` возвратах поставщику).
+   - Начальный снимок `initial_cloudshop` (`completed_at = 2026-12-17T14:42:59.023Z`) нетронут (`3 886` позиций, `41` `stock_unknown`, `8` отрицательных, `sum_physical_qty = 13 345.000`); `3` движения после baseline (`-3.000`) корректно применены к `ledger_qty` (`sum_ledger_qty = 13 342.000`, `0` расхождений).
+   - `341` документ исторического склада вне `cloudshop_warehouse_allowlist` оставлен вне складского регистра; `2` аномальные корректировки от `23.07.2019` (`5d3721330bd70c68c67a47e6`: `+1 000 000 013`, `5d37289b0bd70c1e5a75f959`: `-999 999 998`) перенесены 1:1 и отмечены для неразрушающего исключения в будущей аналитике.
+   - Автоматический polling остаётся выключенным: **`cloudshop_sync_enabled = false`**.
+

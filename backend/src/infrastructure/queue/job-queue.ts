@@ -67,9 +67,12 @@ export async function enqueueJob(
   }
 }
 
-export async function claimNextJob(workerId: string): Promise<ClaimedJob | null> {
+export async function claimNextJob(
+  workerId: string,
+  executor: DbExecutor = db,
+): Promise<ClaimedJob | null> {
   try {
-    const result = await db.execute<{
+    const result = await executor.execute<{
       id: string;
       job_type: string;
       payload: Record<string, unknown>;
@@ -143,18 +146,32 @@ export async function completeJob(
   }
 }
 
+export interface FailJobOptions {
+  retryable?: boolean;
+  retryAfterMs?: number | null;
+}
+
 export async function failJob(
   jobId: string,
   attempts: number,
   maxAttempts: number,
   errorMessage: string,
+  options?: FailJobOptions,
+  executor: DbExecutor = db,
 ): Promise<'pending' | 'dead_letter'> {
-  const exhausted = attempts >= maxAttempts;
-  const backoffSeconds = Math.min(300, Math.pow(2, attempts) * 15);
-  const nextRun = new Date(Date.now() + backoffSeconds * 1000);
+  const nonRetryable = options?.retryable === false;
+  const exhausted = nonRetryable || attempts >= maxAttempts;
+  const defaultBackoffMs = Math.min(300, Math.pow(2, attempts) * 15) * 1000;
+  const retryDelayMs =
+    typeof options?.retryAfterMs === 'number' &&
+    Number.isFinite(options.retryAfterMs) &&
+    options.retryAfterMs > 0
+      ? Math.min(3_600_000, Math.max(1_000, Math.ceil(options.retryAfterMs)))
+      : defaultBackoffMs;
+  const nextRun = new Date(Date.now() + retryDelayMs);
 
   try {
-    await db
+    await executor
       .update(backgroundJobs)
       .set({
         status: exhausted ? 'dead_letter' : 'pending',

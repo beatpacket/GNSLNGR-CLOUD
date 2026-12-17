@@ -62,10 +62,15 @@ const STAGE1_NEW_TABLES = [
   'internal_notes',
 ] as const;
 
-let pool: Pool;
+let pool: Pool | null = null;
+
+function requirePool(): Pool {
+  assert.ok(pool, 'PostgreSQL test pool was not initialized');
+  return pool;
+}
 
 async function withRollbackTx<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+  const client = await requirePool().connect();
   try {
     await client.query('BEGIN');
     return await fn(client);
@@ -136,7 +141,14 @@ async function seedWarehouseAndProducts(client: PoolClient): Promise<{
 }
 
 describe('Stage 1 Database Foundation — Schema, Constraints, Triggers, View & Settings', () => {
-  before(() => {
+  before(async () => {
+    const expectedTestDb = process.env['STAGE1_TEST_DB_NAME']?.trim();
+    if (!expectedTestDb) {
+      throw new Error(
+        'Refusing to run Stage 1 DB tests: STAGE1_TEST_DB_NAME environment variable is not set. Explicitly set STAGE1_TEST_DB_NAME to the exact target test PostgreSQL database name.',
+      );
+    }
+
     const host = process.env['SQL_HOST'];
     const database = process.env['SQL_DB_NAME'];
     const user = process.env['SQL_ADMIN_USER'] || process.env['SQL_USER'];
@@ -146,7 +158,7 @@ describe('Stage 1 Database Foundation — Schema, Constraints, Triggers, View & 
 
     assert.ok(host && database && user, 'PostgreSQL connection env vars must be configured');
 
-    pool = new Pool({
+    const candidatePool = new Pool({
       host,
       ...(port && Number.isFinite(port) ? { port } : {}),
       database,
@@ -160,16 +172,37 @@ describe('Stage 1 Database Foundation — Schema, Constraints, Triggers, View & 
       }),
       max: 4,
     });
+
+    try {
+      const dbCheck = await candidatePool.query<{ db_name: string }>(
+        'SELECT current_database() AS db_name',
+      );
+      const actualDbName = dbCheck.rows[0]?.db_name;
+      if (!actualDbName || actualDbName !== expectedTestDb) {
+        throw new Error(
+          `Refusing to run Stage 1 DB tests: actual PostgreSQL current_database() is "${actualDbName ?? '<unknown>'}", which does not match STAGE1_TEST_DB_NAME="${expectedTestDb}".`,
+        );
+      }
+      pool = candidatePool;
+    } catch (err) {
+      await candidatePool.end();
+      pool = null;
+      throw err;
+    }
   });
 
   after(async () => {
-    await pool.end();
+    if (pool) {
+      await pool.end();
+      pool = null;
+    }
   });
 
   test('1. All 35 new Stage 1 tables exist in PostgreSQL & Drizzle schema with Decision Б-2 compliance', async () => {
     assert.equal(STAGE1_NEW_TABLES.length, 35);
+    const activePool = requirePool();
 
-    const dbTablesRes = await pool.query<{ table_name: string }>(
+    const dbTablesRes = await activePool.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
     );
@@ -189,12 +222,12 @@ describe('Stage 1 Database Foundation — Schema, Constraints, Triggers, View & 
     }
 
     // Verify drizzle(pool, { schema }) initializes and executes a query cleanly
-    const drizzleDb = drizzle(pool, { schema });
+    const drizzleDb = drizzle(activePool, { schema });
     const rows = await drizzleDb.select({ id: schema.products.id }).from(schema.products).limit(1);
     assert.ok(Array.isArray(rows));
 
     // Verify Decision Б-2 on products: external_code exists, internal_code does NOT exist, partial index exists
-    const colsRes = await pool.query<{ column_name: string }>(
+    const colsRes = await activePool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'products'`,
     );
@@ -203,7 +236,7 @@ describe('Stage 1 Database Foundation — Schema, Constraints, Triggers, View & 
     assert.ok(productCols.has('sku'), 'products.sku must exist');
     assert.ok(!productCols.has('internal_code'), 'products.internal_code must NOT exist');
 
-    const idxRes = await pool.query<{ indexname: string }>(
+    const idxRes = await activePool.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes
        WHERE schemaname = 'public' AND tablename = 'products'`,
     );

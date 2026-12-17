@@ -52,6 +52,12 @@ export interface AppConfig {
     s3SecretAccessKey: string | undefined;
     s3ForcePathStyle: boolean;
   };
+  cloudshop: {
+    apiToken: string | undefined;
+    timeoutMs: number;
+    maxResponseBytes: number;
+    rateLimitPerMinute: number;
+  };
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -148,6 +154,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       s3AccessKeyId: env['S3_ACCESS_KEY_ID']?.trim() || undefined,
       s3SecretAccessKey: env['S3_SECRET_ACCESS_KEY']?.trim() || undefined,
       s3ForcePathStyle: env['S3_FORCE_PATH_STYLE'] !== 'false',
+    },
+    cloudshop: {
+      apiToken: env['CLOUDSHOP_API_TOKEN']?.trim() || undefined,
+      timeoutMs: parsePositiveInt(env['CLOUDSHOP_TIMEOUT_MS'], 30000),
+      maxResponseBytes: parsePositiveInt(env['CLOUDSHOP_MAX_RESPONSE_BYTES'], 16 * 1024 * 1024),
+      rateLimitPerMinute: Math.min(45, parsePositiveInt(env['CLOUDSHOP_RATE_LIMIT_PER_MIN'], 45)),
     },
   };
 }
