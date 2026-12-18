@@ -1,0 +1,146 @@
+# 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
+
+**Проект:** GUNSLINGER CLOUD ERP  
+**Версия:** 1.0 (по факту завершения Stage 1 и Stage 2A.1–2A.5)  
+**Дата создания:** 2026-12-18  
+**Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
+**Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
+
+---
+
+## 1. Принципы модульной декомпозиции
+
+1. **Модульный монолит без микросервисов:** backend (`backend/src`), frontend (`frontend/src`) и общие типы/контракты (`shared/`) живут в одном репозитории и собираются единым `package.json`.
+2. **Слоистость внутри каждого backend-модуля:**
+   - `api/routes/*.routes.ts` — HTTP-маршрутизация, валидация query/body через Zod (`shared/contracts.ts`), аутентификация (`requireAuth`) и проверка разрешений (`requirePermission`).
+   - `services/*.service.ts` — бизнес-правила, серверное маскирование чувствительных полей по RBAC, обработка ошибок (`AppError`), инъекция зависимостей для unit-тестирования.
+   - `repositories/*.repository.ts` — параметризованные SQL-запросы к PostgreSQL (Drizzle ORM + `pg` Pool), без бизнес-логики и без доверия к невалидированному вводу.
+3. **Запрет циклических зависимостей и прямолинейный поток данных:** маршруты вызывают только сервисы; сервисы могут переиспользовать чистые хелперы смежных модулей (`canViewCostPrices`, `resolveCloudShopOverviewMeta`, `resolveWorkerOverviewMode`, `AppError`), но не модифицируют таблицы чужих доменов.
+4. **Строгий READ-ONLY барьер для Stage 2A:** все операционные модули Stage 2A (`products`, `inventory`, `documents`, `customers`, `suppliers`, `integrations`) предоставляют исключительно `HTTP GET` маршруты и SQL `SELECT`, не изменяют БД и не выполняют HTTP-запросов к CloudShop.
+
+---
+
+## 2. Реестр фактически реализованных модулей
+
+| № | Модуль | Статус | Backend-реализация | Frontend-реализация | Базовое право (`shared/rbac.ts`) |
+|---|---|---|---|---|---|
+| 1 | **Auth & RBAC** | Активен (Stage 1) | `auth.routes.ts`, `auth.middleware.ts`, `auth.service.ts`, `auth.repository.ts`, `security/*` | `AuthContext.tsx`, `AuthPage.tsx` | Публичный login/bootstrap + `requireAuth` |
+| 2 | **System, Settings & Audit** | Активен (Stage 1 + 2A.1) | `health.routes.ts`, `system.routes.ts`, `system.service.ts`, `system.repository.ts`, `audit.repository.ts` | `HomePage.tsx`, `SettingsPage.tsx`, `EmployeesPage.tsx` | `requireAuth`, `settings.read`/`write`, `employees.read`, `audit.read` |
+| 3 | **Catalog (Products)** | Активен, READ-ONLY (Stage 2A.2) | `products.routes.ts`, `products.service.ts`, `products.repository.ts` | `ProductsPage.tsx` (`/products`) | `products.read` |
+| 4 | **Inventory & Stock Operations** | Активен, READ-ONLY (Stage 2A.3) | `inventory.routes.ts`, `inventory.service.ts`, `inventory.repository.ts` | `InventoryPage.tsx` (`/inventory`) | `inventory.read` |
+| 5 | **Documents Registry & Operations** | Активен, READ-ONLY (Stage 2A.4) | `documents.routes.ts`, `documents.service.ts`, `documents.repository.ts` | `DocumentsPage.tsx` (`/documents`, `/sales`, `/purchases`) | `documents.read` + по-типовые `sales.read` / `purchases.read` / `inventory.read` |
+| 6 | **Counterparties (Customers & Suppliers)** | Активен, READ-ONLY (Stage 2A.5) | `customers.routes.ts`, `customers.service.ts`, `customers.repository.ts`, `suppliers.routes.ts`, `suppliers.service.ts`, `suppliers.repository.ts` | `CustomersPage.tsx` (`/customers`), `SuppliersPage.tsx` (`/suppliers`) | `customers.read` (покупатели), `purchases.read` (поставщики) |
+| 7 | **Integrations & Data Quality** | Активен, READ-ONLY (Stage 2A.5) | `integrations.routes.ts`, `integrations.service.ts`, `integrations.repository.ts` | `IntegrationsPage.tsx` (`/integrations`) | `settings.read` |
+| 8 | **CloudShop Read-Only Adapter & Normalizers** | Реализован (Stage 1, polling выключен) | `integrations/cloudshop/*` (`client.ts`, `ingest.service.ts`, `catalog-normalizer.service.ts`, `stock-normalizer.service.ts`, `document-normalizer.service.ts`) | Мониторинг через `/integrations` и `/` | Серверный фоновый контур (`cloudshop_sync_enabled = false`) |
+| 9 | **Worker, Queue & Storage Infrastructure** | Реализован (Stage 1) | `worker.ts`, `infrastructure/queue/job-queue.ts`, `infrastructure/storage/*`, `infrastructure/database/*` | Мониторинг через `/integrations`, `/settings`, `/health/worker` | Серверный контур (`RUN_EMBEDDED_WORKER = false` в dev) |
+
+---
+
+## 3. Владение таблицами PostgreSQL и доступ к данным
+
+В БД развёрнуты **45 таблиц** Stage 1 (`drizzle/0001`–`0002`) и представление `v_documents_registry`. Ниже указано фактическое распределение владения (кто пишет в рамках Stage 1 / системных операций) и чтения (Stage 2A):
+
+| Модуль | Таблицы во владении (Read/Write по домену) | Таблицы только на чтение (Read-Only JOIN / агрегаты) |
+|---|---|---|
+| **Auth & RBAC** | `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions` | — |
+| **System, Settings & Audit** | `system_settings`, `audit_logs` | Агрегатные `COUNT`/`SUM` по каталогу, складу, документам, `sync_runs`, `sync_cursors`, `cloudshop_*`, `product_images`, `media_files`, `background_jobs`, `worker_heartbeats` |
+| **Catalog (Products)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`)* | `products`, `categories`, `product_tags`, `product_tag_links`, `product_barcodes`, `product_external_links`, `product_images`, `product_price_history` |
+| **Inventory** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `StockNormalizer` и `reconcileLedgerAndMovements`)* | `warehouses`, `stock_balances`, `stock_movements`, `stock_snapshots`, `stock_snapshot_items`, `inventory_discrepancies`, `products`, `v_documents_registry` |
+| **Documents Registry** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`)* | `v_documents_registry`, `sales`, `sale_items`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `stock_adjustments`, `stock_adjustment_items`, `stock_movements`, `inventory_discrepancies`, `warehouses`, `customers`, `suppliers`, `products` |
+| **Counterparties (Customers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`)* | `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`, `warehouses`, `products` |
+| **Counterparties (Suppliers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`)* | `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `warehouses` |
+| **Integrations & Data Quality** | *(Строго чтение)* | `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `product_images`, `media_files`, `system_settings`, `inventory_discrepancies`, `sales`, `purchase_receipts`, `suppliers` |
+| **Worker & Queue** | `background_jobs`, `worker_heartbeats` | `system_settings` |
+
+> **Примечание о таблицах Stage 1 с отложенным наполнением:** таблицы `media_files`, `online_orders`, `stock_reservations`, `purchase_orders`, `product_storefront` и др., созданные в базовом наборе миграций, ещё не имеют write-сценариев и будут активированы на Этапах 2B–4.
+
+---
+
+## 4. Публичные HTTP API контракты и правила RBAC / маскирования
+
+Все защищённые API-маршруты требуют действительной сессии (`requireAuth`). Ошибки возвращаются в едином конверте `ApiErrorEnvelope` (`{ error: { code, message, details?, requestId? } }`).
+
+### 4.1. Auth & Health
+- `GET /health/live`, `GET /health/ready`, `GET /health/worker` — пробы жизнеспособности и состояния очереди/БД (без авторизации, без раскрытия секретов).
+- `GET /api/auth/bootstrap-status`, `POST /api/auth/bootstrap-admin`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `POST /api/auth/sessions/revoke-all`, `GET /api/auth/me`.
+
+### 4.2. System, Settings & Audit (`/api/system`)
+- `GET /api/system/overview` (`requireAuth`) — живая сводка состояния БД, воркера, CloudShop и счётчиков разделов; секции `catalog`, `inventory`, `documents`, `customersCount`, `suppliersCount` фильтруются на сервере по `req.authUser.permissions` (недоступные секции возвращаются как `null`).
+- `GET /api/system/settings` (`settings.read`), `PATCH /api/system/settings/:key` (`settings.write`, аудит в `audit_logs`).
+- `GET /api/system/employees` (`employees.read`), `GET /api/system/audit` (`audit.read`), `GET /api/system/jobs` (`settings.read`), `POST /api/system/jobs/test` (`settings.write`).
+
+### 4.3. Catalog (`/api/products` — строго GET-only)
+- **Доступ:** `requireAuth` + `requirePermission('products.read')`.
+- **Маршруты:** `GET /api/products/filters`, `GET /api/products`, `GET /api/products/:id`.
+- **Ограничения и маскирование:** серверная пагинация `pageSize <= 100`; для ролей без `purchases.read`/`finance.read` (например `seller`) `canViewCostPrices()` маскирует `lastPurchasePrice`, `lastCost` и скрывает записи `purchase`/`cost` в `priceHistory`.
+
+### 4.4. Inventory (`/api/inventory` — строго GET-only)
+- **Доступ:** `requireAuth` + `requirePermission('inventory.read')`.
+- **Маршруты:** `GET /api/inventory/summary`, `GET /api/inventory/balances`, `GET /api/inventory/balances/:id`, `GET /api/inventory/movements`, `GET /api/inventory/discrepancies`.
+- **Ограничения и маскирование:** `stock_unknown` (`41` позиция) передаётся как `null`, никогда не `0`; `physical_qty` и `ledger_qty` разделены; `unitCost`/`costSource` маскируются через `canViewCostPrices()`.
+
+### 4.5. Documents Registry (`/api/documents` — строго GET-only)
+- **Доступ:** `requireAuth` + `requirePermission('documents.read')` + по-типовая серверная фильтрация (`sale` → `sales.read`, `purchase_receipt` → `purchases.read`, `return` → `sales.read`/`purchases.read` по `return_type`, `stock_adjustment` → `inventory.read`).
+- **Маршруты:** `GET /api/documents/summary?scope=all|sales|purchases`, `GET /api/documents`, `GET /api/documents/:docType/:id`.
+- **Маскирование:** `totalCost`, `grossMargin`, `unitCost`, `costCompleteness` скрыты при `!canViewCostPrices()`; телефон/email покупателя скрыты без `customers.read`; складские движения/расхождения скрыты без `inventory.read`.
+
+### 4.6. Counterparties (`/api/customers` и `/api/suppliers` — строго GET-only)
+- **Покупатели (`/api/customers`):**
+  - Доступ: `requireAuth` + `requirePermission('customers.read')`.
+  - Маршруты: `GET /api/customers/summary`, `GET /api/customers`, `GET /api/customers/:id`.
+  - Правила: обезличенные продажи (`customer_id IS NULL`) учитываются только в сводной метрике `anonymousSalesCount`, фиктивные карточки не создаются, объединение дублей не выполняется; `phone`/`email` защищены `canViewCustomerContacts()`, история продаж — `sales.read`, себестоимость не отдаётся.
+- **Поставщики (`/api/suppliers`):**
+  - Доступ: `requireAuth` + `requirePermission('purchases.read')`.
+  - Маршруты: `GET /api/suppliers/summary`, `GET /api/suppliers`, `GET /api/suppliers/:id`.
+  - Правила: обобщённый поставщик CloudShop (`external_id = '5d29ab510bd70c0fae06f8ec'` / имя «Поставщик») явно помечается флагом `isGenericSourceSupplier: true` и честным пояснением в `limitations`; суммы закупок и сортировка по `receipts_total` контролируются через `canViewCostPrices()`.
+
+### 4.7. Integrations & Data Quality (`/api/integrations` — строго GET-only)
+- **Доступ:** `requireAuth` + `requirePermission('settings.read')` (закрыт для `seller`, `warehouse`, `finance`).
+- **Маршруты:** `GET /api/integrations/overview`, `GET /api/integrations/sync-runs`, `GET /api/integrations/import-results`, `GET /api/integrations/jobs`.
+- **Правила:** токен `CLOUDSHOP_API_TOKEN` никогда не возвращается (`tokenConfigured: boolean`); чётко разделены статус подключения (`historical_readonly` vs `sync_enabled`), историческая загрузка, нормализация (`processed`/`warning`/`skipped_unchanged`/`failed`), воркер (`external_idle` при `RUN_EMBEDDED_WORKER=false` не является ошибкой), зеркалирование фото (`3 908 pending`, `media_files = 0`) и складские расхождения (`inventory_discrepancies = 1 161`).
+
+---
+
+## 5. Межмодульные зависимости и сквозная навигация
+
+### 5.1. Зависимости backend-сервисов
+- `system.service.ts` ← экспортирует чистые резолверы (`resolveCloudShopOverviewMeta`, `resolveWorkerOverviewMode`, `parseBooleanSetting`, `parseStringSetting`), переиспользуемые в `integrations.service.ts`.
+- `products.service.ts` ← экспортирует `canViewCostPrices(permissions)`, переиспользуемый в `inventory.service.ts`, `documents.service.ts` и `suppliers.service.ts`.
+- `auth.service.ts` ← экспортирует `AppError`, используемый всеми сервисами и централизованно преобразуемый в `error-handler.ts`.
+- `integrations/cloudshop/*` ← вызывается только из `worker.ts` / CLI-скриптов (ни один HTTP-маршрут Stage 2A не импортирует CloudShop-клиент).
+
+### 5.2. Сквозные переходы UI (все учитывают RBAC)
+- `/` (`HomePage`) → все доступные разделы (`/products`, `/inventory`, `/documents`, `/sales`, `/purchases`, `/customers`, `/suppliers`, `/integrations`, `/employees`, `/settings`).
+- `/inventory` → `/products?product=<id>` (карточка товара) и `/documents?type=<docType>&id=<docId>` (документ-основание движения/расхождения).
+- `/documents` (`/sales`, `/purchases`) → `/products?product=<id>`, `/inventory` (баланс/движения), `/customers?customer=<id>` (при наличии `customers.read`), `/suppliers?supplier=<id>` (при наличии `purchases.read`), связанные возвраты/продажи.
+- `/customers` → `/documents?type=sale|return&id=<id>` и `/products?product=<id>`.
+- `/suppliers` → `/documents?type=purchase_receipt|return&id=<id>`.
+- `/integrations` → `/inventory` (переход к складским расхождениям без смешивания их с ошибками импорта).
+
+---
+
+## 6. Асинхронные задачи (`background_jobs`) и контур воркера
+
+Обработка задач выполняется отдельным процессом `backend/src/worker.ts` (или встроенно при `RUN_EMBEDDED_WORKER=true`) с использованием `FOR UPDATE SKIP LOCKED`, дедупликацией по `dedup_key`, политикой повторов и heartbeat в `worker_heartbeats`.
+
+| Тип задачи (`job_type`) | Модуль-исполнитель | Назначение | Фактический статус (Stage 1) |
+|---|---|---|---|
+| `cloudshop.ingest.initial_catalog` | `cloudshop/ingest.service.ts` | Первичная READ-ONLY загрузка складов, категорий, тегов и активных товаров | Выполнена (`1`) |
+| `cloudshop.ingest.customers` | `cloudshop/ingest.service.ts` | Первичная READ-ONLY загрузка покупателей | Выполнена (`1`) |
+| `cloudshop.ingest.documents_backfill_step` | `cloudshop/ingest.service.ts` | Пошаговая загрузка 5 потоков исторических документов (окна ≤ 31 дня) | Выполнены (`78`) |
+| `cloudshop.normalize.master_data` | `cloudshop/catalog-normalizer.service.ts` | Нормализация складов, категорий, тегов, товаров и покупателей | Выполнены (`21`) |
+| `cloudshop.normalize.stock_snapshot` | `cloudshop/stock-normalizer.service.ts` | Фиксация базового снимка `initial_cloudshop` | Выполнена (`1`) |
+| `cloudshop.normalize.stock_incremental` | `cloudshop/stock-normalizer.service.ts` | Инкрементальное обновление остатков и движений | Выполнены (`20`) |
+| `cloudshop.normalize.reconcile_ledger` | `cloudshop/document-normalizer.service.ts` | Транзакционная сверка цепочек движений и балансов под advisory lock `'reconcile_ledger'` | Выполнена (`1`, Gate 1A) |
+| `system.noop` | `worker.ts` | Диагностическая проверка прохождения очереди | Доступна по `POST /api/system/jobs/test` |
+
+---
+
+## 7. Что ещё НЕ реализовано (граница текущего состояния)
+
+Следующие модули спроектированы в `01–07`, но **отсутствуют** в коде и в UI отображаются через `ModulePlaceholderPage` (или не подключены):
+
+1. **Stage 2B — Аналитический модуль (`/analytics`, `/missed-demand`):** витрины `daily_*`, `analytics_excluded_documents`, расчётный движок в worker, ABC/XYZ, здоровье запасов, RFM, фиксация упущенного спроса, страница «Методика и достоверность» (спецификация готова в `docs/07_ANALYTICS.md`).
+2. **Stage 3 — Интернет-магазин и операционная синхронизация (`/online-orders`, `/api/v1/storefront/*`):** витринный слой `product_storefront`, онлайн-заказы и атомарные резервы, планировщик периодического CloudShop polling (`cloudshop_sync_enabled` остаётся `false`), обработчик зеркалирования фотографий в S3/локальное хранилище (`cloudshop_mirror_images_enabled` остаётся `false`).
+3. **Stage 4 — Собственный операционный write-контур и Финансы (`/finance`):** создание/редактирование/проведение собственных документов закупок, продаж, возвратов, корректировок и инвентаризаций; финансовый учёт (счета, платежи, обязательства, P&L, налоги).
+4. **Cutover и Stage 5 — Переключение учёта и Касса:** процедура `transition_cutover`, собственный кассовый модуль, расширенная аналитика спроса и совместимости.

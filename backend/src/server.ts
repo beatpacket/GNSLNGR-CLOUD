@@ -8,8 +8,13 @@ import { logger } from './infrastructure/logging/logger.ts';
 import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
 import { requestContextMiddleware } from './api/middleware/request-context.ts';
 import { authRouter } from './api/routes/auth.routes.ts';
+import { customersRouter } from './api/routes/customers.routes.ts';
+import { documentsRouter } from './api/routes/documents.routes.ts';
 import { healthRouter } from './api/routes/health.routes.ts';
+import { integrationsRouter } from './api/routes/integrations.routes.ts';
+import { inventoryRouter } from './api/routes/inventory.routes.ts';
 import { productsRouter } from './api/routes/products.routes.ts';
+import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
 import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
 
@@ -39,6 +44,11 @@ export async function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/system', systemRouter);
   app.use('/api/products', productsRouter);
+  app.use('/api/inventory', inventoryRouter);
+  app.use('/api/documents', documentsRouter);
+  app.use('/api/customers', customersRouter);
+  app.use('/api/suppliers', suppliersRouter);
+  app.use('/api/integrations', integrationsRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {

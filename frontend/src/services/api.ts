@@ -4,6 +4,7 @@ import type {
   AuthSessionResponse,
   AuthUser,
   BackgroundJobItem,
+  BackgroundJobStatus,
   BootstrapAdminInput,
   BootstrapStatusResponse,
   CatalogFiltersResponse,
@@ -11,9 +12,49 @@ import type {
   CatalogProductsListResponse,
   CatalogSortBy,
   CatalogStatusFilter,
+  CustomerActivityFilter,
+  CustomerContactFilter,
+  CustomerDetailResponse,
+  CustomerSortBy,
+  CustomersListResponse,
+  CustomersSummaryResponse,
+  CustomerStatusFilter,
+  DocumentDetailResponse,
+  DocumentScope,
+  DocumentSortBy,
+  DocumentsListResponse,
+  DocumentsSummaryResponse,
+  DocumentStatus,
+  DocumentType,
   EmployeeSummary,
+  ImportProcessingStatus,
+  IntegrationImportResultsListResponse,
+  IntegrationJobsListResponse,
+  IntegrationOverviewResponse,
+  IntegrationSyncRunsListResponse,
+  InventoryBalanceDetailResponse,
+  InventoryBalanceSortBy,
+  InventoryBalancesListResponse,
+  InventoryDiscrepanciesListResponse,
+  InventoryDiscrepancySeverity,
+  InventoryDiscrepancySortBy,
+  InventoryDiscrepancyStatus,
+  InventoryDiscrepancyStream,
+  InventoryMovementSortBy,
+  InventoryMovementsListResponse,
+  InventoryStockStateFilter,
+  InventorySummaryResponse,
   LoginInput,
+  MovementDirectionFilter,
   SortDirection,
+  StockMovementType,
+  SupplierDetailResponse,
+  SupplierOriginFilter,
+  SupplierSortBy,
+  SuppliersListResponse,
+  SuppliersSummaryResponse,
+  SupplierStatusFilter,
+  SyncRunStatus,
   SystemOverviewResponse,
   SystemSettingItem,
   WorkerHealthResponse,
@@ -78,6 +119,45 @@ export interface CatalogProductsRequestParams {
   categoryId?: string;
   tagId?: string;
   sortBy?: CatalogSortBy;
+  sortDir?: SortDirection;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface InventoryBalancesRequestParams {
+  q?: string;
+  warehouseId?: string;
+  stockState?: InventoryStockStateFilter;
+  onlyWithDiscrepancies?: boolean;
+  sortBy?: InventoryBalanceSortBy;
+  sortDir?: SortDirection;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface InventoryMovementsRequestParams {
+  q?: string;
+  warehouseId?: string;
+  productId?: string;
+  movementType?: StockMovementType;
+  direction?: MovementDirectionFilter;
+  dateFrom?: string;
+  dateTo?: string;
+  sortBy?: InventoryMovementSortBy;
+  sortDir?: SortDirection;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface InventoryDiscrepanciesRequestParams {
+  q?: string;
+  warehouseId?: string;
+  productId?: string;
+  status?: InventoryDiscrepancyStatus | 'all';
+  stream?: InventoryDiscrepancyStream | 'all';
+  severity?: InventoryDiscrepancySeverity | 'all';
+  probableCause?: string;
+  sortBy?: InventoryDiscrepancySortBy;
   sortDir?: SortDirection;
   page?: number;
   pageSize?: number;
@@ -154,4 +234,204 @@ export const apiClient = {
 
   getCatalogProductDetail: (id: string) =>
     request<CatalogProductDetailResponse>(`/api/products/${encodeURIComponent(id)}`),
+
+  getInventorySummary: () => request<InventorySummaryResponse>('/api/inventory/summary'),
+
+  getInventoryBalances: (params: InventoryBalancesRequestParams = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.stockState) search.set('stockState', params.stockState);
+    if (params.onlyWithDiscrepancies) search.set('onlyWithDiscrepancies', 'true');
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<InventoryBalancesListResponse>(`/api/inventory/balances${qs ? `?${qs}` : ''}`);
+  },
+
+  getInventoryBalanceDetail: (id: string) =>
+    request<InventoryBalanceDetailResponse>(`/api/inventory/balances/${encodeURIComponent(id)}`),
+
+  getInventoryMovements: (params: InventoryMovementsRequestParams = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.productId) search.set('productId', params.productId);
+    if (params.movementType) search.set('movementType', params.movementType);
+    if (params.direction) search.set('direction', params.direction);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<InventoryMovementsListResponse>(`/api/inventory/movements${qs ? `?${qs}` : ''}`);
+  },
+
+  getInventoryDiscrepancies: (params: InventoryDiscrepanciesRequestParams = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.productId) search.set('productId', params.productId);
+    if (params.status) search.set('status', params.status);
+    if (params.stream) search.set('stream', params.stream);
+    if (params.severity) search.set('severity', params.severity);
+    if (params.probableCause) search.set('probableCause', params.probableCause);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<InventoryDiscrepanciesListResponse>(
+      `/api/inventory/discrepancies${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getDocumentsSummary: (scope: DocumentScope = 'all') =>
+    request<DocumentsSummaryResponse>(`/api/documents/summary?scope=${encodeURIComponent(scope)}`),
+
+  getDocuments: (params: {
+    scope?: DocumentScope;
+    q?: string;
+    docType?: DocumentType | 'all';
+    status?: DocumentStatus | 'all';
+    warehouseId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: DocumentSortBy;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.scope) search.set('scope', params.scope);
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.docType) search.set('docType', params.docType);
+    if (params.status) search.set('status', params.status);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<DocumentsListResponse>(`/api/documents${qs ? `?${qs}` : ''}`);
+  },
+
+  getDocumentDetail: (docType: DocumentType, id: string) =>
+    request<DocumentDetailResponse>(
+      `/api/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}`,
+    ),
+
+  getCustomersSummary: () => request<CustomersSummaryResponse>('/api/customers/summary'),
+
+  getCustomers: (params: {
+    q?: string;
+    status?: CustomerStatusFilter;
+    activity?: CustomerActivityFilter;
+    contacts?: CustomerContactFilter;
+    sortBy?: CustomerSortBy;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.activity) search.set('activity', params.activity);
+    if (params.contacts) search.set('contacts', params.contacts);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<CustomersListResponse>(`/api/customers${qs ? `?${qs}` : ''}`);
+  },
+
+  getCustomerDetail: (id: string) =>
+    request<CustomerDetailResponse>(`/api/customers/${encodeURIComponent(id)}`),
+
+  getSuppliersSummary: () => request<SuppliersSummaryResponse>('/api/suppliers/summary'),
+
+  getSuppliers: (params: {
+    q?: string;
+    status?: SupplierStatusFilter;
+    origin?: SupplierOriginFilter;
+    sortBy?: SupplierSortBy;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.origin) search.set('origin', params.origin);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<SuppliersListResponse>(`/api/suppliers${qs ? `?${qs}` : ''}`);
+  },
+
+  getSupplierDetail: (id: string) =>
+    request<SupplierDetailResponse>(`/api/suppliers/${encodeURIComponent(id)}`),
+
+  getIntegrationsOverview: () =>
+    request<IntegrationOverviewResponse>('/api/integrations/overview'),
+
+  getIntegrationSyncRuns: (params: {
+    status?: SyncRunStatus | 'all';
+    syncType?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.status) search.set('status', params.status);
+    if (params.syncType) search.set('syncType', params.syncType);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<IntegrationSyncRunsListResponse>(
+      `/api/integrations/sync-runs${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getIntegrationImportResults: (params: {
+    q?: string;
+    status?: ImportProcessingStatus | 'all';
+    entityType?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.entityType) search.set('entityType', params.entityType);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<IntegrationImportResultsListResponse>(
+      `/api/integrations/import-results${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getIntegrationJobs: (params: {
+    status?: BackgroundJobStatus | 'all';
+    jobType?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.status) search.set('status', params.status);
+    if (params.jobType) search.set('jobType', params.jobType);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<IntegrationJobsListResponse>(`/api/integrations/jobs${qs ? `?${qs}` : ''}`);
+  },
 };

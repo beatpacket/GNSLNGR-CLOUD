@@ -7,11 +7,16 @@ import {
 import { AppLayout } from '../components/layout/AppLayout.tsx';
 import { PageHeader } from '../components/ui/Primitives.tsx';
 import { AuthPage } from '../pages/AuthPage.tsx';
+import { CustomersPage } from '../pages/CustomersPage.tsx';
+import { DocumentsPage } from '../pages/DocumentsPage.tsx';
 import { EmployeesPage } from '../pages/EmployeesPage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
+import { IntegrationsPage } from '../pages/IntegrationsPage.tsx';
+import { InventoryPage } from '../pages/InventoryPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
+import { SuppliersPage } from '../pages/SuppliersPage.tsx';
 import { apiClient } from '../services/api.ts';
 import { AuthProvider, useAuth } from './AuthContext.tsx';
 import { ThemeProvider } from './ThemeContext.tsx';
@@ -47,9 +52,13 @@ function ErpShell() {
   }, []);
 
   const navigate = useCallback((nextPath: string) => {
-    const normalized = normalizePath(nextPath);
-    if (window.location.pathname !== normalized) {
-      window.history.pushState({}, '', normalized);
+    const qIdx = nextPath.indexOf('?');
+    const rawPath = qIdx >= 0 ? nextPath.slice(0, qIdx) : nextPath;
+    const rawSearch = qIdx >= 0 ? nextPath.slice(qIdx) : '';
+    const normalized = normalizePath(rawPath);
+    const fullTarget = `${normalized}${rawSearch}`;
+    if (`${window.location.pathname}${window.location.search}` !== fullTarget) {
+      window.history.pushState({}, '', fullTarget);
     }
     setPathname(normalized);
   }, []);
@@ -116,6 +125,20 @@ function ErpShell() {
         );
       case 'products':
         return <ProductsPage />;
+      case 'inventory':
+        return <InventoryPage onNavigate={navigate} />;
+      case 'documents':
+        return <DocumentsPage scope="all" onNavigate={navigate} />;
+      case 'sales':
+        return <DocumentsPage scope="sales" onNavigate={navigate} />;
+      case 'purchases':
+        return <DocumentsPage scope="purchases" onNavigate={navigate} />;
+      case 'customers':
+        return <CustomersPage onNavigate={navigate} />;
+      case 'suppliers':
+        return <SuppliersPage onNavigate={navigate} />;
+      case 'integrations':
+        return <IntegrationsPage onNavigate={navigate} />;
       case 'employees':
         return <EmployeesPage />;
       case 'settings':

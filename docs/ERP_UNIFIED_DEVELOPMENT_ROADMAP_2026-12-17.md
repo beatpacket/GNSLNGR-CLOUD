@@ -9,12 +9,16 @@
 **Связанный аудит ChatGPT:** docs/ERP_INDEPENDENT_AUDIT_2026-12-17.md  
 **Основной операционный план:** docs/00_MASTER_PLAN.md
 
-> **Актуализация статуса на 2026-12-18 (исторический текст аудита от 2026-12-17 ниже сохранён без изменений; актуальный операционный трекер — `docs/00_MASTER_PLAN.md` v1.5):**
+> **Актуализация статуса на 2026-12-18 (исторический текст аудита от 2026-12-17 ниже сохранён без изменений; актуальный операционный трекер — `docs/00_MASTER_PLAN.md` v1.8):**
 > - **Stage 1 Control Gate (`1A`–`1C`) — ЗАКРЫТ (`PASS`):** оптимизирована и штатно выполнена `reconcileLedgerAndMovements()` (commit `81bb524f`, job `078ca7fd-6372-4be3-a624-d99a4af00c86`, `6.35` сек, `1 158` `movement_chain_gap` + `3` `physical_vs_ledger_mismatch`); закрыты все 3 вопроса `1B`; пройдена техническая проверка `1C`.
-> - **Документация:** утверждены и добавлены `docs/07_ANALYTICS.md` (v1.0) и `docs/10_DEVELOPMENT_RULES.md` (v1.0).
-> - **Stage 2A.1 (`System Overview` + `HomePage`) — ВЫПОЛНЕН:** удалены заглушки `'not_configured'`, добавлен живой read-only `GET /api/system/overview` и `HomePage.tsx` с RBAC-фильтрацией секций (`tests/system-overview.test.ts` — `7/7 PASS`).
-> - **Stage 2A.2 (Read-Only каталог товаров) — ВЫПОЛНЕН:** реализованы `GET /api/products/filters`, `GET /api/products`, `GET /api/products/:id` и экран `ProductsPage.tsx` (серверная пагинация `≤ 100`, поиск по названию/кодам/штрихкодам, фильтры по категориям/тегам/статусу, сортировка, карточка товара с историей цен, фото с fallback, маскирование закупочных цен для `seller`; `tests/catalog-products.test.ts` — `5/5 PASS`; строгий READ-ONLY, `0` записей в БД, `0` HTTP к CloudShop).
-> - **Следующий шаг:** **Stage 2A.3** — Склад, остатки, движения и расхождения (`/inventory`, `/api/inventory`).
+> - **Документация:** утверждены и добавлены `docs/07_ANALYTICS.md` (v1.0), `docs/09_MODULES.md` (v1.0) и `docs/10_DEVELOPMENT_RULES.md` (v1.0).
+> - **Stage 2A (2A.1–2A.5) — ПОЛНОСТЬЮ ЗАВЕРШЁН (строгий READ-ONLY, `30/30 PASS`):**
+>   - **2A.1:** живой `GET /api/system/overview` + `HomePage.tsx` (`7/7 PASS`).
+>   - **2A.2:** каталог товаров `/products` + `/api/products/*` (`5/5 PASS`).
+>   - **2A.3:** склад `/inventory` + `/api/inventory/*` (`6/6 PASS`).
+>   - **2A.4:** единый реестр документов `/documents`, `/sales`, `/purchases` + `/api/documents/*` (`7/7 PASS`).
+>   - **2A.5:** контрагенты `/customers`, `/suppliers`, мониторинг интеграций и качества данных `/integrations` + 10 GET-only эндпоинтов `/api/customers/*`, `/api/suppliers/*`, `/api/integrations/*`, сквозные переходы из документов и создание `docs/09_MODULES.md` (`5/5 PASS`; `0` записей в БД, `0` HTTP к CloudShop).
+> - **Следующий шаг:** калибровка настраиваемых числовых порогов по `docs/07_ANALYTICS.md` и реализация **Stage 2B (Аналитика и упущенный спрос)** *(а также плановая UI-полировка каталога и склада по запросу владельца)*.
 
 ---
 
