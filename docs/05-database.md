@@ -683,7 +683,7 @@ erDiagram
 | `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Статус сотрудничества |
 | `notes` | `TEXT` | `NULL` | Комментарии |
 | `source` | `TEXT` | `NOT NULL` | `cloudshop` \| `erp` |
-| `external_id` | `TEXT` | `NULL` | Внешний ID контрагента из документов CloudShop (проверить структуру на живом аккаунте) |
+| `external_id` | `TEXT` | `NULL` | Внешний ID контрагента из документов CloudShop (проверено по `08-cloudshop-api.md`: извлекается из `purchases.source` / `return_purchases.destination`) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Создано |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Обновлено |
 
@@ -748,7 +748,7 @@ erDiagram
 | `total_amount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Итоговая выручка |
 | `total_cost` | `NUMERIC(14, 2)` | `NULL` | Суммарная себестоимость (`NULL`, если данные отсутствуют) |
 | `cost_completeness` | `TEXT` | `NOT NULL DEFAULT 'missing'` | `full` \| `partial` \| `missing` (прозрачность для аналитики) |
-| `payment_method_summary` | `TEXT` | `NULL` | `cash`, `card`, `sbp`, `mixed`, `unknown` (формат `payment_terms` CloudShop проверить на живом аккаунте) |
+| `payment_method_summary` | `TEXT` | `NULL` | `cash`, `card`, `sbp`, `mixed`, `unknown` (проверено по `08-cloudshop-api.md`: определяется по массиву `orders[]` и правилу Б-3) |
 | `external_financial_status` | `TEXT` | `NULL` | `paid`, `partially_paid`, `pending` |
 | `external_reflection_status` | `TEXT` | `NOT NULL DEFAULT 'not_applicable'` | Отражение онлайн-реализации ERP во внешнем учёте в переходный период (`not_applicable`, `pending_cloudshop`, `confirmed_in_cloudshop`); предотвращает возврат отгруженного товара в доступность и двойное вычитание |
 | `external_reflected_at` | `TIMESTAMPTZ` | `NULL` | Момент подтверждения отражения онлайн-продажи в CloudShop (после чего уменьшается `pending_external_outflow_qty`) |
@@ -1056,7 +1056,7 @@ Server-to-server авторизация интернет-магазина (от�
 1. При обработке ответа `GET /product` по каждому `(warehouse_id, product_id)` воркер строго различает **4 случая**:
    - **Склад явно присутствует, остаток > 0:** обновляет `physical_qty`, `external_synced_at = now()`, `external_sync_status = 'ok'`.
    - **Склад явно присутствует, остаток = 0:** обновляет `physical_qty = 0`, `external_synced_at = now()`, `external_sync_status = 'ok'`.
-   - **Склад отсутствует в объекте `stock` ответа:** отсутствие ключа **не обнуляет автоматически** ранее известный `physical_qty` (даже с учётом примечания Swagger о пропуске нулевых складов, это поведение требует подтверждения на живом аккаунте и контроля полноты ответа). Предыдущее значение `physical_qty` сохраняется, выставляется `external_sync_status = 'missing_in_payload'`, фиксируется предупреждение в `cloudshop_import_results` / `inventory_discrepancies` (`probable_cause = 'missing_warehouse_in_payload'`), и создание новых онлайн-резервов по этой позиции блокируется до подтверждения/синхронизации.
+   - **Склад отсутствует в объекте `stock` ответа:** отсутствие ключа **не обнуляет автоматически** ранее известный `physical_qty` (подтверждено в `08-cloudshop-api.md` и решении Б-1: при `"stock": []` выполняется точечный `GET /product/{id}`, а при отсутствии остатка и в нём фиксируется `stock_unknown` без подмены на `0`). Предыдущее значение `physical_qty` сохраняется, выставляется `external_sync_status = 'missing_in_payload'` (или `'unknown'` для подтверждённого `stock_unknown`), фиксируется предупреждение в `cloudshop_import_results` / `inventory_discrepancies`, и создание новых онлайн-резервов по этой позиции блокируется до подтверждения/синхронизации.
    - **Ответ неполный, повреждённый или с ошибкой схемы/HTTP:** `physical_qty` и `external_synced_at` не изменяются, выставляется `external_sync_status = 'invalid_payload'`, ошибка фиксируется в `sync_runs` и `cloudshop_import_results`, позиция исключается из резервирования.
 2. После валидного обновления `physical_qty` воркер проверяет строки, где `(reserved_qty + pending_external_outflow_qty) > physical_qty`:
    - для затронутых активных/подтверждённых записей в `reservations` выставляет `has_conflict = TRUE` и `conflict_deficit_qty`, **не меняя `status` и не отменяя резерв молча**;

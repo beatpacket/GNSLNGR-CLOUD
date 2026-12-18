@@ -650,38 +650,38 @@ gunslinger-erp/
 ├── shared/                     # Общие TS-типы, константы и схемы валидации API
 │
 ├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   ├── pages/
-│   │   ├── components/
-│   │   ├── modules/
-│   │   ├── hooks/
-│   │   ├── services/
-│   │   └── styles/
-│   └── package.json
+│   └── src/
+│       ├── app/
+│       ├── pages/
+│       ├── components/
+│       ├── modules/
+│       ├── hooks/
+│       ├── services/
+│       └── styles/
 │
 ├── backend/
-│   ├── src/
-│   │   ├── api/                # HTTP-маршруты (в т.ч. /api/v1/storefront/*)
-│   │   ├── db/
-│   │   │   ├── schema/         # Схемы таблиц Drizzle ORM
-│   │   │   └── migrations/     # Контролируемые SQL-миграции (drizzle-kit)
-│   │   ├── modules/            # Создаются поэтапно по мере внедрения
-│   │   ├── integrations/
-│   │   │   ├── cloudshop/      # Строго READ ONLY адаптер
-│   │   │   └── storefront/
-│   │   ├── infrastructure/
-│   │   │   ├── database/       # Подключение, tx-контекст, утилиты блокировок
-│   │   │   ├── storage/        # StorageAdapter (local / S3)
-│   │   │   ├── auth/           # Сессии сотрудников и server-to-server ключи
-│   │   │   ├── logging/        # Структурированные логи
-│   │   │   └── queue/          # Очередь задач на PostgreSQL (SKIP LOCKED)
-│   │   ├── server.ts           # Точка входа HTTP API (+ статика Frontend)
-│   │   └── worker.ts           # Независимая точка входа Worker
-│   └── package.json
+│   └── src/
+│       ├── api/                # HTTP-маршруты (в т.ч. /api/v1/storefront/*)
+│       ├── db/
+│       │   ├── schema/         # Схемы таблиц Drizzle ORM
+│       │   └── migrations/     # Контролируемые SQL-миграции (drizzle-kit)
+│       ├── modules/            # Создаются поэтапно по мере внедрения
+│       ├── integrations/
+│       │   ├── cloudshop/      # Строго READ ONLY адаптер
+│       │   └── storefront/
+│       ├── infrastructure/
+│       │   ├── database/       # Подключение, tx-контекст, утилиты блокировок
+│       │   ├── storage/        # StorageAdapter (local / S3)
+│       │   ├── auth/           # Сессии сотрудников и server-to-server ключи
+│       │   ├── logging/        # Структурированные логи
+│       │   └── queue/          # Очередь задач на PostgreSQL (SKIP LOCKED)
+│       ├── server.ts           # HTTP API (+ раздача статики Frontend)
+│       └── worker.ts           # Независимая точка входа Worker
 │
 ├── docs/
 ├── tests/
+├── package.json                # Единый package.json проекта (согласовано с п. 9.1)
+├── server.ts                   # Корневая точка запуска (делегирует backend/src/server.ts)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -694,12 +694,12 @@ gunslinger-erp/
 
 # 19. Этапы развития системы (синхронизировано с `00_MASTER_PLAN.md`, Документами 02 и 03)
 
-**Этап 1. Основа и импорт CloudShop — [Завершён, готов к закрытию; см. `docs/00_MASTER_PLAN.md`]**
+**Этап 1. Основа и импорт CloudShop — [Фундамент и данные загружены; требуется Control Gate `1A`–`1C` — см. `docs/00_MASTER_PLAN.md`]**
 - инфраструктура, PostgreSQL (45 таблиц, `v_documents_registry`, триггеры снимков), Drizzle-миграции, авторизация и роли;
 - каталог товаров (`3 886` активных + `2 688` архивных удалённых), `26` поставщиков и активный начальный снимок `initial_cloudshop`;
-- строго READ ONLY импорт CloudShop (сырой слой `34 480` док. → нормализация `33 686` док. и `72 490` движений → сверка);
-- история доступных продаж, закупок, возвратов и складских движений (2019–2026), все 5 курсоров завершены, `cloudshop_sync_enabled = false`;
-- контроль качества данных, фиксация известных ограничений и готовность к переходу на рабочие модули ERP.
+- строго READ ONLY импорт CloudShop (`42 065` `cloudshop_raw_records` / `34 480` raw-документов → нормализация `33 686` док. и `72 490` движений; финальная внутренняя сверка `reconcileLedgerAndMovements` вынесена в Gate `1A`);
+- история доступных продаж, закупок, возвратов и складских движений (2019–2026), все 5 курсоров завершены, `cloudshop_sync_enabled = false`, `cloudshop_mirror_images_enabled = false`;
+- контроль качества данных, фиксация известных ограничений и подготовка к рабочим модулям Этапа 2A/2B.
 
 **Этап 2. Рабочие модули и аналитическая система — [Следующий этап]**
 - рабочие экраны каталога, остатков/сверки и документов; продажи и спрос, оборачиваемость, ABC/XYZ, дефицит и излишки;
@@ -786,7 +786,7 @@ gunslinger-erp/
 
 # Приложение Б. Оставшиеся технические вопросы для проверки до реализации
 
-1. **Проверка реального аккаунта CloudShop API (до кодирования импортёра):**
+1. **Проверка реального аккаунта CloudShop API (до кодирования импортёра) — [Проверено, см. `docs/08-cloudshop-api.md`]:**
    - фактическая глубина истории документов (сколько месяцев/лет отдаёт API);
    - реальная структура объектов `payment_terms`, `source`/`destination` и полнота заполнения `inventory_movements[].cost`;
    - фактические ограничения частоты запросов (rate limits) и поведение `/product/updated` и `/product/deleted`;
