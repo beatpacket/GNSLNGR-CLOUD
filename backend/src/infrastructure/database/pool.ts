@@ -31,6 +31,31 @@ export function isDatabaseConfigured(): boolean {
   return Boolean(host && user && database);
 }
 
+const TRANSIENT_IDLE_DISCONNECT_CODES = new Set([
+  'ECONNRESET',
+  'EPIPE',
+  'ETIMEDOUT',
+  'ECONNABORTED',
+  '57P01',
+  '57P02',
+  '57P03',
+  '08000',
+  '08003',
+  '08006',
+]);
+
+const TRANSIENT_IDLE_DISCONNECT_PATTERN =
+  /connection terminated unexpectedly|connection reset|server closed the connection unexpectedly|terminating connection due to administrator command/i;
+
+export function isExpectedIdleDisconnectError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : '';
+  if (code && TRANSIENT_IDLE_DISCONNECT_CODES.has(code)) return true;
+  const message =
+    'message' in error ? String((error as { message?: unknown }).message ?? '') : '';
+  return TRANSIENT_IDLE_DISCONNECT_PATTERN.test(message);
+}
+
 export function createPool(): Pool {
   if (!global._gunslingerPostgresPool) {
     const { host, port, user, password, database, ssl } = appConfig.db;
@@ -44,12 +69,26 @@ export function createPool(): Pool {
       database,
       ssl: sslOption,
       max: 10,
-      idleTimeoutMillis: 30000,
+      idleTimeoutMillis: 15000,
       connectionTimeoutMillis: 15000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10000,
     });
 
     global._gunslingerPostgresPool.on('error', (err) => {
+      const pgCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : undefined;
+      if (isExpectedIdleDisconnectError(err)) {
+        logger.warn('Idle PostgreSQL pool client disconnected; pool will reconnect on next query', {
+          ...(pgCode ? { pgCode } : {}),
+          error: err,
+        });
+        return;
+      }
       logger.error('Unexpected error on idle PostgreSQL pool client', {
+        ...(pgCode ? { pgCode } : {}),
         error: err,
       });
     });
