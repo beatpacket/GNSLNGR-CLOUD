@@ -6,8 +6,14 @@ import type {
   BackgroundJobItem,
   BootstrapAdminInput,
   BootstrapStatusResponse,
+  CatalogFiltersResponse,
+  CatalogProductDetailResponse,
+  CatalogProductsListResponse,
+  CatalogSortBy,
+  CatalogStatusFilter,
   EmployeeSummary,
   LoginInput,
+  SortDirection,
   SystemOverviewResponse,
   SystemSettingItem,
   WorkerHealthResponse,
@@ -66,6 +72,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export interface CatalogProductsRequestParams {
+  q?: string;
+  status?: CatalogStatusFilter;
+  categoryId?: string;
+  tagId?: string;
+  sortBy?: CatalogSortBy;
+  sortDir?: SortDirection;
+  page?: number;
+  pageSize?: number;
+}
+
 export const apiClient = {
   getBootstrapStatus: () => request<BootstrapStatusResponse>('/api/auth/bootstrap-status'),
 
@@ -118,4 +135,23 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ note }),
     }),
+
+  getCatalogFilters: () => request<CatalogFiltersResponse>('/api/products/filters'),
+
+  getCatalogProducts: (params: CatalogProductsRequestParams = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.tagId) search.set('tagId', params.tagId);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<CatalogProductsListResponse>(`/api/products${qs ? `?${qs}` : ''}`);
+  },
+
+  getCatalogProductDetail: (id: string) =>
+    request<CatalogProductDetailResponse>(`/api/products/${encodeURIComponent(id)}`),
 };

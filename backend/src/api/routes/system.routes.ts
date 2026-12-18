@@ -27,8 +27,8 @@ systemRouter.use(requireAuth);
 systemRouter.get(
   '/overview',
   requirePermission('dashboard.read'),
-  asyncHandler(async (_req, res) => {
-    const overview = await getSystemOverview();
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const overview = await getSystemOverview(req.authUser!.permissions);
     res.json(overview);
   }),
 );

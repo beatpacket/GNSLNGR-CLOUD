@@ -10,6 +10,7 @@ import { AuthPage } from '../pages/AuthPage.tsx';
 import { EmployeesPage } from '../pages/EmployeesPage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
+import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { apiClient } from '../services/api.ts';
 import { AuthProvider, useAuth } from './AuthContext.tsx';
@@ -35,6 +36,7 @@ function ErpShell() {
   );
   const [overview, setOverview] = useState<SystemOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
   useEffect(() => {
     const onPopState = () => {
@@ -55,11 +57,14 @@ function ErpShell() {
   const refreshOverview = useCallback(async () => {
     if (!user) return;
     setOverviewLoading(true);
+    setOverviewError(null);
     try {
       const data = await apiClient.getSystemOverview();
       setOverview(data);
-    } catch {
-      // Overview error is surfaced cleanly through retry/refresh
+    } catch (err) {
+      setOverviewError(
+        err instanceof Error ? err.message : 'Не удалось загрузить состояние системы',
+      );
     } finally {
       setOverviewLoading(false);
     }
@@ -70,6 +75,7 @@ function ErpShell() {
       void refreshOverview();
     } else {
       setOverview(null);
+      setOverviewError(null);
     }
   }, [user, refreshOverview]);
 
@@ -103,10 +109,13 @@ function ErpShell() {
           <HomePage
             overview={overview}
             loading={overviewLoading}
+            error={overviewError}
             onRefresh={refreshOverview}
             onNavigate={navigate}
           />
         );
+      case 'products':
+        return <ProductsPage />;
       case 'employees':
         return <EmployeesPage />;
       case 'settings':

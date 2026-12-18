@@ -9,6 +9,7 @@ import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
 import { requestContextMiddleware } from './api/middleware/request-context.ts';
 import { authRouter } from './api/routes/auth.routes.ts';
 import { healthRouter } from './api/routes/health.routes.ts';
+import { productsRouter } from './api/routes/products.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
 import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
 
@@ -37,6 +38,7 @@ export async function createApp() {
   // Versioned / grouped REST API routes
   app.use('/api/auth', authRouter);
   app.use('/api/system', systemRouter);
+  app.use('/api/products', productsRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {
