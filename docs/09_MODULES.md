@@ -1,7 +1,7 @@
 # 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
 
 **Проект:** GUNSLINGER CLOUD ERP  
-**Версия:** 1.0 (по факту завершения Stage 1 и Stage 2A.1–2A.5)  
+**Версия:** 1.1 (по факту завершения Stage 1, Stage 2A.1–2A.5 и **Stage 2B.4.1**)  
 **Дата создания:** 2026-12-18  
 **Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
 **Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
@@ -33,6 +33,7 @@
 | 7 | **Integrations & Data Quality** | Активен, READ-ONLY (Stage 2A.5) | `integrations.routes.ts`, `integrations.service.ts`, `integrations.repository.ts` | `IntegrationsPage.tsx` (`/integrations`) | `settings.read` |
 | 8 | **CloudShop Read-Only Adapter & Normalizers** | Реализован (Stage 1, polling выключен) | `integrations/cloudshop/*` (`client.ts`, `ingest.service.ts`, `catalog-normalizer.service.ts`, `stock-normalizer.service.ts`, `document-normalizer.service.ts`) | Мониторинг через `/integrations` и `/` | Серверный фоновый контур (`cloudshop_sync_enabled = false`) |
 | 9 | **Worker, Queue & Storage Infrastructure** | Реализован (Stage 1) | `worker.ts`, `infrastructure/queue/job-queue.ts`, `infrastructure/storage/*`, `infrastructure/database/*` | Мониторинг через `/integrations`, `/settings`, `/health/worker` | Серверный контур (`RUN_EMBEDDED_WORKER = false` в dev) |
+| 10 | **Analytics Foundation (Stage 2B.4.1)** | Активен, backend/worker (без UI) | `analytics.routes.ts`, `analytics.service.ts`, `analytics.repository.ts`, `analytics-worker-jobs.ts`, `shared/analytics.ts` | UI отложен до Stage 2B.4.7 | Чтение: `analytics.read`; мутации: строго `owner` / `admin` |
 
 ---
 
@@ -51,6 +52,7 @@
 | **Counterparties (Suppliers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`)* | `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `warehouses` |
 | **Integrations & Data Quality** | *(Строго чтение)* | `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `product_images`, `media_files`, `system_settings`, `inventory_discrepancies`, `sales`, `purchase_receipts`, `suppliers` |
 | **Worker & Queue** | `background_jobs`, `worker_heartbeats` | `system_settings` |
+| **Analytics Foundation (2B.4.1)** | `analytics_calc_runs`, `analytics_daily_product_metrics`, `analytics_daily_sales_metrics`, `analytics_excluded_documents` | `sales`, `sale_items`, `returns`, `return_items`, `stock_movements`, `inventory_balances`, `inventory_discrepancies`, `stock_snapshots`, `products`, `product_tag_links`, `system_settings` |
 
 > **Примечание о таблицах Stage 1 с отложенным наполнением:** таблицы `media_files`, `online_orders`, `stock_reservations`, `purchase_orders`, `product_storefront` и др., созданные в базовом наборе миграций, ещё не имеют write-сценариев и будут активированы на Этапах 2B–4.
 
@@ -99,6 +101,13 @@
 - **Маршруты:** `GET /api/integrations/overview`, `GET /api/integrations/sync-runs`, `GET /api/integrations/import-results`, `GET /api/integrations/jobs`.
 - **Правила:** токен `CLOUDSHOP_API_TOKEN` никогда не возвращается (`tokenConfigured: boolean`); чётко разделены статус подключения (`historical_readonly` vs `sync_enabled`), историческая загрузка, нормализация (`processed`/`warning`/`skipped_unchanged`/`failed`), воркер (`external_idle` при `RUN_EMBEDDED_WORKER=false` не является ошибкой), зеркалирование фото (`3 908 pending`, `media_files = 0`) и складские расхождения (`inventory_discrepancies = 1 161`).
 
+### 4.8. Analytics Foundation (`/api/analytics` — Stage 2B.4.1)
+- **Чтение (`requireAuth` + `analytics.read`):** `GET /api/analytics/runs`, `GET /api/analytics/exclusions`.
+- **Мутации (`requireAuth` + явная проверка роли `owner`/`admin`, CSRF для cookie-запросов, запись в `audit_logs`):**
+  - `POST /api/analytics/recalculate` → HTTP `202` (создание `queued` версии `analytics_calc_runs` + идемпотентная постановка `analytics.rebuild_daily` в `background_jobs` по `dedup_key`);
+  - `POST /api/analytics/exclusions` → HTTP `201` (неразрушающее исключение `stock_movement` / `document_item` / `document` с проверкой существования цели);
+  - `PATCH /api/analytics/exclusions/:id/revoke` → HTTP `200` (мягкий отзыв `is_active = false`, `revoked_at`, `revoked_by_user_id`).
+
 ---
 
 ## 5. Межмодульные зависимости и сквозная навигация
@@ -133,6 +142,7 @@
 | `cloudshop.normalize.stock_incremental` | `cloudshop/stock-normalizer.service.ts` | Инкрементальное обновление остатков и движений | Выполнены (`20`) |
 | `cloudshop.normalize.reconcile_ledger` | `cloudshop/document-normalizer.service.ts` | Транзакционная сверка цепочек движений и балансов под advisory lock `'reconcile_ledger'` | Выполнена (`1`, Gate 1A) |
 | `system.noop` | `worker.ts` | Диагностическая проверка прохождения очереди | Доступна по `POST /api/system/jobs/test` |
+| `analytics.rebuild_daily` | `services/analytics-worker-jobs.ts` | Транзакционная пересборка версионированных дневных витрин (`calc_run_id`, `Europe/Samara`, исключения, атомарная публикация) | Активна (Stage 2B.4.1, `2` полных прогона `PASS`) |
 
 ---
 
@@ -140,7 +150,7 @@
 
 Следующие модули спроектированы в `01–07`, но **отсутствуют** в коде и в UI отображаются через `ModulePlaceholderPage` (или не подключены):
 
-1. **Stage 2B — Аналитический модуль (`/analytics`, `/missed-demand`):** витрины `daily_*`, `analytics_excluded_documents`, расчётный движок в worker, ABC/XYZ, здоровье запасов, RFM, фиксация упущенного спроса, страница «Методика и достоверность» (спецификация готова в `docs/07_ANALYTICS.md`).
+1. **Stage 2B.4.2–2B.4.7 — Аналитические модели и UI (`/analytics`, `/missed-demand`):** фундамент расчётов, версионированные дневные витрины и исключения (`Stage 2B.4.1`) **реализованы**; далее остаются ABC/XYZ/`strategic_role` и совместные покупки (`2B.4.2`), здоровье запасов (`2B.4.3`), маржа и RFM (`2B.4.4`), прогнозирование/ROP (`2B.4.5`), упущенный спрос (`2B.4.6`), UI «Методика и достоверность» и сквозной drill-down (`2B.4.7`).
 2. **Stage 3 — Интернет-магазин и операционная синхронизация (`/online-orders`, `/api/v1/storefront/*`):** витринный слой `product_storefront`, онлайн-заказы и атомарные резервы, планировщик периодического CloudShop polling (`cloudshop_sync_enabled` остаётся `false`), обработчик зеркалирования фотографий в S3/локальное хранилище (`cloudshop_mirror_images_enabled` остаётся `false`).
 3. **Stage 4 — Собственный операционный write-контур и Финансы (`/finance`):** создание/редактирование/проведение собственных документов закупок, продаж, возвратов, корректировок и инвентаризаций; финансовый учёт (счета, платежи, обязательства, P&L, налоги).
 4. **Cutover и Stage 5 — Переключение учёта и Касса:** процедура `transition_cutover`, собственный кассовый модуль, расширенная аналитика спроса и совместимости.

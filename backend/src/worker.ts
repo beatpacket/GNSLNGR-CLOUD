@@ -19,6 +19,7 @@ import {
 } from './integrations/cloudshop/worker-jobs.ts';
 import { writeAuditLog } from './repositories/audit.repository.ts';
 import { deleteExpiredSessions } from './repositories/auth.repository.ts';
+import { createAnalyticsJobHandlers } from './services/analytics-worker-jobs.ts';
 
 type JobHandler = (job: ClaimedJob, workerId: string) => Promise<Record<string, unknown>>;
 
@@ -60,6 +61,7 @@ const JOB_HANDLERS: Record<string, JobHandler> = {
 
   ...createCloudShopIngestionJobHandlers(),
   ...createCloudShopNormalizationJobHandlers(),
+  ...createAnalyticsJobHandlers(),
 };
 
 export interface WorkerRuntimeHandle {

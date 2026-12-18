@@ -7,6 +7,7 @@ import { closePool } from './infrastructure/database/pool.ts';
 import { logger } from './infrastructure/logging/logger.ts';
 import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
 import { requestContextMiddleware } from './api/middleware/request-context.ts';
+import { analyticsRouter } from './api/routes/analytics.routes.ts';
 import { authRouter } from './api/routes/auth.routes.ts';
 import { customersRouter } from './api/routes/customers.routes.ts';
 import { documentsRouter } from './api/routes/documents.routes.ts';
@@ -49,6 +50,7 @@ export async function createApp() {
   app.use('/api/customers', customersRouter);
   app.use('/api/suppliers', suppliersRouter);
   app.use('/api/integrations', integrationsRouter);
+  app.use('/api/analytics', analyticsRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {
