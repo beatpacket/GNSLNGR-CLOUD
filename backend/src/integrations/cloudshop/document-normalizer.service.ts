@@ -553,97 +553,130 @@ export class CloudShopDocumentNormalizerService {
   public async reconcileLedgerAndMovements(): Promise<LedgerReconciliationResult> {
     const lockRes = await this.repo.withNormalizationLock('reconcile_ledger', async () => {
       const now = this.now();
-      const activeBaseline = await this.getActiveBaselineInfo();
 
-      let ledgerBalancesUpdated = 0;
-      let checkedPairs = 0;
-      let chainDiscrepanciesCreated = 0;
-      let balanceDiscrepanciesCreated = 0;
-      let discrepanciesResolved = 0;
+      const result = await this.repo.database.transaction(async (tx) => {
+        const activeBaseline = await this.getActiveBaselineInfo(tx);
 
-      // Step 1: Deterministic recalculation of ledger_qty relative to active baseline
-      if (activeBaseline) {
-        const updateRes = await this.repo.database.execute<{ updated_id: string }>(sql`
-          WITH expected_ledger AS (
-            SELECT
-              ssi.warehouse_id,
-              ssi.product_id,
-              (ssi.qty + COALESCE(post_mov.delta_sum, 0))::numeric(14, 3) AS expected_qty
-            FROM stock_snapshot_items ssi
-            LEFT JOIN (
+        let ledgerBalancesUpdated = 0;
+        let checkedPairs = 0;
+        let chainDiscrepanciesCreated = 0;
+        let balanceDiscrepanciesCreated = 0;
+        let discrepanciesResolved = 0;
+
+        // Step 1: Deterministic recalculation of ledger_qty relative to active baseline
+        if (activeBaseline) {
+          const updateRes = await tx.execute<{ updated_id: string }>(sql`
+            WITH expected_ledger AS (
               SELECT
-                warehouse_id,
-                product_id,
-                SUM(qty_delta) AS delta_sum
-              FROM stock_movements
-              WHERE occurred_at > ${activeBaseline.completedAt}
-              GROUP BY warehouse_id, product_id
-            ) post_mov
-              ON post_mov.warehouse_id = ssi.warehouse_id
-             AND post_mov.product_id = ssi.product_id
-            WHERE ssi.snapshot_id = ${activeBaseline.snapshotId}
-              AND ssi.capture_status = 'ok'
-              AND ssi.qty IS NOT NULL
+                ssi.warehouse_id,
+                ssi.product_id,
+                (ssi.qty + COALESCE(post_mov.delta_sum, 0))::numeric(14, 3) AS expected_qty
+              FROM stock_snapshot_items ssi
+              LEFT JOIN (
+                SELECT
+                  warehouse_id,
+                  product_id,
+                  SUM(qty_delta) AS delta_sum
+                FROM stock_movements
+                WHERE occurred_at > ${activeBaseline.completedAt}
+                GROUP BY warehouse_id, product_id
+              ) post_mov
+                ON post_mov.warehouse_id = ssi.warehouse_id
+               AND post_mov.product_id = ssi.product_id
+              WHERE ssi.snapshot_id = ${activeBaseline.snapshotId}
+                AND ssi.capture_status = 'ok'
+                AND ssi.qty IS NOT NULL
+            )
+            UPDATE inventory_balances ib
+            SET
+              ledger_qty = el.expected_qty,
+              updated_at = ${now}
+            FROM expected_ledger el
+            WHERE ib.warehouse_id = el.warehouse_id
+              AND ib.product_id = el.product_id
+              AND ib.ledger_qty IS DISTINCT FROM el.expected_qty
+            RETURNING ib.id AS updated_id
+          `);
+          ledgerBalancesUpdated = updateRes.rows.length;
+        }
+
+        // Step 2: Chronological `external_qty_before -> external_qty_after` chain check (BR-088)
+        // Fetch all movements for all pairs that have at least one external_qty anchor in one query.
+        const chainMovementsRes = await tx.execute<{
+          id: string;
+          warehouse_id: string;
+          product_id: string;
+          qty_delta: string;
+          external_qty_before: string | null;
+          external_qty_after: string | null;
+        }>(sql`
+          WITH target_pairs AS (
+            SELECT DISTINCT warehouse_id, product_id
+            FROM stock_movements
+            WHERE external_qty_before IS NOT NULL
+               OR external_qty_after IS NOT NULL
           )
-          UPDATE inventory_balances ib
-          SET
-            ledger_qty = el.expected_qty,
-            updated_at = ${now}
-          FROM expected_ledger el
-          WHERE ib.warehouse_id = el.warehouse_id
-            AND ib.product_id = el.product_id
-            AND ib.ledger_qty IS DISTINCT FROM el.expected_qty
-          RETURNING ib.id AS updated_id
+          SELECT
+            sm.id,
+            sm.warehouse_id,
+            sm.product_id,
+            sm.qty_delta,
+            sm.external_qty_before,
+            sm.external_qty_after
+          FROM stock_movements sm
+          INNER JOIN target_pairs tp
+            ON tp.warehouse_id = sm.warehouse_id
+           AND tp.product_id = sm.product_id
+          ORDER BY
+            sm.warehouse_id ASC,
+            sm.product_id ASC,
+            sm.occurred_at ASC,
+            sm.created_at ASC,
+            sm.id ASC
         `);
-        ledgerBalancesUpdated = updateRes.rows.length;
-      }
 
-      // Step 2: Chronological `external_qty_before -> external_qty_after` chain check (BR-088)
-      const pairsWithChain = await this.repo.database.execute<{
-        warehouse_id: string;
-        product_id: string;
-      }>(sql`
-        SELECT DISTINCT warehouse_id, product_id
-        FROM stock_movements
-        WHERE external_qty_before IS NOT NULL
-           OR external_qty_after IS NOT NULL
-        ORDER BY warehouse_id, product_id
-      `);
+        type ChainIssue = {
+          warehouseId: string;
+          productId: string;
+          expectedQty: string;
+          actualQty: string;
+          deficitQty: string;
+          probableCause: string;
+        };
 
-      for (const pair of pairsWithChain.rows) {
-        checkedPairs += 1;
-        const movs = await this.repo.database
-          .select({
-            id: stockMovements.id,
-            qtyDelta: stockMovements.qtyDelta,
-            externalQtyBefore: stockMovements.externalQtyBefore,
-            externalQtyAfter: stockMovements.externalQtyAfter,
-          })
-          .from(stockMovements)
-          .where(
-            and(
-              eq(stockMovements.warehouseId, pair.warehouse_id),
-              eq(stockMovements.productId, pair.product_id),
-            ),
-          )
-          .orderBy(asc(stockMovements.occurredAt), asc(stockMovements.createdAt), asc(stockMovements.id));
+        const checkedPairKeys = new Set<string>();
+        const brokenByPair = new Map<string, Map<string, ChainIssue>>();
 
-        const brokenMovementIds = new Map<
-          string,
-          { expectedQty: string; actualQty: string; deficitQty: string; probableCause: string }
-        >();
-
+        let currentPairKey: string | null = null;
         let runningExpectedAfter: string | null = null;
+        let currentBrokenMap: Map<string, ChainIssue> | null = null;
 
-        for (const mov of movs) {
-          const delta = toQtyString(mov.qtyDelta) ?? '0.000';
-          const extBefore = mov.externalQtyBefore ? toQtyString(mov.externalQtyBefore) : null;
-          const extAfter = mov.externalQtyAfter ? toQtyString(mov.externalQtyAfter) : null;
+        for (const mov of chainMovementsRes.rows) {
+          const pairKey = `${mov.warehouse_id}:${mov.product_id}`;
+          if (pairKey !== currentPairKey) {
+            currentPairKey = pairKey;
+            checkedPairs += 1;
+            checkedPairKeys.add(pairKey);
+            runningExpectedAfter = null;
+            currentBrokenMap = null;
+          }
+
+          const delta = toQtyString(mov.qty_delta) ?? '0.000';
+          const extBefore =
+            mov.external_qty_before !== null ? toQtyString(mov.external_qty_before) : null;
+          const extAfter =
+            mov.external_qty_after !== null ? toQtyString(mov.external_qty_after) : null;
 
           if (extBefore !== null && runningExpectedAfter !== null) {
             if (compareDecimalStrings(runningExpectedAfter, extBefore, 3) !== 0) {
               const deficit = subtractDecimalStrings(runningExpectedAfter, extBefore, 3);
-              brokenMovementIds.set(mov.id, {
+              if (!currentBrokenMap) {
+                currentBrokenMap = new Map<string, ChainIssue>();
+                brokenByPair.set(pairKey, currentBrokenMap);
+              }
+              currentBrokenMap.set(mov.id, {
+                warehouseId: mov.warehouse_id,
+                productId: mov.product_id,
                 expectedQty: runningExpectedAfter,
                 actualQty: extBefore,
                 deficitQty: deficit,
@@ -656,10 +689,16 @@ export class CloudShopDocumentNormalizerService {
             const expectedInternalAfter = addDecimalStrings([extBefore, delta], 3);
             if (
               compareDecimalStrings(expectedInternalAfter, extAfter, 3) !== 0 &&
-              !brokenMovementIds.has(mov.id)
+              (!currentBrokenMap || !currentBrokenMap.has(mov.id))
             ) {
               const deficit = subtractDecimalStrings(expectedInternalAfter, extAfter, 3);
-              brokenMovementIds.set(mov.id, {
+              if (!currentBrokenMap) {
+                currentBrokenMap = new Map<string, ChainIssue>();
+                brokenByPair.set(pairKey, currentBrokenMap);
+              }
+              currentBrokenMap.set(mov.id, {
+                warehouseId: mov.warehouse_id,
+                productId: mov.product_id,
                 expectedQty: expectedInternalAfter,
                 actualQty: extAfter,
                 deficitQty: deficit,
@@ -676,167 +715,240 @@ export class CloudShopDocumentNormalizerService {
           }
         }
 
-        // Load existing open/in_review chain discrepancies for this (warehouse, product)
-        const existingOpen = await this.repo.database
-          .select()
-          .from(inventoryDiscrepancies)
-          .where(
-            and(
-              eq(inventoryDiscrepancies.stream, 'ledger_reconciliation'),
-              eq(inventoryDiscrepancies.warehouseId, pair.warehouse_id),
-              eq(inventoryDiscrepancies.productId, pair.product_id),
-              inArray(inventoryDiscrepancies.status, ['open', 'in_review']),
-              sql`${inventoryDiscrepancies.relatedMovementId} IS NOT NULL`,
-            ),
-          );
+        if (checkedPairs > 0) {
+          const existingOpenChain = await tx
+            .select({
+              id: inventoryDiscrepancies.id,
+              warehouseId: inventoryDiscrepancies.warehouseId,
+              productId: inventoryDiscrepancies.productId,
+              relatedMovementId: inventoryDiscrepancies.relatedMovementId,
+              expectedQty: inventoryDiscrepancies.expectedQty,
+              actualQty: inventoryDiscrepancies.actualQty,
+            })
+            .from(inventoryDiscrepancies)
+            .where(
+              and(
+                eq(inventoryDiscrepancies.stream, 'ledger_reconciliation'),
+                inArray(inventoryDiscrepancies.status, ['open', 'in_review']),
+                sql`${inventoryDiscrepancies.relatedMovementId} IS NOT NULL`,
+              ),
+            );
 
-        const openByMovId = new Map<string, typeof existingOpen[number]>();
-        for (const d of existingOpen) {
-          if (d.relatedMovementId) {
-            openByMovId.set(d.relatedMovementId, d);
+          type ExistingOpenChainRow = (typeof existingOpenChain)[number];
+          const openChainByPair = new Map<string, Map<string, ExistingOpenChainRow>>();
+          for (const disc of existingOpenChain) {
+            if (!disc.relatedMovementId) continue;
+            const pairKey = `${disc.warehouseId}:${disc.productId}`;
+            if (!checkedPairKeys.has(pairKey)) continue;
+            let pairMap = openChainByPair.get(pairKey);
+            if (!pairMap) {
+              pairMap = new Map<string, ExistingOpenChainRow>();
+              openChainByPair.set(pairKey, pairMap);
+            }
+            pairMap.set(disc.relatedMovementId, disc);
           }
-        }
 
-        // Create or update active broken links
-        for (const [movId, issue] of brokenMovementIds.entries()) {
-          const existing = openByMovId.get(movId);
-          if (!existing) {
-            await this.repo.database.insert(inventoryDiscrepancies).values({
-              stream: 'ledger_reconciliation',
-              severity: 'warning',
-              warehouseId: pair.warehouse_id,
-              productId: pair.product_id,
-              expectedQty: issue.expectedQty,
-              actualQty: issue.actualQty,
-              deficitQty: issue.deficitQty,
-              relatedMovementId: movId,
-              probableCause: issue.probableCause,
-              status: 'open',
-              detectedAt: now,
-            });
-            chainDiscrepanciesCreated += 1;
-          } else if (
-            existing.expectedQty !== issue.expectedQty ||
-            existing.actualQty !== issue.actualQty
-          ) {
-            await this.repo.database
-              .update(inventoryDiscrepancies)
-              .set({
-                expectedQty: issue.expectedQty,
-                actualQty: issue.actualQty,
-                deficitQty: issue.deficitQty,
-              })
-              .where(eq(inventoryDiscrepancies.id, existing.id));
+          const chainToInsert: Array<typeof inventoryDiscrepancies.$inferInsert> = [];
+          const chainToUpdate: Array<{
+            id: string;
+            expectedQty: string;
+            actualQty: string;
+            deficitQty: string;
+          }> = [];
+          const chainIdsToResolve: string[] = [];
+
+          for (const pairKey of checkedPairKeys) {
+            const brokenMovementIds = brokenByPair.get(pairKey);
+            const openByMovId = openChainByPair.get(pairKey);
+
+            if (brokenMovementIds) {
+              for (const [movId, issue] of brokenMovementIds.entries()) {
+                const existing = openByMovId?.get(movId);
+                if (!existing) {
+                  chainToInsert.push({
+                    stream: 'ledger_reconciliation',
+                    severity: 'warning',
+                    warehouseId: issue.warehouseId,
+                    productId: issue.productId,
+                    expectedQty: issue.expectedQty,
+                    actualQty: issue.actualQty,
+                    deficitQty: issue.deficitQty,
+                    relatedMovementId: movId,
+                    probableCause: issue.probableCause,
+                    status: 'open',
+                    detectedAt: now,
+                  });
+                } else if (
+                  existing.expectedQty !== issue.expectedQty ||
+                  existing.actualQty !== issue.actualQty
+                ) {
+                  chainToUpdate.push({
+                    id: existing.id,
+                    expectedQty: issue.expectedQty,
+                    actualQty: issue.actualQty,
+                    deficitQty: issue.deficitQty,
+                  });
+                }
+              }
+            }
+
+            if (openByMovId) {
+              for (const [movId, existing] of openByMovId.entries()) {
+                if (!brokenMovementIds?.has(movId)) {
+                  chainIdsToResolve.push(existing.id);
+                }
+              }
+            }
           }
-        }
 
-        // Auto-resolve previously open chain discrepancies that are now continuous
-        for (const [movId, existing] of openByMovId.entries()) {
-          if (!brokenMovementIds.has(movId)) {
-            await this.repo.database
+          for (let i = 0; i < chainToInsert.length; i += BULK_CHUNK_SIZE) {
+            await tx
+              .insert(inventoryDiscrepancies)
+              .values(chainToInsert.slice(i, i + BULK_CHUNK_SIZE));
+          }
+          chainDiscrepanciesCreated = chainToInsert.length;
+
+          await this.updateDiscrepancyQuantitiesBatch(tx, chainToUpdate);
+
+          for (let i = 0; i < chainIdsToResolve.length; i += BULK_CHUNK_SIZE) {
+            await tx
               .update(inventoryDiscrepancies)
               .set({
                 status: 'resolved',
                 resolvedAt: now,
                 resolutionNote: 'Movement chain continuity restored during ledger reconciliation',
               })
-              .where(eq(inventoryDiscrepancies.id, existing.id));
-            discrepanciesResolved += 1;
+              .where(inArray(inventoryDiscrepancies.id, chainIdsToResolve.slice(i, i + BULK_CHUNK_SIZE)));
           }
+          discrepanciesResolved += chainIdsToResolve.length;
         }
-      }
 
-      // Step 3: Compare physical_qty vs ledger_qty for balances with external_sync_status = 'ok'
-      if (activeBaseline) {
-        const balances = await this.repo.database
-          .select({
-            warehouseId: inventoryBalances.warehouseId,
-            productId: inventoryBalances.productId,
-            physicalQty: inventoryBalances.physicalQty,
-            ledgerQty: inventoryBalances.ledgerQty,
-          })
-          .from(inventoryBalances)
-          .where(eq(inventoryBalances.externalSyncStatus, 'ok'));
+        // Step 3: Compare physical_qty vs ledger_qty for balances with external_sync_status = 'ok'
+        if (activeBaseline) {
+          const balances = await tx
+            .select({
+              warehouseId: inventoryBalances.warehouseId,
+              productId: inventoryBalances.productId,
+              physicalQty: inventoryBalances.physicalQty,
+              ledgerQty: inventoryBalances.ledgerQty,
+            })
+            .from(inventoryBalances)
+            .where(eq(inventoryBalances.externalSyncStatus, 'ok'));
 
-        for (const bal of balances) {
-          const phys = toQtyString(bal.physicalQty) ?? '0.000';
-          const ledger = toQtyString(bal.ledgerQty) ?? '0.000';
-          const isMismatch = compareDecimalStrings(phys, ledger, 3) !== 0;
+          if (balances.length > 0) {
+            const existingOpenBalance = await tx
+              .select({
+                id: inventoryDiscrepancies.id,
+                warehouseId: inventoryDiscrepancies.warehouseId,
+                productId: inventoryDiscrepancies.productId,
+                expectedQty: inventoryDiscrepancies.expectedQty,
+                actualQty: inventoryDiscrepancies.actualQty,
+              })
+              .from(inventoryDiscrepancies)
+              .where(
+                and(
+                  eq(inventoryDiscrepancies.stream, 'ledger_reconciliation'),
+                  isNull(inventoryDiscrepancies.relatedMovementId),
+                  eq(inventoryDiscrepancies.probableCause, 'physical_vs_ledger_mismatch'),
+                  inArray(inventoryDiscrepancies.status, ['open', 'in_review']),
+                ),
+              );
 
-          const existingBalDisc = await this.repo.database
-            .select()
-            .from(inventoryDiscrepancies)
-            .where(
-              and(
-                eq(inventoryDiscrepancies.stream, 'ledger_reconciliation'),
-                eq(inventoryDiscrepancies.warehouseId, bal.warehouseId),
-                eq(inventoryDiscrepancies.productId, bal.productId),
-                isNull(inventoryDiscrepancies.relatedMovementId),
-                eq(inventoryDiscrepancies.probableCause, 'physical_vs_ledger_mismatch'),
-                inArray(inventoryDiscrepancies.status, ['open', 'in_review']),
-              ),
-            )
-            .limit(1);
+            const openBalanceByPair = new Map<string, (typeof existingOpenBalance)[number]>();
+            for (const disc of existingOpenBalance) {
+              const pairKey = `${disc.warehouseId}:${disc.productId}`;
+              if (!openBalanceByPair.has(pairKey)) {
+                openBalanceByPair.set(pairKey, disc);
+              }
+            }
 
-          if (isMismatch) {
-            const deficit = subtractDecimalStrings(ledger, phys, 3);
-            if (!existingBalDisc[0]) {
-              await this.repo.database.insert(inventoryDiscrepancies).values({
-                stream: 'ledger_reconciliation',
-                severity: 'warning',
-                warehouseId: bal.warehouseId,
-                productId: bal.productId,
-                expectedQty: ledger,
-                actualQty: phys,
-                deficitQty: deficit,
-                relatedMovementId: null,
-                probableCause: 'physical_vs_ledger_mismatch',
-                status: 'open',
-                detectedAt: now,
-              });
-              balanceDiscrepanciesCreated += 1;
-            } else if (
-              existingBalDisc[0].expectedQty !== ledger ||
-              existingBalDisc[0].actualQty !== phys
-            ) {
-              await this.repo.database
+            const balanceToInsert: Array<typeof inventoryDiscrepancies.$inferInsert> = [];
+            const balanceToUpdate: Array<{
+              id: string;
+              expectedQty: string;
+              actualQty: string;
+              deficitQty: string;
+            }> = [];
+            const balanceIdsToResolve: string[] = [];
+
+            for (const bal of balances) {
+              const phys = toQtyString(bal.physicalQty) ?? '0.000';
+              const ledger = toQtyString(bal.ledgerQty) ?? '0.000';
+              const isMismatch = compareDecimalStrings(phys, ledger, 3) !== 0;
+              const existing = openBalanceByPair.get(`${bal.warehouseId}:${bal.productId}`);
+
+              if (isMismatch) {
+                const deficit = subtractDecimalStrings(ledger, phys, 3);
+                if (!existing) {
+                  balanceToInsert.push({
+                    stream: 'ledger_reconciliation',
+                    severity: 'warning',
+                    warehouseId: bal.warehouseId,
+                    productId: bal.productId,
+                    expectedQty: ledger,
+                    actualQty: phys,
+                    deficitQty: deficit,
+                    relatedMovementId: null,
+                    probableCause: 'physical_vs_ledger_mismatch',
+                    status: 'open',
+                    detectedAt: now,
+                  });
+                } else if (existing.expectedQty !== ledger || existing.actualQty !== phys) {
+                  balanceToUpdate.push({
+                    id: existing.id,
+                    expectedQty: ledger,
+                    actualQty: phys,
+                    deficitQty: deficit,
+                  });
+                }
+              } else if (existing) {
+                balanceIdsToResolve.push(existing.id);
+              }
+            }
+
+            for (let i = 0; i < balanceToInsert.length; i += BULK_CHUNK_SIZE) {
+              await tx
+                .insert(inventoryDiscrepancies)
+                .values(balanceToInsert.slice(i, i + BULK_CHUNK_SIZE));
+            }
+            balanceDiscrepanciesCreated = balanceToInsert.length;
+
+            await this.updateDiscrepancyQuantitiesBatch(tx, balanceToUpdate);
+
+            for (let i = 0; i < balanceIdsToResolve.length; i += BULK_CHUNK_SIZE) {
+              await tx
                 .update(inventoryDiscrepancies)
                 .set({
-                  expectedQty: ledger,
-                  actualQty: phys,
-                  deficitQty: deficit,
+                  status: 'resolved',
+                  resolvedAt: now,
+                  resolutionNote: 'Physical and ledger quantities matched during reconciliation',
                 })
-                .where(eq(inventoryDiscrepancies.id, existingBalDisc[0].id));
+                .where(
+                  inArray(inventoryDiscrepancies.id, balanceIdsToResolve.slice(i, i + BULK_CHUNK_SIZE)),
+                );
             }
-          } else if (existingBalDisc[0]) {
-            await this.repo.database
-              .update(inventoryDiscrepancies)
-              .set({
-                status: 'resolved',
-                resolvedAt: now,
-                resolutionNote: 'Physical and ledger quantities matched during reconciliation',
-              })
-              .where(eq(inventoryDiscrepancies.id, existingBalDisc[0].id));
-            discrepanciesResolved += 1;
+            discrepanciesResolved += balanceIdsToResolve.length;
           }
         }
-      }
 
-      logger.info('Completed CloudShop ledger and movement chain reconciliation', {
-        checkedPairs,
-        ledgerBalancesUpdated,
-        chainDiscrepanciesCreated,
-        balanceDiscrepanciesCreated,
-        discrepanciesResolved,
+        return {
+          checkedPairs,
+          ledgerBalancesUpdated,
+          chainDiscrepanciesCreated,
+          balanceDiscrepanciesCreated,
+          discrepanciesResolved,
+        };
       });
 
-      return {
-        checkedPairs,
-        ledgerBalancesUpdated,
-        chainDiscrepanciesCreated,
-        balanceDiscrepanciesCreated,
-        discrepanciesResolved,
-      };
+      logger.info('Completed CloudShop ledger and movement chain reconciliation', {
+        checkedPairs: result.checkedPairs,
+        ledgerBalancesUpdated: result.ledgerBalancesUpdated,
+        chainDiscrepanciesCreated: result.chainDiscrepanciesCreated,
+        balanceDiscrepanciesCreated: result.balanceDiscrepanciesCreated,
+        discrepanciesResolved: result.discrepanciesResolved,
+      });
+
+      return result;
     });
 
     if (!lockRes.acquired) {
@@ -4379,8 +4491,46 @@ export class CloudShopDocumentNormalizerService {
     });
   }
 
-  private async getActiveBaselineInfo(): Promise<ActiveBaselineInfo | null> {
-    const rows = await this.repo.database
+  private async updateDiscrepancyQuantitiesBatch(
+    executor: DbExecutor,
+    updates: Array<{
+      id: string;
+      expectedQty: string;
+      actualQty: string;
+      deficitQty: string;
+    }>,
+  ): Promise<void> {
+    for (let i = 0; i < updates.length; i += BULK_CHUNK_SIZE) {
+      const chunk = updates.slice(i, i + BULK_CHUNK_SIZE);
+      const valuesSql = sql.join(
+        chunk.map(
+          (row) =>
+            sql`(${row.id}::uuid, ${row.expectedQty}::numeric(14, 3), ${row.actualQty}::numeric(14, 3), ${row.deficitQty}::numeric(14, 3))`,
+        ),
+        sql`, `,
+      );
+
+      await executor.execute(sql`
+        UPDATE inventory_discrepancies AS d
+        SET
+          expected_qty = v.expected_qty,
+          actual_qty = v.actual_qty,
+          deficit_qty = v.deficit_qty
+        FROM (VALUES ${valuesSql}) AS v(id, expected_qty, actual_qty, deficit_qty)
+        WHERE d.id = v.id
+          AND (
+            d.expected_qty IS DISTINCT FROM v.expected_qty
+            OR d.actual_qty IS DISTINCT FROM v.actual_qty
+            OR d.deficit_qty IS DISTINCT FROM v.deficit_qty
+          )
+      `);
+    }
+  }
+
+  private async getActiveBaselineInfo(
+    executor: DbExecutor = this.repo.database,
+  ): Promise<ActiveBaselineInfo | null> {
+    const rows = await executor
       .select({
         id: stockSnapshots.id,
         completedAt: stockSnapshots.completedAt,
