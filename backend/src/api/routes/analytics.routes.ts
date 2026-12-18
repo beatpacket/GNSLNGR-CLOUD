@@ -7,6 +7,13 @@ import {
   createAnalyticsExclusionBodySchema,
   revokeAnalyticsExclusionBodySchema,
 } from '../../../../shared/analytics.ts';
+import {
+  analyticsAssortmentQuerySchema,
+  analyticsBasketPairsQuerySchema,
+  analyticsSalesSummaryQuerySchema,
+  analyticsSalesTimeseriesQuerySchema,
+  analyticsStage2b42RecalculateBodySchema,
+} from '../../../../shared/analytics-stage2b42.ts';
 import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import {
   createAnalyticsExclusion,
@@ -15,6 +22,15 @@ import {
   requestAnalyticsRecalculation,
   revokeAnalyticsExclusion,
 } from '../../services/analytics.service.ts';
+import {
+  getAnalyticsAssortment,
+  getAnalyticsBasketPairs,
+  getAnalyticsBasketSummary,
+  getAnalyticsSalesSummary,
+  getAnalyticsSalesTimeseries,
+  requestAssortmentRecalculation,
+  requestBasketRecalculation,
+} from '../../services/analytics-stage2b42.service.ts';
 import { AppError } from '../../services/auth.service.ts';
 import {
   requireAuth,
@@ -26,11 +42,11 @@ import { asyncHandler } from '../middleware/error-handler.ts';
 export const analyticsRouter = Router();
 
 /**
- * Stage 2B.4.1 binding rule:
- * Mutating analytics operations (recalculation & exclusions management) are strictly restricted
- * to owner and admin roles, with denied attempts recorded in audit_logs.
+ * Stage 2B.4.1 / 2B.4.2 binding rule:
+ * Mutating analytics operations (recalculation, exclusions, strategic_role changes) are strictly
+ * restricted to owner and admin roles, with denied attempts recorded in audit_logs.
  */
-async function requireOwnerOrAdmin(
+export async function requireOwnerOrAdmin(
   req: AuthenticatedRequest,
   _res: Response,
   next: NextFunction,
@@ -142,3 +158,92 @@ analyticsRouter.patch(
     res.json(revoked);
   }),
 );
+
+// --- Stage 2B.4.2: Sales APIs ---
+analyticsRouter.get(
+  '/sales/summary',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsSalesSummaryQuerySchema.parse(req.query);
+    const result = await getAnalyticsSalesSummary(query);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/sales/timeseries',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsSalesTimeseriesQuerySchema.parse(req.query);
+    const result = await getAnalyticsSalesTimeseries(query);
+    res.json(result);
+  }),
+);
+
+// --- Stage 2B.4.2: Assortment APIs (ABC/XYZ/Syntetos-Boylan/strategic_role) ---
+analyticsRouter.get(
+  '/assortment',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsAssortmentQuerySchema.parse(req.query);
+    const result = await getAnalyticsAssortment(query);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.post(
+  '/assortment/recalculate',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = analyticsStage2b42RecalculateBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await requestAssortmentRecalculation({
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.status(202).json(result);
+  }),
+);
+
+// --- Stage 2B.4.2: Basket APIs (stat_bought_together only) ---
+analyticsRouter.get(
+  '/basket/summary',
+  requirePermission('analytics.read'),
+  asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+    const result = await getAnalyticsBasketSummary();
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/basket/pairs',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsBasketPairsQuerySchema.parse(req.query);
+    const result = await getAnalyticsBasketPairs(query);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.post(
+  '/basket/recalculate',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = analyticsStage2b42RecalculateBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await requestBasketRecalculation({
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.status(202).json(result);
+  }),
+);
+

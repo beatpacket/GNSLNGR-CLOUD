@@ -2,6 +2,7 @@ import { desc, sql } from 'drizzle-orm';
 import {
   bigserial,
   boolean,
+  char,
   check,
   date,
   index,
@@ -9,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -263,5 +265,239 @@ export const internalNotes = pgTable(
   },
   (table) => [
     index('idx_internal_notes_entity').on(table.entityType, table.entityId, desc(table.createdAt)),
+  ],
+);
+
+export const productStrategicRoleHistory = pgTable(
+  'product_strategic_role_history',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    oldRole: text('old_role').notNull(),
+    newRole: text('new_role').notNull(),
+    changeSource: text('change_source').notNull(),
+    suggestedRole: text('suggested_role'),
+    reasonCode: text('reason_code').notNull(),
+    comment: text('comment'),
+    changedByUserId: uuid('changed_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_product_strategic_role_history_old',
+      sql`${table.oldRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
+    check(
+      'chk_product_strategic_role_history_new',
+      sql`${table.newRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
+    check(
+      'chk_product_strategic_role_history_suggested',
+      sql`${table.suggestedRole} IS NULL OR ${table.suggestedRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
+    check(
+      'chk_product_strategic_role_history_source',
+      sql`${table.changeSource} IN ('manual_expert', 'algorithm_suggestion_accepted')`,
+    ),
+    index('idx_product_strategic_role_history_prod_time').on(
+      table.productId,
+      desc(table.changedAt),
+    ),
+  ],
+);
+
+export const analyticsAssortmentSnapshots = pgTable(
+  'analytics_assortment_snapshots',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    calcRunId: uuid('calc_run_id')
+      .notNull()
+      .references(() => analyticsCalcRuns.id, { onDelete: 'cascade' }),
+    snapshotDate: date('snapshot_date').notNull(),
+    windowStart: date('window_start').notNull(),
+    windowEnd: date('window_end').notNull(),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    isActiveAtSnapshot: boolean('is_active_at_snapshot').notNull().default(true),
+    isExcludedFromAssortmentAnalytics: boolean('is_excluded_from_assortment_analytics')
+      .notNull()
+      .default(false),
+    grossRevenue: numeric('gross_revenue', { precision: 14, scale: 2 }).notNull().default('0'),
+    returnsAmount: numeric('returns_amount', { precision: 14, scale: 2 }).notNull().default('0'),
+    netRevenue: numeric('net_revenue', { precision: 14, scale: 2 }).notNull().default('0'),
+    revenueSharePct: numeric('revenue_share_pct', { precision: 7, scale: 4 })
+      .notNull()
+      .default('0'),
+    cumulativeRevenueSharePct: numeric('cumulative_revenue_share_pct', { precision: 7, scale: 4 })
+      .notNull()
+      .default('0'),
+    qtySold: numeric('qty_sold', { precision: 14, scale: 3 }).notNull().default('0'),
+    qtyReturned: numeric('qty_returned', { precision: 14, scale: 3 }).notNull().default('0'),
+    netQty: numeric('net_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+    knownCostRevenue: numeric('known_cost_revenue', { precision: 14, scale: 2 })
+      .notNull()
+      .default('0'),
+    knownCogs: numeric('known_cogs', { precision: 14, scale: 2 }),
+    knownGrossProfit: numeric('known_gross_profit', { precision: 14, scale: 2 }),
+    costCoveragePct: numeric('cost_coverage_pct', { precision: 5, scale: 2 })
+      .notNull()
+      .default('0'),
+    abcRevenueClass: char('abc_revenue_class', { length: 1 }),
+    abcProfitClass: char('abc_profit_class', { length: 1 }),
+    xyzClass: char('xyz_class', { length: 1 }),
+    xyzReason: text('xyz_reason').notNull(),
+    cvOosAdjusted: numeric('cv_oos_adjusted', { precision: 10, scale: 4 }),
+    adi: numeric('adi', { precision: 10, scale: 4 }),
+    cv2: numeric('cv2', { precision: 10, scale: 4 }),
+    zeroRate: numeric('zero_rate', { precision: 6, scale: 4 }).notNull().default('1'),
+    demandPattern: text('demand_pattern').notNull(),
+    demandSegment: text('demand_segment').notNull(),
+    validMonthsCount: smallint('valid_months_count').notNull().default(0),
+    activeMonthsCount: smallint('active_months_count').notNull().default(0),
+    activeValidMonthsCount: smallint('active_valid_months_count').notNull().default(0),
+    inStockDaysInWindow: smallint('in_stock_days_in_window'),
+    totalDaysInWindow: smallint('total_days_in_window').notNull().default(365),
+    totalChecksCount: integer('total_checks_count').notNull().default(0),
+    multiItemChecksCount: integer('multi_item_checks_count').notNull().default(0),
+    multiItemChecksShare: numeric('multi_item_checks_share', { precision: 6, scale: 4 })
+      .notNull()
+      .default('0'),
+    totalChecksSharePct: numeric('total_checks_share_pct', { precision: 7, scale: 4 })
+      .notNull()
+      .default('0'),
+    strategicRole: text('strategic_role').notNull().default('standard'),
+    isProtectedRole: boolean('is_protected_role').notNull().default(false),
+    suggestedStrategicRole: text('suggested_strategic_role'),
+    suggestedRoleReason: text('suggested_role_reason'),
+    reliabilityStatus: text('reliability_status').notNull(),
+    metricsBreakdown: jsonb('metrics_breakdown').notNull().default(sql`'{}'::jsonb`),
+  },
+  (table) => [
+    unique('uq_analytics_assortment_snapshots_run_key').on(
+      table.calcRunId,
+      table.warehouseId,
+      table.productId,
+    ),
+    check(
+      'chk_analytics_assortment_abc_rev',
+      sql`${table.abcRevenueClass} IS NULL OR ${table.abcRevenueClass} IN ('A', 'B', 'C')`,
+    ),
+    check(
+      'chk_analytics_assortment_abc_profit',
+      sql`${table.abcProfitClass} IS NULL OR ${table.abcProfitClass} IN ('A', 'B', 'C')`,
+    ),
+    check(
+      'chk_analytics_assortment_xyz',
+      sql`${table.xyzClass} IS NULL OR ${table.xyzClass} IN ('X', 'Y', 'Z')`,
+    ),
+    check(
+      'chk_analytics_assortment_pattern',
+      sql`${table.demandPattern} IN ('smooth', 'erratic', 'intermittent', 'lumpy', 'ultra_rare', 'no_sales')`,
+    ),
+    check(
+      'chk_analytics_assortment_segment',
+      sql`${table.demandSegment} IN ('S0', 'S1', 'S2', 'S3', 'S4')`,
+    ),
+    check(
+      'chk_analytics_assortment_role',
+      sql`${table.strategicRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
+    check(
+      'chk_analytics_assortment_suggested_role',
+      sql`${table.suggestedStrategicRole} IS NULL OR ${table.suggestedStrategicRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
+    check(
+      'chk_analytics_assortment_reliability',
+      sql`${table.reliabilityStatus} IN ('reliable', 'partial_history', 'insufficient_data')`,
+    ),
+    index('idx_analytics_assortment_run_abc_xyz').on(
+      table.calcRunId,
+      table.abcRevenueClass,
+      table.xyzClass,
+    ),
+    index('idx_analytics_assortment_run_role').on(table.calcRunId, table.strategicRole),
+    index('idx_analytics_assortment_run_pattern').on(table.calcRunId, table.demandPattern),
+    index('idx_analytics_assortment_run_product').on(table.calcRunId, table.productId),
+  ],
+);
+
+export const analyticsBasketPairs = pgTable(
+  'analytics_basket_pairs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    calcRunId: uuid('calc_run_id')
+      .notNull()
+      .references(() => analyticsCalcRuns.id, { onDelete: 'cascade' }),
+    windowStart: date('window_start').notNull(),
+    windowEnd: date('window_end').notNull(),
+    anchorProductId: uuid('anchor_product_id')
+      .notNull()
+      .references(() => products.id),
+    companionProductId: uuid('companion_product_id')
+      .notNull()
+      .references(() => products.id),
+    coPurchaseChecksCount: integer('co_purchase_checks_count').notNull(),
+    anchorChecksCount: integer('anchor_checks_count').notNull(),
+    companionChecksCount: integer('companion_checks_count').notNull(),
+    totalBasketChecksCount: integer('total_basket_checks_count').notNull(),
+    support: numeric('support', { precision: 10, scale: 6 }).notNull(),
+    confidence: numeric('confidence', { precision: 10, scale: 6 }).notNull(),
+    reverseConfidence: numeric('reverse_confidence', { precision: 10, scale: 6 }).notNull(),
+    lift: numeric('lift', { precision: 12, scale: 4 }).notNull(),
+    companionRevenueTotal: numeric('companion_revenue_total', { precision: 14, scale: 2 })
+      .notNull()
+      .default('0'),
+    avgCompanionRevenuePerAnchor: numeric('avg_companion_revenue_per_anchor', {
+      precision: 14,
+      scale: 2,
+    })
+      .notNull()
+      .default('0'),
+    anchorInStockNow: boolean('anchor_in_stock_now'),
+    companionInStockNow: boolean('companion_in_stock_now'),
+    companionCurrentQty: numeric('companion_current_qty', { precision: 14, scale: 3 }),
+    relationNature: text('relation_nature').notNull().default('stat_bought_together'),
+    lowSupportFlag: boolean('low_support_flag').notNull().default(false),
+  },
+  (table) => [
+    unique('uq_analytics_basket_pairs_run_key').on(
+      table.calcRunId,
+      table.anchorProductId,
+      table.companionProductId,
+    ),
+    check(
+      'chk_analytics_basket_distinct_products',
+      sql`${table.anchorProductId} <> ${table.companionProductId}`,
+    ),
+    check(
+      'chk_analytics_basket_relation_nature',
+      sql`${table.relationNature} = 'stat_bought_together'`,
+    ),
+    check(
+      'chk_analytics_basket_positive_counts',
+      sql`${table.coPurchaseChecksCount} > 0 AND ${table.anchorChecksCount} >= ${table.coPurchaseChecksCount} AND ${table.companionChecksCount} >= ${table.coPurchaseChecksCount}`,
+    ),
+    index('idx_analytics_basket_pairs_run_anchor').on(
+      table.calcRunId,
+      table.anchorProductId,
+      desc(table.coPurchaseChecksCount),
+    ),
+    index('idx_analytics_basket_pairs_run_companion').on(
+      table.calcRunId,
+      table.companionProductId,
+    ),
+    index('idx_analytics_basket_pairs_run_oos_lift').on(
+      table.calcRunId,
+      table.companionInStockNow,
+      desc(table.lift),
+    ),
   ],
 );

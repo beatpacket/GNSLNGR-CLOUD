@@ -80,6 +80,7 @@ export const products = pgTable(
     retailDiscount: numeric('retail_discount', { precision: 14, scale: 2 }).notNull().default('0'),
     lastPurchasePrice: numeric('last_purchase_price', { precision: 14, scale: 2 }),
     lastCost: numeric('last_cost', { precision: 14, scale: 2 }),
+    strategicRole: text('strategic_role').notNull().default('standard'),
     isActive: boolean('is_active').notNull().default(true),
     isDeletedExternally: boolean('is_deleted_externally').notNull().default(false),
     source: text('source').notNull(),
@@ -92,6 +93,10 @@ export const products = pgTable(
   },
   (table) => [
     check('chk_products_source', sql`${table.source} IN ('cloudshop', 'erp')`),
+    check(
+      'chk_products_strategic_role',
+      sql`${table.strategicRole} IN ('core', 'strategic', 'long_tail', 'complementary', 'seasonal', 'experimental', 'standard')`,
+    ),
     index('idx_products_category_active').on(table.categoryId, table.isActive),
     index('idx_products_sku_lower')
       .on(sql`lower(${table.sku})`)
@@ -104,6 +109,9 @@ export const products = pgTable(
       .where(sql`${table.primaryBarcode} IS NOT NULL`),
     index('idx_products_name_trgm').using('gin', sql`${table.name} gin_trgm_ops`),
     index('idx_products_active_deleted').on(table.isActive, table.isDeletedExternally),
+    index('idx_products_strategic_role')
+      .on(table.strategicRole)
+      .where(sql`${table.isActive} = true AND ${table.isDeletedExternally} = false`),
   ],
 );
 

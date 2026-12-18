@@ -1,5 +1,14 @@
 import { Router } from 'express';
-import { catalogProductsQuerySchema } from '../../../../shared/index.ts';
+import {
+  catalogProductsQuerySchema,
+  productIdParamSchema,
+  updateStrategicRoleBodySchema,
+} from '../../../../shared/index.ts';
+import {
+  getProductStrategicRoleHistory,
+  updateProductStrategicRole,
+} from '../../services/analytics-stage2b42.service.ts';
+import { AppError } from '../../services/auth.service.ts';
 import {
   getCatalogFilters,
   getCatalogProductDetail,
@@ -11,6 +20,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.middleware.ts';
 import { asyncHandler } from '../middleware/error-handler.ts';
+import { requireOwnerOrAdmin } from './analytics.routes.ts';
 
 export const productsRouter = Router();
 
@@ -35,6 +45,35 @@ productsRouter.get(
 );
 
 productsRouter.get(
+  '/:id/strategic-role/history',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = productIdParamSchema.parse(req.params);
+    const result = await getProductStrategicRoleHistory(id);
+    res.json(result);
+  }),
+);
+
+productsRouter.patch(
+  '/:id/strategic-role',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = productIdParamSchema.parse(req.params);
+    const body = updateStrategicRoleBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await updateProductStrategicRole({
+      productId: id,
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.json(result);
+  }),
+);
+
+productsRouter.get(
   '/:id',
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const detail = await getCatalogProductDetail(
@@ -44,3 +83,4 @@ productsRouter.get(
     res.json(detail);
   }),
 );
+
