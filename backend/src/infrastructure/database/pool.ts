@@ -47,13 +47,71 @@ const TRANSIENT_IDLE_DISCONNECT_CODES = new Set([
 const TRANSIENT_IDLE_DISCONNECT_PATTERN =
   /connection terminated unexpectedly|connection reset|server closed the connection unexpectedly|terminating connection due to administrator command/i;
 
+const TRANSIENT_CONNECTION_ERROR_CODES = new Set([
+  ...TRANSIENT_IDLE_DISCONNECT_CODES,
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  '53300',
+  '53400',
+]);
+
+const TRANSIENT_CONNECTION_ERROR_PATTERN =
+  /connection terminated unexpectedly|connection terminated due to connection timeout|timeout exceeded when trying to connect|connection reset|server closed the connection unexpectedly|terminating connection due to administrator command|the database system is starting up|sorry, too many clients already|remaining connection slots are reserved/i;
+
+function extractErrorChain(error: unknown, maxDepth = 4): unknown[] {
+  const chain: unknown[] = [];
+  let current: unknown = error;
+  for (let i = 0; i < maxDepth && current && typeof current === 'object'; i += 1) {
+    chain.push(current);
+    current = 'cause' in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return chain;
+}
+
 export function isExpectedIdleDisconnectError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : '';
-  if (code && TRANSIENT_IDLE_DISCONNECT_CODES.has(code)) return true;
-  const message =
-    'message' in error ? String((error as { message?: unknown }).message ?? '') : '';
-  return TRANSIENT_IDLE_DISCONNECT_PATTERN.test(message);
+  for (const item of extractErrorChain(error)) {
+    const code = 'code' in (item as object) ? String((item as { code?: unknown }).code ?? '') : '';
+    if (code && TRANSIENT_IDLE_DISCONNECT_CODES.has(code)) return true;
+    const message =
+      'message' in (item as object) ? String((item as { message?: unknown }).message ?? '') : '';
+    if (TRANSIENT_IDLE_DISCONNECT_PATTERN.test(message)) return true;
+  }
+  return false;
+}
+
+export function isTransientDatabaseConnectionError(error: unknown): boolean {
+  for (const item of extractErrorChain(error)) {
+    const code = 'code' in (item as object) ? String((item as { code?: unknown }).code ?? '') : '';
+    if (code && TRANSIENT_CONNECTION_ERROR_CODES.has(code)) return true;
+    const message =
+      'message' in (item as object) ? String((item as { message?: unknown }).message ?? '') : '';
+    if (TRANSIENT_CONNECTION_ERROR_PATTERN.test(message)) return true;
+  }
+  return false;
+}
+
+export async function withTransientDbRetry<T>(
+  operation: () => Promise<T>,
+  options: { maxRetries?: number; retryDelayMs?: number } = {},
+): Promise<T> {
+  const maxRetries = options.maxRetries ?? 1;
+  const retryDelayMs = options.retryDelayMs ?? 250;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxRetries || !isTransientDatabaseConnectionError(error)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+    }
+  }
+
+  throw lastError;
 }
 
 export function createPool(): Pool {
@@ -68,9 +126,9 @@ export function createPool(): Pool {
       password,
       database,
       ssl: sslOption,
-      max: 10,
-      idleTimeoutMillis: 15000,
-      connectionTimeoutMillis: 15000,
+      max: 15,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 30000,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000,
     });

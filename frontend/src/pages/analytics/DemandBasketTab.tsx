@@ -168,7 +168,7 @@ export function DemandBasketTab({ onOpenProduct }: DemandBasketTabProps) {
       )}
 
       {/* Permanent non-compatibility disclaimer */}
-      <SurfaceCard>
+      <SurfaceCard padding="sm" tone="amber">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StatusText tone="warn">
             {basketSummary?.compatibilityDisclaimer ??
@@ -187,7 +187,7 @@ export function DemandBasketTab({ onOpenProduct }: DemandBasketTabProps) {
       </SurfaceCard>
 
       {/* Market Basket Filters + Preset Jager */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="flex flex-wrap items-end gap-3 justify-between">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
             <FieldInput

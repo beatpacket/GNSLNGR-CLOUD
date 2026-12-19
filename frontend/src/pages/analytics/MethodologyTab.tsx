@@ -214,7 +214,7 @@ export function MethodologyTab({
             {recon.checks.map((chk) => (
               <div
                 key={chk.id}
-                className="p-3.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-2"
+                className="p-3.5 rounded-[var(--radius-md)] bg-[var(--bg-elevated)] space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -816,7 +816,7 @@ export function MethodologyTab({
             {statusData.historicalLimitations.map((lim) => (
               <div
                 key={lim.number}
-                className="p-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
+                className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[13px] font-medium text-[var(--text-primary)]">

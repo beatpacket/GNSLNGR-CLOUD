@@ -93,7 +93,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
   return (
     <div className="space-y-5">
       {/* Filters Bar */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
           <FieldInput
             label="Дата с"
@@ -173,7 +173,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Чистая выручка (NetRevenue)</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums text-[var(--text-primary)]">
                 {formatMoney(summary.totals.netRevenue)}
               </div>
               {summary.previousPeriod && (
@@ -186,7 +186,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Чеки и средний чек</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums text-[var(--text-primary)]">
                 {formatInt(summary.totals.checksCount)} чек.
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -197,7 +197,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Вариант А: Товары vs Услуги</div>
-              <div className="mt-1 text-[16px] font-medium tabular-nums text-[var(--text-primary)]">
+              <div className="mt-1 text-[18px] font-semibold tracking-[-0.015em] tabular-nums text-[var(--text-primary)]">
                 {formatMoney(summary.totals.assortmentEligibleNetRevenue)}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -207,7 +207,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Покрытие себестоимостью</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums text-[var(--text-primary)]">
                 {formatPct(summary.totals.costCoveragePct, 1)}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -289,16 +289,16 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
       )}
 
       {/* Timeseries Chart & Table */}
-      <SurfaceCard>
+      <SurfaceCard variant="elevated">
         <SectionTitle
           title="Временной ряд продаж"
           meta={`Точек: ${formatInt(points.length)}`}
         />
         {points.length > 0 && (
-          <div className="mt-3 h-36 flex items-end gap-1 border-b border-[var(--divider)] pb-1 overflow-x-auto">
+          <div className="mt-4 h-36 flex items-end gap-1.5 border-b border-[var(--divider)] pb-1 overflow-x-auto">
             {points.slice(-60).map((pt) => {
               const val = Math.max(0, Number(pt.netRevenue) || 0);
-              const hPct = Math.max(2, Math.round((val / maxRevenue) * 100));
+              const hPct = Math.max(3, Math.round((val / maxRevenue) * 100));
               return (
                 <div
                   key={pt.bucketStart}
@@ -306,7 +306,7 @@ export function SalesTab({ warehouses, canViewSales, onNavigate }: SalesTabProps
                   className="flex-1 min-w-[8px] h-full flex flex-col justify-end"
                 >
                   <div
-                    className="w-full rounded-t-[2px] bg-[var(--text-primary)] opacity-80 hover:opacity-100 transition-opacity"
+                    className="w-full rounded-t-[4px] bg-[var(--chart-bar)] hover:bg-[var(--chart-bar-hover)] transition-colors duration-100"
                     style={{ height: `${hPct}%` }}
                   />
                 </div>

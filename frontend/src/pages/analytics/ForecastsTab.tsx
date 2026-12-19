@@ -153,7 +153,7 @@ export function ForecastsTab({
   return (
     <div className="space-y-5">
       {data && (
-        <SurfaceCard padding="sm">
+        <SurfaceCard padding="sm" tone="amber">
           <div className="text-[12px] text-[var(--text-secondary)]">
             <StatusText tone="warn">Консультативно (без авто-заказа)</StatusText> · {data.disclaimer}
           </div>
@@ -164,7 +164,7 @@ export function ForecastsTab({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Строк прогноза</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.totalForecastRows)}
             </div>
             <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -173,7 +173,7 @@ export function ForecastsTab({
           </SurfaceCard>
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">S0 (без стат. прогноза)</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.s0NullForecastCount)}
             </div>
             <div className="mt-1 text-[11px] text-[var(--text-muted)]">
@@ -182,7 +182,7 @@ export function ForecastsTab({
           </SurfaceCard>
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Экспертные override / Fallback</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.overriddenCount)} / {formatInt(data.summary.fallbackTriggeredCount)}
             </div>
             <div className="mt-1 text-[11px] text-[var(--text-muted)]">
@@ -209,7 +209,7 @@ export function ForecastsTab({
       )}
 
       {/* Filters */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3 items-end">
           <FieldInput
             label="Поиск"
@@ -381,7 +381,7 @@ export function ForecastsTab({
         </SurfaceCard>
       )}
 
-      <SurfaceCard>
+      <section className="space-y-2.5">
         <SectionTitle
           title="Прогнозы и сравнение моделей"
           meta={
@@ -390,8 +390,7 @@ export function ForecastsTab({
               : undefined
           }
         />
-        <div className="mt-2">
-          <DataTable
+        <DataTable
             headers={
               <>
                 <TableHeadCell>Сущность / Уровень</TableHeadCell>
@@ -433,7 +432,7 @@ export function ForecastsTab({
                               <button
                                 type="button"
                                 onClick={() => onOpenProduct(item.entityId)}
-                                className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[230px] truncate block"
+                                className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[195px] truncate block"
                                 title={item.entityName}
                               >
                                 {item.entityName}
@@ -505,18 +504,18 @@ export function ForecastsTab({
                           {item.alternatives.length === 0 ? (
                             <div className="text-[12px] text-[var(--text-muted)]">Нет альтернативных моделей.</div>
                           ) : (
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left text-[12px] border-collapse">
+                            <div className="overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--divider)] bg-[var(--bg-elevated)]">
+                              <table className="erp-table w-full text-left text-[12px] border-collapse">
                                 <thead>
-                                  <tr className="border-b border-[var(--divider)] text-[var(--text-muted)]">
-                                    <th className="py-1 pr-3 font-normal">Модель</th>
-                                    <th className="py-1 px-2 font-normal">Допуск</th>
-                                    <th className="py-1 px-2 text-right font-normal">Прогноз</th>
-                                    <th className="py-1 px-2 text-right font-normal">q80 / q90 / q95</th>
-                                    <th className="py-1 px-2 text-right font-normal">WAPE %</th>
-                                    <th className="py-1 px-2 text-right font-normal">MASE</th>
-                                    <th className="py-1 px-2 text-right font-normal">Bias %</th>
-                                    <th className="py-1 pl-2 text-right font-normal">Pinball q90</th>
+                                  <tr className="bg-[var(--table-header-bg)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                                    <th className="py-1.5 pr-3 font-medium">Модель</th>
+                                    <th className="py-1.5 px-2 font-medium">Допуск</th>
+                                    <th className="py-1.5 px-2 text-right font-medium">Прогноз</th>
+                                    <th className="py-1.5 px-2 text-right font-medium">q80 / q90 / q95</th>
+                                    <th className="py-1.5 px-2 text-right font-medium">WAPE %</th>
+                                    <th className="py-1.5 px-2 text-right font-medium">MASE</th>
+                                    <th className="py-1.5 px-2 text-right font-medium">Bias %</th>
+                                    <th className="py-1.5 pl-2 text-right font-medium">Pinball q90</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[var(--divider)] tabular-nums">
@@ -550,11 +549,10 @@ export function ForecastsTab({
                 );
               })
             )}
-          </DataTable>
-        </div>
+        </DataTable>
 
         {data && data.pagination.totalPages > 1 && (
-          <div className="mt-3 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+          <div className="pt-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
             <span className="tabular-nums">
               Страница {data.pagination.page} из {data.pagination.totalPages}
             </span>
@@ -573,7 +571,7 @@ export function ForecastsTab({
             </div>
           </div>
         )}
-      </SurfaceCard>
+      </section>
     </div>
   );
 }

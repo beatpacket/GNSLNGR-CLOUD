@@ -1,7 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import type { ApiErrorEnvelope } from '../../../../shared/types.ts';
-import { DatabaseError } from '../../infrastructure/database/pool.ts';
+import {
+  DatabaseError,
+  isTransientDatabaseConnectionError,
+} from '../../infrastructure/database/pool.ts';
 import { logger } from '../../infrastructure/logging/logger.ts';
 import { AppError } from '../../services/auth.service.ts';
 import type { RequestWithContext } from './request-context.ts';
@@ -65,6 +68,25 @@ export function errorHandlerMiddleware(
       error: {
         code: err.code,
         message: err.message,
+        requestId,
+      },
+    };
+    res.status(503).json(body);
+    return;
+  }
+
+  if (isTransientDatabaseConnectionError(err)) {
+    logger.warn('Transient database connection error returned as 503', {
+      requestId,
+      method: req.method,
+      path: req.path,
+      error: err,
+    });
+    res.setHeader('Retry-After', '2');
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'База данных временно недоступна при восстановлении соединения. Повторите попытку через пару секунд.',
         requestId,
       },
     };

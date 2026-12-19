@@ -147,7 +147,7 @@ export function RecommendationsTab({
   return (
     <div className="space-y-5">
       {data && (
-        <SurfaceCard padding="sm">
+        <SurfaceCard padding="sm" tone="amber">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-[12px] text-[var(--text-secondary)]">
               <StatusText tone="warn">Консультативно (BR-072)</StatusText> · {data.disclaimer}
@@ -175,26 +175,26 @@ export function RecommendationsTab({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Всего рекомендаций</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.totalRecommendations)}
             </div>
           </SurfaceCard>
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Суммарно к пополнению ({leadTimeDays}д)</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatQty(data.summary.estimatedReplenishQtyTotal)} шт.
             </div>
             <div className="mt-1 text-[11px] text-[var(--text-muted)]">OnOrder = 0 · MOQ = null</div>
           </SurfaceCard>
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Заблокировано (данные/неизв.)</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.blockedRopCount)}
             </div>
           </SurfaceCard>
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">С отзывом эксперта</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.withExpertFeedbackCount)}
             </div>
           </SurfaceCard>
@@ -202,7 +202,7 @@ export function RecommendationsTab({
       )}
 
       {/* Filters */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
           <FieldInput
             label="Поиск SKU / товара"
@@ -343,7 +343,7 @@ export function RecommendationsTab({
         </SurfaceCard>
       )}
 
-      <SurfaceCard>
+      <section className="space-y-2.5">
         <SectionTitle
           title={`Консультативные рекомендации (Lead Time ${leadTimeDays} дн.)`}
           meta={
@@ -352,8 +352,7 @@ export function RecommendationsTab({
               : undefined
           }
         />
-        <div className="mt-2">
-          <DataTable
+        <DataTable
             headers={
               <>
                 <TableHeadCell>Товар / Карточка (7 п.)</TableHeadCell>
@@ -393,7 +392,7 @@ export function RecommendationsTab({
                             <button
                               type="button"
                               onClick={() => onOpenProduct(item.productId)}
-                              className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[230px] truncate block"
+                              className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[200px] truncate block"
                               title={item.productName}
                             >
                               {item.productName}
@@ -558,11 +557,10 @@ export function RecommendationsTab({
                 );
               })
             )}
-          </DataTable>
-        </div>
+        </DataTable>
 
         {data && data.pagination.totalPages > 1 && (
-          <div className="mt-3 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+          <div className="pt-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
             <span className="tabular-nums">
               Страница {data.pagination.page} из {data.pagination.totalPages}
             </span>
@@ -581,7 +579,7 @@ export function RecommendationsTab({
             </div>
           </div>
         )}
-      </SurfaceCard>
+      </section>
 
       {/* Recent feedback history */}
       {history.length > 0 && (

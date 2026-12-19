@@ -3,13 +3,32 @@ type LogLevel = 'info' | 'warn' | 'error';
 const SENSITIVE_KEY_PATTERN =
   /pass(word|hash)?|token|secret|authorization|cookie|api[-_]?key/i;
 
+function sanitizeErrorMessage(message: string): string {
+  const paramsIndex = message.indexOf('\nparams:');
+  if (paramsIndex !== -1) {
+    return `${message.slice(0, paramsIndex)}\nparams: [REDACTED]`;
+  }
+  return message;
+}
+
 function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return '[Truncated]';
   if (value === null || value === undefined) return value;
   if (value instanceof Error) {
+    const cause =
+      'cause' in value && value.cause instanceof Error
+        ? {
+            name: value.cause.name,
+            message: sanitizeErrorMessage(value.cause.message),
+            ...('code' in value.cause && typeof (value.cause as { code?: unknown }).code === 'string'
+              ? { code: (value.cause as { code: string }).code }
+              : {}),
+          }
+        : undefined;
     return {
       name: value.name,
-      message: value.message,
+      message: sanitizeErrorMessage(value.message),
+      ...(cause ? { cause } : {}),
     };
   }
   if (Array.isArray(value)) {

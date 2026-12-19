@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { Activity, ArrowUpRight, PackageCheck, Percent, RefreshCw, TrendingUp } from 'lucide-react';
 import {
   STOCK_HEALTH_LABELS_RU,
   type AnalyticsAssortmentResponse,
@@ -72,12 +72,14 @@ export function OverviewTab({
     setMissedError(null);
     try {
       let nextMissedError: string | null = null;
-      const [sRes, tsRes, aRes, hRes, mRes, fRes, rRes, recRes, mdRes] = await Promise.all([
+      const [sRes, tsRes, aRes, hRes, mRes] = await Promise.all([
         apiClient.getAnalyticsSalesSummary({ comparePrevious: false }),
         apiClient.getAnalyticsSalesTimeseries({ bucket: 'month' }),
         apiClient.getAnalyticsAssortment({ pageSize: 1 }),
         apiClient.getAnalyticsInventoryHealth({ pageSize: 1 }),
         apiClient.getAnalyticsMargin({ pageSize: 1 }),
+      ]);
+      const [fRes, rRes, recRes, mdRes] = await Promise.all([
         apiClient.getAnalyticsForecasts({ entityLevel: 'store', horizonMonths: 1, pageSize: 5 }),
         apiClient.getAnalyticsRecommendations({ onlyActionable: true, pageSize: 1 }),
         apiClient.getAnalyticsReconciliation(false),
@@ -159,28 +161,33 @@ export function OverviewTab({
         </Button>
       </div>
 
-      {/* Primary KPI Grid */}
+      {/* Primary KPI Grid — soft grey borderless blocks */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <SurfaceCard>
-          <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-            <span>Чистая выручка (NetRevenue)</span>
+        <SurfaceCard className="flex flex-col h-full">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--text-secondary)]">
+              <TrendingUp className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />
+              <span className="font-medium truncate">Чистая выручка</span>
+            </div>
             <StatusText tone={reliabilityTone(sales?.meta.reliabilityStatus)}>
               {formatReliabilityLabel(sales?.meta.reliabilityStatus)}
             </StatusText>
           </div>
-          <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="mt-2.5 text-[21px] leading-7 font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
             {formatMoney(sales?.totals.netRevenue)}
           </div>
-          <div className="mt-2 text-[12px] text-[var(--text-secondary)] tabular-nums">
-            Валовая (Gross): {formatMoney(sales?.totals.grossRevenue)} · Возвраты:{' '}
-            {formatInt(sales?.totals.returnsCount)} ({formatMoney(sales?.totals.returnsAmount)})
+          <div className="mt-2 space-y-0.5 text-[11.5px] leading-[17px] tabular-nums">
+            <div className="text-[var(--text-body)]">
+              Валовая: {formatMoney(sales?.totals.grossRevenue)} · Возвраты:{' '}
+              {formatInt(sales?.totals.returnsCount)} ({formatMoney(sales?.totals.returnsAmount)})
+            </div>
+            <div className="text-[var(--text-muted)]">
+              Чеков: {formatInt(sales?.totals.checksCount)} · Ср. чек:{' '}
+              {formatMoney(sales?.totals.avgCheck)} · Товары:{' '}
+              {formatMoney(sales?.totals.assortmentEligibleNetRevenue)}
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-            Продаж: {formatInt(sales?.totals.checksCount)} чек. · Ср. чек:{' '}
-            {formatMoney(sales?.totals.avgCheck)} · Товары:{' '}
-            {formatMoney(sales?.totals.assortmentEligibleNetRevenue)}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-auto pt-3 -ml-2 flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onSelectTab('sales')}>
               Динамика продаж
               <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
@@ -193,29 +200,34 @@ export function OverviewTab({
           </div>
         </SurfaceCard>
 
-        <SurfaceCard>
-          <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-            <span>Здоровье склада (BR-066)</span>
+        <SurfaceCard className="flex flex-col h-full">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--text-secondary)]">
+              <PackageCheck className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />
+              <span className="font-medium truncate">Здоровье склада</span>
+            </div>
             <StatusText tone={reliabilityTone(health?.meta.reliabilityStatus)}>
               {formatReliabilityLabel(health?.meta.reliabilityStatus)}
             </StatusText>
           </div>
-          <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="mt-2.5 text-[21px] leading-7 font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
             {formatInt(health?.summary.totalActiveSkuCount)} активных SKU
           </div>
-          <div className="mt-2 text-[12px] text-[var(--text-secondary)] tabular-nums">
-            Дефицит: <strong className="text-[var(--status-error)]">{formatInt(deficitCount)}</strong> · Низкий:{' '}
-            <strong>{formatInt(lowCount)}</strong> · Неизв.:{' '}
-            <strong>{formatInt(insufficientCount)}</strong>
+          <div className="mt-2 space-y-0.5 text-[11.5px] leading-[17px] tabular-nums">
+            <div className="text-[var(--text-body)]">
+              Дефицит: <strong className="font-medium text-[var(--status-error)]">{formatInt(deficitCount)}</strong> · Низкий:{' '}
+              <strong className="font-medium text-[var(--text-primary)]">{formatInt(lowCount)}</strong> · Неизв.:{' '}
+              <strong className="font-medium text-[var(--text-primary)]">{formatInt(insufficientCount)}</strong>
+            </div>
+            <div className="text-[var(--text-muted)]">
+              Ср. InStockRatio:{' '}
+              {health?.summary.oosSummary.avgInStockRatio !== null &&
+              health?.summary.oosSummary.avgInStockRatio !== undefined
+                ? formatPct(Number(health.summary.oosSummary.avgInStockRatio) * 100, 1)
+                : 'н/д'}
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-            Ср. InStockRatio:{' '}
-            {health?.summary.oosSummary.avgInStockRatio !== null &&
-            health?.summary.oosSummary.avgInStockRatio !== undefined
-              ? formatPct(Number(health.summary.oosSummary.avgInStockRatio) * 100, 1)
-              : 'н/д'}
-          </div>
-          <div className="mt-3">
+          <div className="mt-auto pt-3 -ml-2 flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onSelectTab('inventory-health')}>
               Stock Health и OOS
               <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
@@ -223,38 +235,43 @@ export function OverviewTab({
           </div>
         </SurfaceCard>
 
-        <SurfaceCard>
-          <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-            <span>Двухконтурная маржа (12 мес.)</span>
+        <SurfaceCard className="flex flex-col h-full">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--text-secondary)]">
+              <Percent className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />
+              <span className="font-medium truncate">Маржа (12 мес.)</span>
+            </div>
             <StatusText tone={reliabilityTone(margin?.meta.reliabilityStatus)}>
               {formatReliabilityLabel(margin?.meta.reliabilityStatus)}
             </StatusText>
           </div>
           {margin?.costVisible ? (
             <>
-              <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+              <div className="mt-2.5 text-[21px] leading-7 font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
                 {formatPct(margin.totals.factual.marginPct, 1)}{' '}
-                <span className="text-[12px] font-normal text-[var(--text-muted)]">факт</span>
+                <span className="text-[12px] font-normal text-[var(--text-secondary)]">факт</span>
               </div>
-              <div className="mt-2 text-[12px] text-[var(--text-secondary)] tabular-nums">
-                Покрытие факт: {formatPct(margin.totals.factual.costCoverageRevenuePct, 1)} ·
-                Валовая: {formatMoney(margin.totals.factual.grossProfit)}
-              </div>
-              <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-                Ориент. (estimated): {formatPct(margin.totals.estimated.marginPct, 1)} (не для бухучёта)
+              <div className="mt-2 space-y-0.5 text-[11.5px] leading-[17px] tabular-nums">
+                <div className="text-[var(--text-body)]">
+                  Покрытие: {formatPct(margin.totals.factual.costCoverageRevenuePct, 1)} · Валовая:{' '}
+                  {formatMoney(margin.totals.factual.grossProfit)}
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  Ориент. (estimated): {formatPct(margin.totals.estimated.marginPct, 1)} (не для бухучёта)
+                </div>
               </div>
             </>
           ) : (
             <>
-              <div className="mt-1 text-[16px] font-medium text-[var(--text-secondary)]">
+              <div className="mt-2.5 text-[16px] font-medium text-[var(--text-secondary)]">
                 Скрыто по правам роли
               </div>
-              <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+              <p className="mt-2 text-[11.5px] leading-[17px] text-[var(--text-muted)]">
                 Себестоимость и маржа доступны с правами purchases.read или finance.read.
               </p>
             </>
           )}
-          <div className="mt-3">
+          <div className="mt-auto pt-3 -ml-2 flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onSelectTab('margin')}>
               Разбор маржинальности
               <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
@@ -262,32 +279,37 @@ export function OverviewTab({
           </div>
         </SurfaceCard>
 
-        <SurfaceCard>
-          <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-            <span>Прогноз 1 мес. и упущенный спрос</span>
+        <SurfaceCard className="flex flex-col h-full">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--text-secondary)]">
+              <Activity className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />
+              <span className="font-medium truncate">Прогноз 1 мес.</span>
+            </div>
             <StatusText tone={reliabilityTone(forecasts?.meta.reliabilityStatus)}>
               {formatReliabilityLabel(forecasts?.meta.reliabilityStatus)}
             </StatusText>
           </div>
-          <div className="mt-1 text-[20px] font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="mt-2.5 text-[21px] leading-7 font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
             {formatQty(storeForecast?.pointForecastQty)} шт.
           </div>
-          <div className="mt-2 text-[12px] text-[var(--text-secondary)] tabular-nums">
-            Модель: {storeForecast?.modelUsed ? FORECAST_MODEL_SHORT_RU[storeForecast.modelUsed] : 'н/д'} · WAPE:{' '}
-            {formatPct(storeForecast?.backtestWape, 1)} · К действию:{' '}
-            {formatInt(recs?.summary.totalRecommendations)}
+          <div className="mt-2 space-y-0.5 text-[11.5px] leading-[17px] tabular-nums">
+            <div className="text-[var(--text-body)]">
+              Модель: {storeForecast?.modelUsed ? FORECAST_MODEL_SHORT_RU[storeForecast.modelUsed] : 'н/д'} · WAPE:{' '}
+              {formatPct(storeForecast?.backtestWape, 1)} · К действию:{' '}
+              {formatInt(recs?.summary.totalRecommendations)}
+            </div>
+            <div className="text-[var(--text-muted)]">
+              Упущенный спрос:{' '}
+              {missedError ? (
+                <span className="text-[var(--status-error)]">{missedError}</span>
+              ) : missed ? (
+                `${formatInt(missed.summary.unmetRequestsCount.total)} фикс. / ${formatMoney(missed.summary.estimatedLostRevenue.amountRub)}`
+              ) : (
+                'н/д'
+              )}
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-            Упущенный спрос (отдельно от NetRevenue):{' '}
-            {missedError ? (
-              <span className="text-[var(--status-error)]">{missedError}</span>
-            ) : missed ? (
-              `${formatInt(missed.summary.unmetRequestsCount.total)} фикс. / ${formatMoney(missed.summary.estimatedLostRevenue.amountRub)}`
-            ) : (
-              'н/д'
-            )}
-          </div>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-auto pt-3 -ml-2 flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onSelectTab('recommendations')}>
               Пополнение
               <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
@@ -301,7 +323,7 @@ export function OverviewTab({
 
       {/* Compact Monthly Sales Dynamics */}
       {recentMonths.length > 0 && (
-        <SurfaceCard>
+        <SurfaceCard variant="elevated">
           <SectionTitle
             title="Динамика чистой выручки по месяцам (последние 18 мес.)"
             meta={`${formatDateOnly(recentMonths[0]?.bucketStart)} — ${formatDateOnly(recentMonths[recentMonths.length - 1] ? getBucketEndDate(recentMonths[recentMonths.length - 1].bucketStart, 'month') : null)} · ₽, часовой пояс Europe/Samara`}
@@ -312,10 +334,10 @@ export function OverviewTab({
               </Button>
             }
           />
-          <div className="mt-3 h-24 flex items-end gap-1.5 border-b border-[var(--divider)] pb-1">
+          <div className="mt-4 h-28 flex items-end gap-2 border-b border-[var(--divider)] pb-1">
             {recentMonths.map((pt) => {
               const val = Math.max(0, Number(pt.netRevenue) || 0);
-              const hPct = Math.max(3, Math.round((val / maxMonthRev) * 100));
+              const hPct = Math.max(4, Math.round((val / maxMonthRev) * 100));
               return (
                 <div
                   key={pt.bucketStart}
@@ -323,14 +345,14 @@ export function OverviewTab({
                   className="flex-1 min-w-[10px] h-full flex flex-col justify-end"
                 >
                   <div
-                    className="w-full rounded-t-[2px] bg-[var(--text-primary)] opacity-80 hover:opacity-100 transition-opacity"
+                    className="w-full rounded-t-[4px] bg-[var(--chart-bar)] hover:bg-[var(--chart-bar-hover)] transition-colors duration-100"
                     style={{ height: `${hPct}%` }}
                   />
                 </div>
               );
             })}
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+          <div className="mt-2 flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
             <span>{formatDateOnly(recentMonths[0]?.bucketStart)}</span>
             <span>
               Последний месяц: {formatMoney(recentMonths[recentMonths.length - 1]?.netRevenue)} (
@@ -357,7 +379,7 @@ export function OverviewTab({
           {(recon?.checks ?? []).map((chk) => (
             <div
               key={chk.id}
-              className="p-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-1"
+              className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-medium text-[var(--text-primary)]">
@@ -391,7 +413,7 @@ export function OverviewTab({
 
       {/* Assortment ABC & Stock Health summary tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <SurfaceCard>
+        <SurfaceCard variant="elevated">
           <SectionTitle
             title="Ассортимент по классам ABC (выручка)"
             action={
@@ -422,7 +444,7 @@ export function OverviewTab({
           </ListContainer>
         </SurfaceCard>
 
-        <SurfaceCard>
+        <SurfaceCard variant="elevated">
           <SectionTitle
             title="Распределение статусов Stock Health"
             action={

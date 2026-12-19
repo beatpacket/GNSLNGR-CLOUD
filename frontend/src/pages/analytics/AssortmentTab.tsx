@@ -142,9 +142,9 @@ export function AssortmentTab({
 
   return (
     <div className="space-y-5">
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" tone="lavender">
         <div className="text-[12px] text-[var(--text-secondary)]">
-          <StatusText tone="neutral">Диагностический срез (BR-067)</StatusText> · Классы ABC и XYZ не
+          <StatusText tone="info">Диагностический срез (BR-067)</StatusText> · Классы ABC и XYZ не
           являются автоматическими командами на вывод товара или закупку. Защищённые стратегические роли,
           нишевые позиции, новинки и длинный хвост сохраняются в ассортименте.
         </div>
@@ -154,7 +154,7 @@ export function AssortmentTab({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Охват ассортимента (12 мес.)</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.eligibleProductsCount)} SKU
             </div>
             <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -165,7 +165,7 @@ export function AssortmentTab({
 
           <SurfaceCard>
             <div className="text-[12px] text-[var(--text-muted)]">Длинный хвост (Long Tail, класс C)</div>
-            <div className="mt-1 text-[20px] font-medium tabular-nums">
+            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
               {formatInt(data.summary.longTailContribution.abcCCount)} SKU
             </div>
             <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -244,10 +244,10 @@ export function AssortmentTab({
                               setXyz(xyzCode ?? 'unclassified');
                               setPage(1);
                             }}
-                            className={`w-full text-left p-2 rounded-[var(--radius-sm)] border transition-colors cursor-pointer ${
+                            className={`w-full text-left p-2.5 rounded-[var(--radius-sm)] transition-colors duration-100 cursor-pointer ${
                               isSelected
-                                ? 'border-[var(--text-primary)] bg-[var(--bg-active)]'
-                                : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
+                                ? 'bg-[var(--accent-blue-bg)] border border-transparent'
+                                : 'bg-[var(--bg-elevated)] border border-[var(--border-hairline)] hover:bg-[var(--bg-hover-subtle)]'
                             }`}
                           >
                             <div className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
@@ -269,7 +269,7 @@ export function AssortmentTab({
       )}
 
       {/* Filters */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3 items-end">
           <FieldInput
             label="Поиск SKU / названия"
@@ -423,7 +423,7 @@ export function AssortmentTab({
         </SurfaceCard>
       )}
 
-      <SurfaceCard>
+      <section className="space-y-2.5">
         <SectionTitle
           title="Реестр SKU по матрице ABC/XYZ"
           meta={
@@ -432,97 +432,98 @@ export function AssortmentTab({
               : undefined
           }
         />
-        <div className="mt-2">
-          <DataTable
-            headers={
-              <>
-                <TableHeadCell>Товар / Категория</TableHeadCell>
-                <TableHeadCell>ABC (выр/приб)</TableHeadCell>
-                <TableHeadCell>XYZ</TableHeadCell>
-                <TableHeadCell>Паттерн / Сегм.</TableHeadCell>
-                <TableHeadCell align="right">Net выручка</TableHeadCell>
-                <TableHeadCell align="right">Доля %</TableHeadCell>
-                <TableHeadCell align="right">Чеков</TableHeadCell>
-                <TableHeadCell>Стратегическая роль</TableHeadCell>
-                <TableHeadCell>Надёжность</TableHeadCell>
-              </>
-            }
-          >
-            {!data || data.items.length === 0 ? (
-              <TableEmptyRow colSpan={9}>Нет позиций по заданным фильтрам</TableEmptyRow>
-            ) : (
-              data.items.map((item) => (
-                <TableRow key={item.productId}>
-                  <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => onOpenProduct(item.productId)}
-                      className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[260px] truncate block"
-                      title={item.productName}
-                    >
-                      {item.productName}
-                    </button>
-                    <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[260px]">
-                      {item.sku ? `${item.sku} · ` : ''}{item.categoryName ?? 'Без категории'}
-                    </div>
-                  </TableCell>
-                  <TableCell tabular>
-                    {item.abcRevenueClass ?? '—'} / {item.abcProfitClass ?? '—'}
-                  </TableCell>
-                  <TableCell>
-                    <span title={XYZ_REASON_LABELS_RU[item.xyzReason]}>
-                      {item.xyzClass ?? '—'}{' '}
-                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                        {item.cvOosAdjusted ? `(${formatDec(item.cvOosAdjusted, 2)})` : ''}
-                      </span>
+        <DataTable
+          headers={
+            <>
+              <TableHeadCell>Товар / Категория</TableHeadCell>
+              <TableHeadCell>ABC</TableHeadCell>
+              <TableHeadCell>XYZ</TableHeadCell>
+              <TableHeadCell>Спрос</TableHeadCell>
+              <TableHeadCell align="right">Net выручка</TableHeadCell>
+              <TableHeadCell align="right">Доля</TableHeadCell>
+              <TableHeadCell align="right">Чеки</TableHeadCell>
+              <TableHeadCell>Роль</TableHeadCell>
+              <TableHeadCell>Надёжность</TableHeadCell>
+            </>
+          }
+        >
+          {!data || data.items.length === 0 ? (
+            <TableEmptyRow colSpan={9}>Нет позиций по заданным фильтрам</TableEmptyRow>
+          ) : (
+            data.items.map((item) => (
+              <TableRow key={item.productId}>
+                <TableCell>
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(item.productId)}
+                    className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[205px] truncate block"
+                    title={item.productName}
+                  >
+                    {item.productName}
+                  </button>
+                  <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[205px]">
+                    {item.sku ? `${item.sku} · ` : ''}{item.categoryName ?? 'Без категории'}
+                  </div>
+                </TableCell>
+                <TableCell tabular>
+                  {item.abcRevenueClass ?? '—'} / {item.abcProfitClass ?? '—'}
+                </TableCell>
+                <TableCell>
+                  <span title={XYZ_REASON_LABELS_RU[item.xyzReason]}>
+                    {item.xyzClass ?? '—'}{' '}
+                    <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {item.cvOosAdjusted ? `(${formatDec(item.cvOosAdjusted, 2)})` : ''}
                     </span>
-                  </TableCell>
-                  <TableCell tone="secondary">
-                    {item.demandPattern} · {item.demandSegment}
-                  </TableCell>
-                  <TableCell align="right" tabular emphasis>{formatMoney(item.netRevenue)}</TableCell>
-                  <TableCell align="right" tabular tone="secondary">{formatPct(item.revenueSharePct, 2)}</TableCell>
-                  <TableCell align="right" tabular>{formatInt(item.totalChecksCount)}</TableCell>
-                  <TableCell>
-                    {isOwnerOrAdmin ? (
-                      <select
-                        value={item.strategicRole}
-                        disabled={updatingRoleId === item.productId}
-                        onChange={(e) =>
-                          void handleQuickRoleChange(
-                            item.productId,
-                            e.target.value as StrategicRole,
-                            item.suggestedStrategicRole,
-                          )
-                        }
-                        className="h-7 px-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--input-bg)] text-[12px] text-[var(--text-primary)] cursor-pointer"
-                      >
-                        {STRATEGIC_ROLES.map((r) => (
-                          <option key={r} value={r}>{STRATEGIC_ROLE_LABELS_RU[r]}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span>{STRATEGIC_ROLE_LABELS_RU[item.strategicRole]}</span>
-                    )}
-                    {item.suggestedStrategicRole && item.suggestedStrategicRole !== item.strategicRole && (
-                      <div className="text-[11px] text-[var(--text-muted)]">
-                        Предлож.: {STRATEGIC_ROLE_LABELS_RU[item.suggestedStrategicRole]}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <StatusText tone={reliabilityTone(item.reliabilityStatus)}>
-                      {RELIABILITY_LABELS_RU[item.reliabilityStatus]}
-                    </StatusText>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </DataTable>
-        </div>
+                  </span>
+                </TableCell>
+                <TableCell tone="secondary">
+                  {item.demandPattern} · {item.demandSegment}
+                </TableCell>
+                <TableCell align="right" tabular emphasis>{formatMoney(item.netRevenue)}</TableCell>
+                <TableCell align="right" tabular tone="secondary">{formatPct(item.revenueSharePct, 2)}</TableCell>
+                <TableCell align="right" tabular>{formatInt(item.totalChecksCount)}</TableCell>
+                <TableCell>
+                  {isOwnerOrAdmin ? (
+                    <select
+                      value={item.strategicRole}
+                      disabled={updatingRoleId === item.productId}
+                      onChange={(e) =>
+                        void handleQuickRoleChange(
+                          item.productId,
+                          e.target.value as StrategicRole,
+                          item.suggestedStrategicRole,
+                        )
+                      }
+                      className="h-7 px-2 max-w-[126px] rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--input-bg)] text-[12px] text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {STRATEGIC_ROLES.map((r) => (
+                        <option key={r} value={r}>{STRATEGIC_ROLE_LABELS_RU[r]}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span>{STRATEGIC_ROLE_LABELS_RU[item.strategicRole]}</span>
+                  )}
+                  {item.suggestedStrategicRole && item.suggestedStrategicRole !== item.strategicRole && (
+                    <div
+                      className="text-[11px] text-[var(--text-muted)] max-w-[136px] truncate"
+                      title={`Предлож.: ${STRATEGIC_ROLE_LABELS_RU[item.suggestedStrategicRole]}`}
+                    >
+                      Предлож.: {STRATEGIC_ROLE_LABELS_RU[item.suggestedStrategicRole]}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <StatusText tone={reliabilityTone(item.reliabilityStatus)}>
+                    {RELIABILITY_LABELS_RU[item.reliabilityStatus]}
+                  </StatusText>
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </DataTable>
 
         {data && data.pagination.totalPages > 1 && (
-          <div className="mt-3 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+          <div className="pt-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
             <span className="tabular-nums">
               Страница {data.pagination.page} из {data.pagination.totalPages}
             </span>
@@ -546,7 +547,7 @@ export function AssortmentTab({
             </div>
           </div>
         )}
-      </SurfaceCard>
+      </section>
     </div>
   );
 }

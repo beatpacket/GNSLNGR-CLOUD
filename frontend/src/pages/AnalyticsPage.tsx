@@ -4,7 +4,7 @@ import type {
   InventoryWarehouseOption,
 } from '../../../shared/index.ts';
 import { useAuth } from '../app/AuthContext.tsx';
-import { PageHeader, SegmentedTabs } from '../components/ui/Primitives.tsx';
+import { PageHeader } from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 import {
   ANALYTICS_TABS,
@@ -134,22 +134,41 @@ export function AnalyticsPage({ onNavigate }: AnalyticsPageProps) {
     [handleSelectTab, onNavigate],
   );
 
+  const activeTabMeta =
+    ANALYTICS_TABS.find((t) => t.id === activeTab) ?? ANALYTICS_TABS[0];
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Аналитика и контроль качества данных"
-        meta="GUNSLINGER ERP · Stage 2B.4"
-        description="Продажи (Вариант А), ассортимент ABC/XYZ, товарные связи, здоровье запасов BR-066, двухконтурная маржинальность, экономика склада, RFM, прогнозы спроса, пополнение ROP, упущенный спрос и сверки CloudShop ↔ ERP."
+        title="Аналитика"
+        description={activeTabMeta.description}
       />
 
-      <div className="overflow-x-auto pb-1">
-        <SegmentedTabs
-          size="sm"
-          options={ANALYTICS_TABS}
-          value={activeTab}
-          onChange={handleSelectTab}
-        />
-      </div>
+      <nav
+        role="tablist"
+        aria-label="Разделы аналитики"
+        className="flex items-center justify-between gap-2 border-b border-[var(--divider)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {ANALYTICS_TABS.map((tab) => {
+          const active = tab.id === activeTab;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleSelectTab(tab.id)}
+              className={`relative pb-2.5 pt-1 px-1.5 text-[12.5px] whitespace-nowrap shrink-0 transition-colors duration-100 cursor-pointer ${
+                active
+                  ? 'text-[var(--text-primary)] font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
 
       {activeTab === 'overview' && (
         <OverviewTab

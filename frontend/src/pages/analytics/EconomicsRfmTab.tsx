@@ -116,7 +116,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
       {/* Part A: Inventory Economics */}
       {economics && (
         <div className="space-y-4">
-          <SurfaceCard padding="sm">
+          <SurfaceCard padding="sm" tone="blue">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
               <span>{economics.disclaimer}</span>
               <Button size="sm" variant="secondary" onClick={() => void loadStatic()} disabled={loading}>
@@ -129,7 +129,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Частичная закупочная оценка</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {economics.costVisible
                   ? formatMoney(economics.valuationCoverage.totalKnownPurchaseValue)
                   : 'Скрыто (нет прав)'}
@@ -142,7 +142,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Замороженный капитал (неликвид + медл.)</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {economics.costVisible
                   ? formatMoney(economics.frozenCapital.totalDeadAndSlowPurchaseValue)
                   : 'Скрыто'}
@@ -155,7 +155,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Dead Stock / Slow Moving / Excess</div>
-              <div className="mt-1 text-[14px] font-medium tabular-nums">
+              <div className="mt-1 text-[14px] font-semibold tabular-nums">
                 Неликвид: {formatInt(economics.frozenCapital.deadStockSkuCount)} SKU · Медл.:{' '}
                 {formatInt(economics.frozenCapital.slowMovingSkuCount)} · Изб.:{' '}
                 {formatInt(economics.frozenCapital.excessSkuCount)}
@@ -167,7 +167,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">GMROI и отдача запасов</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {economics.costVisible ? formatDec(economics.velocityComparison.weightedGmroiEstimated, 2) : 'Скрыто'}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -244,7 +244,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
       {/* Part B: RFM Analytics */}
       {rfmSummary && (
         <div className="space-y-4">
-          <SurfaceCard>
+          <SurfaceCard tone="amber">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusText tone="warn">
                 Частичная история (partial_history) · Персонифицировано{' '}
@@ -392,7 +392,7 @@ export function EconomicsRfmTab({ canViewCustomers, onNavigate }: EconomicsRfmTa
                 </div>
 
                 {customersError && (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]">
                     <StatusText tone="error">{customersError}</StatusText>
                     <Button size="sm" variant="secondary" onClick={() => void loadCustomers()}>
                       Повторить

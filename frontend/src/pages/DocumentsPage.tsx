@@ -1382,16 +1382,16 @@ export function DocumentsPage({
                   setDocType((prev) => (prev === entry.docType ? 'all' : entry.docType));
                   setPage(1);
                 }}
-                className={`text-left rounded-[var(--radius-md)] border p-3.5 transition-colors duration-100 cursor-pointer ${
+                className={`text-left rounded-[var(--radius-md)] p-3.5 transition-colors duration-100 cursor-pointer ${
                   active
-                    ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
+                    ? 'bg-[var(--accent-blue-bg)]'
+                    : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
-                <div className="text-[12px] text-[var(--text-secondary)]">
+                <div className={`text-[12px] font-medium ${active ? 'text-[var(--accent-blue-text)]' : 'text-[var(--text-secondary)]'}`}>
                   {docTypePluralLabel(entry.docType)}
                 </div>
-                <div className="text-[20px] leading-7 font-medium text-[var(--text-primary)] tabular-nums mt-0.5">
+                <div className="text-[20px] leading-7 font-semibold text-[var(--text-primary)] tabular-nums mt-0.5">
                   {formatInt(entry.count)}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] tabular-nums mt-1 truncate">
@@ -1564,7 +1564,7 @@ export function DocumentsPage({
         </div>
 
         {productId && (
-          <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+          <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[12px]">
             <span className="text-[var(--text-secondary)]">
               Фильтр по позиции товара (ID: <span className="font-mono">{productId.slice(0, 8)}</span>)
             </span>

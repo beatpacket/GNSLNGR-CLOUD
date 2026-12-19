@@ -9,7 +9,12 @@ import {
   userSessions,
   users,
 } from '../db/schema/index.ts';
-import { DatabaseError, db, type DbExecutor } from '../infrastructure/database/pool.ts';
+import {
+  DatabaseError,
+  db,
+  withTransientDbRetry,
+  type DbExecutor,
+} from '../infrastructure/database/pool.ts';
 import { logger } from '../infrastructure/logging/logger.ts';
 
 export async function countUsers(executor: DbExecutor = db): Promise<number> {
@@ -41,27 +46,42 @@ export async function loadAuthUserById(
   userId: string,
   executor: DbExecutor = db,
 ): Promise<AuthUser | null> {
-  const user = await findUserById(userId, executor);
-  if (!user) return null;
+  const loadRoles = () =>
+    executor
+      .select({
+        roleId: roles.id,
+        code: roles.code,
+        name: roles.name,
+      })
+      .from(userRoles)
+      .innerJoin(roles, eq(userRoles.roleId, roles.id))
+      .where(eq(userRoles.userId, userId));
 
-  const userRoleRows = await executor
-    .select({
-      roleId: roles.id,
-      code: roles.code,
-      name: roles.name,
-    })
-    .from(userRoles)
-    .innerJoin(roles, eq(userRoles.roleId, roles.id))
-    .where(eq(userRoles.userId, userId));
+  const loadPermissions = () =>
+    executor
+      .selectDistinct({
+        code: permissions.code,
+      })
+      .from(userRoles)
+      .innerJoin(rolePermissions, eq(userRoles.roleId, rolePermissions.roleId))
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(eq(userRoles.userId, userId));
 
-  const permRows = await executor
-    .selectDistinct({
-      code: permissions.code,
-    })
-    .from(userRoles)
-    .innerJoin(rolePermissions, eq(userRoles.roleId, rolePermissions.roleId))
-    .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-    .where(eq(userRoles.userId, userId));
+  let user: Awaited<ReturnType<typeof findUserById>>;
+  let userRoleRows: Awaited<ReturnType<typeof loadRoles>>;
+  let permRows: Awaited<ReturnType<typeof loadPermissions>>;
+
+  if (executor === db) {
+    [user, userRoleRows, permRows] = await withTransientDbRetry(() =>
+      Promise.all([findUserById(userId, executor), loadRoles(), loadPermissions()]),
+    );
+    if (!user) return null;
+  } else {
+    user = await findUserById(userId, executor);
+    if (!user) return null;
+    userRoleRows = await loadRoles();
+    permRows = await loadPermissions();
+  }
 
   return {
     id: user.id,
@@ -160,18 +180,20 @@ export async function createSession(
 }
 
 export async function findActiveSessionByTokenHash(tokenHash: string) {
-  const rows = await db
-    .select()
-    .from(userSessions)
-    .where(
-      and(
-        eq(userSessions.tokenHash, tokenHash),
-        isNull(userSessions.revokedAt),
-        gt(userSessions.expiresAt, new Date()),
-      ),
-    )
-    .limit(1);
-  return rows[0] ?? null;
+  return withTransientDbRetry(async () => {
+    const rows = await db
+      .select()
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.tokenHash, tokenHash),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  });
 }
 
 export async function revokeSessionByTokenHash(tokenHash: string): Promise<void> {

@@ -258,17 +258,37 @@ export async function loginWithPassword(
   };
 }
 
+// Single-flight deduplication for concurrent requests carrying the same session token.
+// Entries are removed immediately in `finally` when the lookup settles (no stale cache).
+const inFlightSessionAuth = new Map<string, Promise<AuthUser | null>>();
+
 export async function authenticateSessionToken(rawToken: string): Promise<AuthUser | null> {
   if (!rawToken || rawToken.length < 16 || rawToken.length > 512) {
     return null;
   }
   const tokenHash = hashSessionToken(rawToken);
-  const session = await findActiveSessionByTokenHash(tokenHash);
-  if (!session) return null;
+  const existing = inFlightSessionAuth.get(tokenHash);
+  if (existing) {
+    return existing;
+  }
 
-  const user = await loadAuthUserById(session.userId);
-  if (!user || !user.isActive) return null;
-  return user;
+  const lookupPromise = (async (): Promise<AuthUser | null> => {
+    const session = await findActiveSessionByTokenHash(tokenHash);
+    if (!session) return null;
+
+    const user = await loadAuthUserById(session.userId);
+    if (!user || !user.isActive) return null;
+    return user;
+  })();
+
+  inFlightSessionAuth.set(tokenHash, lookupPromise);
+  try {
+    return await lookupPromise;
+  } finally {
+    if (inFlightSessionAuth.get(tokenHash) === lookupPromise) {
+      inFlightSessionAuth.delete(tokenHash);
+    }
+  }
 }
 
 export async function logoutSession(
@@ -277,7 +297,9 @@ export async function logoutSession(
   requestId?: string,
 ): Promise<void> {
   if (rawToken) {
-    await revokeSessionByTokenHash(hashSessionToken(rawToken));
+    const tokenHash = hashSessionToken(rawToken);
+    inFlightSessionAuth.delete(tokenHash);
+    await revokeSessionByTokenHash(tokenHash);
   }
   if (actorUserId) {
     await writeAuditLog({
@@ -302,6 +324,7 @@ export async function revokeSessionsForUser(params: {
     throw new AppError(404, 'USER_NOT_FOUND', 'Пользователь не найден');
   }
 
+  inFlightSessionAuth.clear();
   const revokedCount = await revokeAllUserSessions(targetUser.id);
   await writeAuditLog({
     actorUserId: params.actorUserId,

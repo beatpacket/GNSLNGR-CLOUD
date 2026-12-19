@@ -1,8 +1,8 @@
 # 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
 
 **Проект:** GUNSLINGER CLOUD ERP  
-**Версия:** 1.7 (по факту завершения Stage 1, Stage 2A.1–2A.5 и **Stage 2B.4.1–2B.4.7**)  
-**Дата создания:** 2026-12-18  
+**Версия:** 1.8 (по факту завершения Stage 1, Stage 2A.1–2A.5, **Stage 2B.4.1–2B.4.7** и финальной ремедиации/стабилизации `2026-12-19`)  
+**Дата создания:** 2026-12-18 (актуализировано `2026-12-19`)  
 **Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
 **Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
 
@@ -194,6 +194,7 @@
   - `GET /api/analytics/products/:id/breakdown` (`requireAuth` + `analytics.read`) — полная 360°-раскладка по SKU для шторки `ProductBreakdownDrawer` с серверным RBAC-маскированием закупки/маржи (`costVisible`) и RBAC-управляемыми ссылками drill-down в `/products`, `/inventory`, `/sales`, `/purchases`, `/documents`, `/missed-demand` (`purchaseDocuments = null` без права просмотра закупок);
   - `GET /api/documents?productId=<uuid>` и `GET /api/inventory/balances?productId=<uuid>` — сквозная фильтрация первичных документов и складских остатков по SKU;
   - **Вкладки `/analytics`:** компактный график динамики чистой выручки за 18 мес. (`OverviewTab`, вычисление конца периода через `getBucketEndDate`), диагностический баннер `BR-067` (`AssortmentTab`), разделённые подписи «Факт / Расчёт / Сценарий» (`RecommendationsTab`) и RBAC-кнопки перехода в первичку (`OverviewTab`, `SalesTab`, `MarginTab`, `RecommendationsTab`, `ProductBreakdownDrawer`).
+  - **Финальная ремедиация и стабилизация (`2026-12-19`):** согласован единый периметр строк `sale_items.line_total` между проверкой №5 (`customers_identified_vs_total`), инвариантом №5 (`inv_customers_partition`) и RFM (`303 152 310,52 ₽` без `#7274` / `303 153 075,52 ₽` в аудите; дельта `#20095 = +0,08 ₽` выводится явно); закрыты RBAC-проверки drill-down и явный вывод ошибок API; в инфраструктуре БД/сессий (`pool.ts`, `auth.service.ts`, `error-handler.ts`, `logger.ts`, `api.ts`) добавлены дедупликация параллельной валидации сессии (single-flight), устойчивые таймауты/retry при пробуждении Cloud SQL, редактирование параметров в логах Drizzle, безопасный `503 DATABASE_UNAVAILABLE` (`Retry-After: 2`) и 1 автоматический retry идемпотентных `GET`-запросов на клиенте.
 
 ---
 

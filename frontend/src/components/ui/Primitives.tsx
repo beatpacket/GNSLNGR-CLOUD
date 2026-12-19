@@ -29,7 +29,7 @@ export function Button({
       ? 'bg-[var(--button-primary-bg)] text-[var(--button-primary-text)] hover:bg-[var(--button-primary-hover)] border border-transparent font-medium'
       : variant === 'secondary'
         ? 'bg-[var(--button-secondary-bg)] text-[var(--button-secondary-text)] hover:bg-[var(--button-secondary-hover)] border border-[var(--border-subtle)] font-normal'
-        : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent font-normal';
+        : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover-subtle)] hover:text-[var(--text-primary)] border border-transparent font-normal';
 
   return (
     <button
@@ -149,6 +149,45 @@ export function FieldSelect({
   );
 }
 
+export type AccentTone = 'neutral' | 'blue' | 'green' | 'amber' | 'lavender' | 'rose';
+
+const ACCENT_BADGE_CLASSES: Record<AccentTone, string> = {
+  neutral: 'bg-[var(--accent-neutral-bg)] text-[var(--accent-neutral-text)]',
+  blue: 'bg-[var(--accent-blue-bg)] text-[var(--accent-blue-text)]',
+  green: 'bg-[var(--accent-green-bg)] text-[var(--accent-green-text)]',
+  amber: 'bg-[var(--accent-amber-bg)] text-[var(--accent-amber-text)]',
+  lavender: 'bg-[var(--accent-lavender-bg)] text-[var(--accent-lavender-text)]',
+  rose: 'bg-[var(--accent-rose-bg)] text-[var(--accent-rose-text)]',
+};
+
+const SURFACE_TONE_CLASSES: Record<AccentTone, string> = {
+  neutral: 'bg-[var(--bg-surface)]',
+  blue: 'bg-[var(--accent-blue-bg)]',
+  green: 'bg-[var(--accent-green-bg)]',
+  amber: 'bg-[var(--accent-amber-bg)]',
+  lavender: 'bg-[var(--accent-lavender-bg)]',
+  rose: 'bg-[var(--accent-rose-bg)]',
+};
+
+export function IconBadge({
+  tone = 'blue',
+  className = '',
+  children,
+}: {
+  tone?: AccentTone;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex items-center justify-center w-6 h-6 rounded-[var(--radius-sm)] shrink-0 ${ACCENT_BADGE_CLASSES[tone]} ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Segmented Tabs                                                             */
 /* -------------------------------------------------------------------------- */
@@ -175,7 +214,7 @@ export function SegmentedTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] w-fit"
+      className="inline-flex items-center gap-0.5 p-[3px] rounded-[var(--radius-md)] bg-[var(--bg-subtle)] w-fit"
     >
       {options.map((item) => {
         const active = item.id === value;
@@ -186,10 +225,10 @@ export function SegmentedTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`${itemClass} rounded-[var(--radius-xs)] whitespace-nowrap transition-colors duration-100 cursor-pointer ${
+            className={`${itemClass} rounded-[5px] whitespace-nowrap transition-all duration-100 cursor-pointer ${
               active
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium border border-[var(--border-subtle)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium shadow-[var(--shadow-control)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover-subtle)]'
             }`}
           >
             {item.label}
@@ -218,8 +257,8 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="space-y-1 min-w-0">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-[18px] leading-6 font-medium tracking-[-0.015em] text-[var(--text-primary)]">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <h1 className="text-[21px] leading-7 font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             {title}
           </h1>
           {meta && (
@@ -229,7 +268,7 @@ export function PageHeader({
           )}
         </div>
         {description && (
-          <p className="text-[13px] text-[var(--text-secondary)] max-w-2xl">
+          <p className="text-[13px] text-[var(--text-secondary)] leading-[20px]">
             {description}
           </p>
         )}
@@ -242,23 +281,28 @@ export function PageHeader({
 export function SectionTitle({
   title,
   meta,
+  icon,
   action,
 }: {
   title: string;
   meta?: string;
+  icon?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 pb-2 border-b border-[var(--divider)]">
-      <div className="flex items-baseline gap-2 min-w-0">
-        <h2 className="text-[14px] font-medium text-[var(--text-primary)] truncate">
-          {title}
-        </h2>
-        {meta && (
-          <span className="text-[12px] text-[var(--text-muted)] truncate tabular-nums">
-            {meta}
-          </span>
-        )}
+    <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
+      <div className="flex items-center gap-2 min-w-0">
+        {icon && <span className="shrink-0">{icon}</span>}
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+          <h2 className="text-[15px] leading-[22px] font-medium tracking-[-0.01em] text-[var(--text-primary)] truncate">
+            {title}
+          </h2>
+          {meta && (
+            <span className="text-[12px] text-[var(--text-muted)] truncate tabular-nums">
+              {meta}
+            </span>
+          )}
+        </div>
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -276,24 +320,36 @@ export function Divider({ className = '' }: { className?: string }) {
 interface SurfaceCardProps extends React.HTMLAttributes<HTMLDivElement> {
   interactive?: boolean;
   padding?: 'sm' | 'md';
+  tone?: AccentTone;
+  variant?: 'default' | 'elevated' | 'subtle';
 }
 
 export function SurfaceCard({
   interactive = false,
   padding = 'md',
+  tone = 'neutral',
+  variant = 'default',
   className = '',
   children,
   ...props
 }: SurfaceCardProps) {
-  const padClass = padding === 'sm' ? 'p-3' : 'p-4';
+  const padClass = padding === 'sm' ? 'p-3.5' : 'p-5';
+  const surfaceClass =
+    tone !== 'neutral'
+      ? SURFACE_TONE_CLASSES[tone]
+      : variant === 'elevated'
+        ? 'bg-[var(--bg-elevated)] border border-[var(--border-hairline)]'
+        : variant === 'subtle'
+          ? 'bg-[var(--bg-subtle)]/75'
+          : SURFACE_TONE_CLASSES.neutral;
   const interactiveClass = interactive
-    ? 'hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors duration-100 cursor-pointer'
+    ? 'hover:bg-[var(--bg-surface-hover)] transition-colors duration-100 cursor-pointer'
     : '';
 
   return (
     <div
       {...props}
-      className={`rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${padClass} ${interactiveClass} ${className}`}
+      className={`rounded-[var(--radius-md)] ${surfaceClass} ${padClass} ${interactiveClass} ${className}`}
     >
       {children}
     </div>
@@ -302,21 +358,31 @@ export function SurfaceCard({
 
 interface InteractiveCardProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   padding?: 'sm' | 'md';
+  tone?: AccentTone;
+  variant?: 'default' | 'elevated';
 }
 
 export function InteractiveCard({
   padding = 'md',
+  tone = 'neutral',
+  variant = 'default',
   className = '',
   children,
   ...props
 }: InteractiveCardProps) {
-  const padClass = padding === 'sm' ? 'p-3' : 'p-4';
+  const padClass = padding === 'sm' ? 'p-3.5' : 'p-5';
+  const surfaceClass =
+    tone !== 'neutral'
+      ? SURFACE_TONE_CLASSES[tone]
+      : variant === 'elevated'
+        ? 'bg-[var(--bg-elevated)] border border-[var(--border-hairline)] hover:bg-[var(--bg-hover-subtle)]'
+        : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]';
 
   return (
     <button
       type="button"
       {...props}
-      className={`w-full text-left rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${padClass} hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors duration-100 cursor-pointer ${className}`}
+      className={`w-full text-left rounded-[var(--radius-md)] ${surfaceClass} ${padClass} transition-colors duration-100 cursor-pointer ${className}`}
     >
       {children}
     </button>
@@ -360,7 +426,7 @@ export function PopoverMenuItem({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Status Text                                                                */
+/* Status Text (quiet Notion-style soft tinted inline tag)                    */
 /* -------------------------------------------------------------------------- */
 
 export function StatusText({
@@ -370,18 +436,24 @@ export function StatusText({
   tone: 'ok' | 'info' | 'warn' | 'error' | 'neutral';
   children: React.ReactNode;
 }) {
-  const colorClass =
+  const toneClass =
     tone === 'ok'
-      ? 'text-[var(--status-ok)]'
+      ? 'bg-[var(--accent-green-bg)] text-[var(--status-ok)]'
       : tone === 'info'
-        ? 'text-[var(--status-info)]'
+        ? 'bg-[var(--accent-blue-bg)] text-[var(--status-info)]'
         : tone === 'warn'
-          ? 'text-[var(--status-warn)]'
+          ? 'bg-[var(--accent-amber-bg)] text-[var(--status-warn)]'
           : tone === 'error'
-            ? 'text-[var(--status-error)]'
-            : 'text-[var(--text-secondary)]';
+            ? 'bg-[var(--accent-rose-bg)] text-[var(--status-error)]'
+            : 'bg-[var(--accent-neutral-bg)] text-[var(--accent-neutral-text)]';
 
-  return <span className={`text-[13px] font-medium ${colorClass}`}>{children}</span>;
+  return (
+    <span
+      className={`inline-block align-baseline rounded-full px-2.5 py-[2px] text-[11.5px] font-medium leading-[17px] whitespace-nowrap ${toneClass}`}
+    >
+      {children}
+    </span>
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -411,7 +483,7 @@ export function ListRow({
 }) {
   return (
     <div
-      className={`min-h-[var(--row-height)] py-1.5 flex items-center justify-between gap-4 hover:bg-[var(--bg-subtle)] px-2 -mx-2 rounded-[var(--radius-sm)] transition-colors duration-100 ${className}`}
+      className={`min-h-[var(--row-height)] py-1.5 flex items-center justify-between gap-4 hover:bg-[var(--table-row-hover)] px-2.5 -mx-2.5 rounded-[var(--radius-sm)] transition-colors duration-100 ${className}`}
     >
       {children}
     </div>
@@ -430,7 +502,7 @@ export function KeyValueRow({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="min-h-[var(--row-height)] py-1.5 px-2 -mx-2 rounded-[var(--radius-sm)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 hover:bg-[var(--bg-subtle)] transition-colors duration-100">
+    <div className="min-h-[var(--row-height)] py-1.5 px-2.5 -mx-2.5 rounded-[var(--radius-sm)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 hover:bg-[var(--table-row-hover)] transition-colors duration-100">
       <div className="flex items-center gap-3 min-w-0">
         <span className="text-[13px] text-[var(--text-secondary)] w-44 shrink-0">
           {label}
@@ -452,7 +524,7 @@ export function KeyValueRow({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Data Table Primitives (36px row height, hairline dividers, tabular)        */
+/* Data Table Primitives (pure white rows, zero zebra, hairline dividers)     */
 /* -------------------------------------------------------------------------- */
 
 export function DataTable({
@@ -463,14 +535,16 @@ export function DataTable({
   children: React.ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse">
+    <div className="overflow-x-auto bg-[var(--bg-elevated)] rounded-[var(--radius-sm)]">
+      <table className="erp-table w-full text-left border-collapse">
         <thead>
-          <tr className="border-b border-[var(--divider)] text-[11px] text-[var(--text-muted)]">
+          <tr className="bg-[var(--table-header-bg)] text-[11.5px] text-[var(--text-secondary)]">
             {headers}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[var(--divider)]">{children}</tbody>
+        <tbody className="divide-y divide-[var(--divider)] bg-[var(--bg-elevated)]">
+          {children}
+        </tbody>
       </table>
     </div>
   );
@@ -485,9 +559,11 @@ export function TableHeadCell({
   className?: string;
   children: React.ReactNode;
 }) {
-  const alignClass = align === 'right' ? 'text-right pl-4' : 'pr-4';
+  const alignClass = align === 'right' ? 'text-right' : 'text-left';
   return (
-    <th className={`h-8 py-1.5 font-normal whitespace-nowrap ${alignClass} ${className}`}>
+    <th
+      className={`h-[36px] py-2 px-2 font-medium tracking-[0.005em] whitespace-nowrap first:rounded-l-[var(--radius-sm)] last:rounded-r-[var(--radius-sm)] ${alignClass} ${className}`}
+    >
       {children}
     </th>
   );
@@ -502,7 +578,7 @@ export function TableRow({
 }) {
   return (
     <tr
-      className={`h-[var(--row-height)] hover:bg-[var(--bg-subtle)] transition-colors duration-100 ${className}`}
+      className={`h-[var(--row-height)] bg-transparent hover:bg-[var(--table-row-hover)] transition-colors duration-100 ${className}`}
     >
       {children}
     </tr>
@@ -524,19 +600,19 @@ export function TableCell({
   className?: string;
   children: React.ReactNode;
 }) {
-  const alignClass = align === 'right' ? 'text-right pl-4' : 'pr-4';
+  const alignClass = align === 'right' ? 'text-right' : 'text-left';
   const toneClass =
     tone === 'primary'
       ? 'text-[13px] text-[var(--text-primary)]'
       : tone === 'secondary'
-        ? 'text-[13px] text-[var(--text-secondary)]'
+        ? 'text-[13px] text-[var(--text-body)]'
         : 'text-[12px] text-[var(--text-muted)]';
   const weightClass = emphasis ? 'font-medium' : 'font-normal';
   const tabularClass = tabular ? 'tabular-nums' : '';
 
   return (
     <td
-      className={`py-1.5 whitespace-nowrap ${alignClass} ${toneClass} ${weightClass} ${tabularClass} ${className}`}
+      className={`py-2.5 px-2 whitespace-nowrap ${alignClass} ${toneClass} ${weightClass} ${tabularClass} ${className}`}
     >
       {children}
     </td>
@@ -554,7 +630,7 @@ export function TableEmptyRow({
     <tr>
       <td
         colSpan={colSpan}
-        className="h-[var(--row-height)] py-3 text-[12px] text-[var(--text-muted)]"
+        className="h-[var(--row-height)] py-5 px-4 text-[12px] text-[var(--text-muted)]"
       >
         {children}
       </td>

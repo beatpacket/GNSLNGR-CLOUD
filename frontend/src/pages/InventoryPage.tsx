@@ -1325,11 +1325,11 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         </SurfaceCard>
       )}
 
-      {/* Compact operational summary strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+      {/* Compact operational summary tiles */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <SurfaceCard padding="sm">
-          <div className="text-[11px] text-[var(--text-muted)]">Физический остаток</div>
-          <div className="mt-1 text-[18px] leading-6 font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="text-[11px] font-medium text-[var(--text-muted)]">Физический остаток</div>
+          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
             {totals ? formatQty(totals.physicalQtyTotal, 'шт.') : '—'}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -1340,8 +1340,8 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         </SurfaceCard>
 
         <SurfaceCard padding="sm">
-          <div className="text-[11px] text-[var(--text-muted)]">Учётный остаток (Ledger)</div>
-          <div className="mt-1 text-[18px] leading-6 font-medium tabular-nums text-[var(--text-primary)]">
+          <div className="text-[11px] font-medium text-[var(--text-muted)]">Учётный остаток (Ledger)</div>
+          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
             {totals ? formatQty(totals.ledgerQtyTotal, 'шт.') : '—'}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -1352,8 +1352,8 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         </SurfaceCard>
 
         <SurfaceCard padding="sm">
-          <div className="text-[11px] text-[var(--text-muted)]">Неизвестные остатки</div>
-          <div className="mt-1 text-[18px] leading-6 font-medium tabular-nums">
+          <div className="text-[11px] font-medium text-[var(--text-muted)]">Неизвестные остатки</div>
+          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums">
             {totals ? (
               <span
                 className={
@@ -1374,8 +1374,8 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         </SurfaceCard>
 
         <SurfaceCard padding="sm">
-          <div className="text-[11px] text-[var(--text-muted)]">Открытые расхождения сверки</div>
-          <div className="mt-1 text-[18px] leading-6 font-medium tabular-nums">
+          <div className="text-[11px] font-medium text-[var(--text-muted)]">Открытые расхождения сверки</div>
+          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums">
             {totals ? (
               <span
                 className={
@@ -1397,9 +1397,9 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
           </div>
         </SurfaceCard>
 
-        <SurfaceCard padding="sm">
-          <div className="text-[11px] text-[var(--text-muted)]">Активный baseline</div>
-          <div className="mt-1 text-[13px] leading-5 font-medium text-[var(--text-primary)] truncate">
+        <SurfaceCard padding="sm" className="sm:col-span-2 lg:col-span-2">
+          <div className="text-[11px] font-medium text-[var(--text-muted)]">Активный baseline</div>
+          <div className="mt-1 text-[14px] leading-6 font-semibold text-[var(--text-primary)] truncate">
             {baseline ? sourceLabel(baseline.source) : 'Не установлен'}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -1442,7 +1442,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       {activeTab === 'balances' && (
         <div className="space-y-4">
           {balProductFilter && (
-            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[12px]">
               <span className="text-[var(--text-secondary)]">
                 Фильтр по товару:{' '}
                 <strong className="font-medium text-[var(--text-primary)]">
@@ -1766,7 +1766,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       {activeTab === 'movements' && (
         <div className="space-y-4">
           {movProductFilter && (
-            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[12px]">
               <span className="text-[var(--text-secondary)]">
                 Фильтр по товару:{' '}
                 <strong className="font-medium text-[var(--text-primary)]">
@@ -2160,7 +2160,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
           </SurfaceCard>
 
           {discProductFilter && (
-            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[12px]">
               <span className="text-[var(--text-secondary)]">
                 Фильтр по товару:{' '}
                 <strong className="font-medium text-[var(--text-primary)]">

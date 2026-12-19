@@ -33,18 +33,66 @@ export type AnalyticsTabId =
   | 'missed-demand'
   | 'methodology';
 
-export const ANALYTICS_TABS: Array<{ id: AnalyticsTabId; label: string }> = [
-  { id: 'overview', label: 'Обзор' },
-  { id: 'sales', label: 'Продажи' },
-  { id: 'assortment', label: 'Ассортимент ABC/XYZ' },
-  { id: 'demand-basket', label: 'Спрос и связки' },
-  { id: 'inventory-health', label: 'Здоровье склада' },
-  { id: 'margin', label: 'Маржинальность' },
-  { id: 'economics-rfm', label: 'Экономика и RFM' },
-  { id: 'forecasts', label: 'Прогнозы' },
-  { id: 'recommendations', label: 'Пополнение' },
-  { id: 'missed-demand', label: 'Упущенный спрос' },
-  { id: 'methodology', label: 'Методика и качество' },
+export const ANALYTICS_TABS: Array<{
+  id: AnalyticsTabId;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'overview',
+    label: 'Обзор',
+    description: 'Ключевые показатели по продажам, складу, марже, прогнозам и качеству данных.',
+  },
+  {
+    id: 'sales',
+    label: 'Продажи',
+    description: 'Чистая и валовая выручка (Вариант А), возвраты, чеки и динамика по периодам.',
+  },
+  {
+    id: 'assortment',
+    label: 'ABC/XYZ',
+    description: 'Ассортиментная матрица по выручке и стабильности спроса, длинный хвост и роли SKU.',
+  },
+  {
+    id: 'demand-basket',
+    label: 'Связи',
+    description: 'Характер спроса по SKU и анализ совместных покупок в одном чеке.',
+  },
+  {
+    id: 'inventory-health',
+    label: 'Запасы',
+    description: 'Здоровье склада (BR-066), риск дефицита, Out-of-Stock и неликвидные остатки.',
+  },
+  {
+    id: 'margin',
+    label: 'Маржа',
+    description: 'Двухконтурная маржинальность: фактическая по известной себестоимости и ориентировочная.',
+  },
+  {
+    id: 'economics-rfm',
+    label: 'Экономика и RFM',
+    description: 'Экономика складских запасов и RFM-сегментация персонифицированных покупателей.',
+  },
+  {
+    id: 'forecasts',
+    label: 'Прогнозы',
+    description: 'Конфигурируемое прогнозирование спроса с бэктестом WAPE по магазину, категориям и SKU.',
+  },
+  {
+    id: 'recommendations',
+    label: 'Пополнение',
+    description: 'Консультативные рекомендации по закупке, сценарный ROP и фиксация решений.',
+  },
+  {
+    id: 'missed-demand',
+    label: 'Упущ. спрос',
+    description: 'Аналитика зафиксированных отказов, причин упущенного спроса и принятия аналогов.',
+  },
+  {
+    id: 'methodology',
+    label: 'Методика',
+    description: 'Методика расчётов, 6 сверок CloudShop ↔ ERP, 8 инвариантов и ограничения данных.',
+  },
 ];
 
 const INT_FORMATTER = new Intl.NumberFormat('ru-RU');

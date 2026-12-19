@@ -814,10 +814,10 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
 
       {/* Honest context note */}
       {summary && summary.anonymousSalesCount > 0 && (
-        <SurfaceCard padding="sm" className="bg-[var(--bg-subtle)]">
+        <SurfaceCard padding="sm" tone="blue">
           <div className="flex items-start gap-2.5 text-[12px] text-[var(--text-secondary)]">
             <Info
-              className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5"
+              className="w-4 h-4 text-[var(--accent-blue-text)] shrink-0 mt-0.5"
               strokeWidth={ICON_STROKE}
             />
             <p>

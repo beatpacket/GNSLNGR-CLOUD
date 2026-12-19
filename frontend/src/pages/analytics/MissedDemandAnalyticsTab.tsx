@@ -66,7 +66,7 @@ export function MissedDemandAnalyticsTab({
 
   return (
     <div className="space-y-5">
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" tone="amber">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-[12px] text-[var(--text-secondary)]">
             <StatusText tone="warn">EstimatedLostRevenue ≠ NetRevenue</StatusText> ·{' '}
@@ -98,7 +98,7 @@ export function MissedDemandAnalyticsTab({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Зафиксировано обращений</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {formatInt(summary.summary.unmetRequestsCount.total)}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -109,7 +109,7 @@ export function MissedDemandAnalyticsTab({
 
             <SurfaceCard>
               <div className="text-[12px] text-[var(--text-muted)]">Принятие аналогов</div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {formatPct(summary.summary.analogAcceptanceRate.acceptanceRatePct, 1)}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
@@ -122,7 +122,7 @@ export function MissedDemandAnalyticsTab({
               <div className="text-[12px] text-[var(--text-muted)]">
                 Оценка упущенной выручки (EstimatedLostRevenue)
               </div>
-              <div className="mt-1 text-[20px] font-medium tabular-nums">
+              <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">
                 {formatMoney(summary.summary.estimatedLostRevenue.amountRub)}
               </div>
               <div className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">

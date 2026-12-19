@@ -122,7 +122,7 @@ export function InventoryHealthTab({
   return (
     <div className="space-y-5">
       {data && (
-        <SurfaceCard padding="sm">
+        <SurfaceCard padding="sm" tone="blue">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span className="text-[var(--text-secondary)]">{data.disclaimer}</span>
             {canViewInventory && (
@@ -135,9 +135,9 @@ export function InventoryHealthTab({
         </SurfaceCard>
       )}
 
-      {/* 7 Status Cards */}
+      {/* 7 Status Tiles (compact multi-row tile grid for comfortable readability) */}
       {data && (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {STOCK_HEALTH_STATUSES.map((statusCode) => {
             const st = data.summary.byStatus.find((x) => x.status === statusCode);
             const active = stockHealth === statusCode;
@@ -149,19 +149,19 @@ export function InventoryHealthTab({
                   setStockHealth((prev) => (prev === statusCode ? '' : statusCode));
                   setPage(1);
                 }}
-                className={`text-left p-3 rounded-[var(--radius-md)] border transition-colors cursor-pointer ${
+                className={`text-left p-3 rounded-[var(--radius-md)] transition-colors duration-100 cursor-pointer ${
                   active
-                    ? 'border-[var(--text-primary)] bg-[var(--bg-active)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                    ? 'bg-[var(--accent-blue-bg)]'
+                    : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
                 <StatusText tone={stockHealthTone(statusCode)}>
                   {STOCK_HEALTH_LABELS_RU[statusCode]}
                 </StatusText>
-                <div className="mt-1 text-[18px] font-medium tabular-nums text-[var(--text-primary)]">
+                <div className="mt-1.5 text-[19px] font-semibold tabular-nums text-[var(--text-primary)]">
                   {formatInt(st?.skuCount ?? 0)}
                 </div>
-                <div className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">
+                <div className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)] truncate">
                   Розн.: {formatMoney(st?.stockValueRetail)}
                 </div>
               </button>
@@ -257,7 +257,7 @@ export function InventoryHealthTab({
       )}
 
       {/* Filters */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
           <FieldInput
             label="Поиск SKU / названия"
@@ -420,7 +420,7 @@ export function InventoryHealthTab({
         </SurfaceCard>
       )}
 
-      <SurfaceCard>
+      <section className="space-y-2.5">
         <SectionTitle
           title="Позиции склада: Stock Health, OOS, DOC, MOS, Оборот"
           meta={
@@ -429,40 +429,39 @@ export function InventoryHealthTab({
               : undefined
           }
         />
-        <div className="mt-2">
-          <DataTable
-            headers={
-              <>
-                <TableHeadCell>Товар / Причина</TableHeadCell>
-                <TableHeadCell>Статус</TableHeadCell>
-                <TableHeadCell align="right">Доступно</TableHeadCell>
-                <TableHeadCell align="right">InStockRatio</TableHeadCell>
-                <TableHeadCell align="right">ADS_oos</TableHeadCell>
-                <TableHeadCell align="right">DOC / MOS</TableHeadCell>
-                <TableHeadCell align="right">Оборот дн.</TableHeadCell>
-                <TableHeadCell align="right">Без продаж</TableHeadCell>
-                <TableHeadCell align="right">Розн. / Закуп.</TableHeadCell>
-              </>
-            }
-          >
-            {!data || data.items.length === 0 ? (
-              <TableEmptyRow colSpan={9}>Нет позиций по выбранным фильтрам</TableEmptyRow>
-            ) : (
-              data.items.map((item) => (
-                <TableRow key={`${item.productId}:${item.warehouseId}`}>
-                  <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => onOpenProduct(item.productId)}
-                      className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[240px] truncate block"
-                      title={item.productName}
-                    >
-                      {item.productName}
-                    </button>
-                    <div className="text-[11px] text-[var(--text-muted)] max-w-[240px] truncate">
-                      {STOCK_HEALTH_REASON_LABELS_RU[item.healthReasonCode]}
-                    </div>
-                  </TableCell>
+        <DataTable
+          headers={
+            <>
+              <TableHeadCell>Товар / Причина</TableHeadCell>
+              <TableHeadCell>Статус</TableHeadCell>
+              <TableHeadCell align="right">Доступно</TableHeadCell>
+              <TableHeadCell align="right">InStock</TableHeadCell>
+              <TableHeadCell align="right">ADS_oos</TableHeadCell>
+              <TableHeadCell align="right">DOC / MOS</TableHeadCell>
+              <TableHeadCell align="right">Оборот дн.</TableHeadCell>
+              <TableHeadCell align="right">Без продаж</TableHeadCell>
+              <TableHeadCell align="right">Розн. / Закуп.</TableHeadCell>
+            </>
+          }
+        >
+          {!data || data.items.length === 0 ? (
+            <TableEmptyRow colSpan={9}>Нет позиций по выбранным фильтрам</TableEmptyRow>
+          ) : (
+            data.items.map((item) => (
+              <TableRow key={`${item.productId}:${item.warehouseId}`}>
+                <TableCell>
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(item.productId)}
+                    className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[200px] truncate block"
+                    title={item.productName}
+                  >
+                    {item.productName}
+                  </button>
+                  <div className="text-[11px] text-[var(--text-muted)] max-w-[200px] truncate">
+                    {STOCK_HEALTH_REASON_LABELS_RU[item.healthReasonCode]}
+                  </div>
+                </TableCell>
                   <TableCell>
                     <StatusText tone={stockHealthTone(item.stockHealth)}>
                       {item.stockHealthLabelRu}
@@ -502,11 +501,10 @@ export function InventoryHealthTab({
                 </TableRow>
               ))
             )}
-          </DataTable>
-        </div>
+        </DataTable>
 
         {data && data.pagination.totalPages > 1 && (
-          <div className="mt-3 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+          <div className="pt-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
             <span className="tabular-nums">
               Страница {data.pagination.page} из {data.pagination.totalPages}
             </span>
@@ -525,7 +523,7 @@ export function InventoryHealthTab({
             </div>
           </div>
         )}
-      </SurfaceCard>
+      </section>
     </div>
   );
 }

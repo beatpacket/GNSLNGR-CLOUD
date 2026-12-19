@@ -180,7 +180,7 @@ function ProductThumb({
   if (!url || failed) {
     return (
       <div
-        className={`${dimClass} border border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-col items-center justify-center gap-1.5 text-[var(--text-muted)]`}
+        className={`${dimClass} bg-[var(--bg-subtle)] flex flex-col items-center justify-center gap-1.5 text-[var(--text-muted)]`}
         aria-label={failed ? 'Изображение недоступно' : 'Нет фото'}
       >
         {failed ? (
@@ -199,7 +199,7 @@ function ProductThumb({
 
   return (
     <div
-      className={`${dimClass} border border-[var(--border-subtle)] bg-[var(--bg-subtle)] overflow-hidden flex items-center justify-center`}
+      className={`${dimClass} bg-[var(--bg-subtle)] overflow-hidden flex items-center justify-center`}
     >
       <img
         src={url}

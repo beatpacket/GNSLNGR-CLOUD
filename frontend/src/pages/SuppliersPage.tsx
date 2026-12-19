@@ -275,7 +275,7 @@ function SupplierDetailView({
 
       {/* Prominent generic-supplier disclosure */}
       {detail.isGenericSourceSupplier && (
-        <SurfaceCard padding="sm" className="border-[var(--status-warn)] bg-[var(--bg-subtle)]">
+        <SurfaceCard padding="sm" tone="amber">
           <div className="flex items-start gap-2.5 text-[12px] text-[var(--text-primary)]">
             <AlertTriangle
               className="w-4 h-4 text-[var(--status-warn)] shrink-0 mt-0.5"
@@ -689,7 +689,7 @@ export function SuppliersPage({ onNavigate }: { onNavigate: (path: string) => vo
 
       {/* Honest historical data limitation banner */}
       {summary && summary.genericSupplierReceiptsCount > 0 && (
-        <SurfaceCard padding="sm" className="bg-[var(--bg-subtle)]">
+        <SurfaceCard padding="sm" tone="amber">
           <div className="flex items-start gap-2.5 text-[12px] text-[var(--text-secondary)]">
             <AlertTriangle
               className="w-4 h-4 text-[var(--status-warn)] shrink-0 mt-0.5"

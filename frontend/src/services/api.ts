@@ -136,35 +136,60 @@ export class ApiClientError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('X-Requested-With', 'XMLHttpRequest');
-  if (inMemoryAccessToken) {
-    headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+  const method = (init.method ?? 'GET').toUpperCase();
+  const isIdempotentGet = method === 'GET' || method === 'HEAD';
+  const maxAttempts = isIdempotentGet ? 2 : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const headers = new Headers(init.headers);
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+    if (inMemoryAccessToken) {
+      headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+    }
+    if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const response = await fetch(path, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+
+    if (isIdempotentGet && response.status === 503 && attempt < maxAttempts) {
+      const retryAfterSec = Number(response.headers.get('Retry-After'));
+      const delayMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(retryAfterSec * 1000, 3000)
+          : 1200;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+
+    const text = await response.text();
+    let data: unknown = null;
+    if (text) {
+      try {
+        data = JSON.parse(text) as unknown;
+      } catch {
+        data = null;
+      }
+    }
+
+    if (!response.ok) {
+      const errPayload = data as ApiErrorEnvelope | null;
+      throw new ApiClientError(
+        response.status,
+        errPayload?.error?.code || 'REQUEST_FAILED',
+        errPayload?.error?.message || `Ошибка запроса (${response.status})`,
+        errPayload?.error?.details,
+      );
+    }
+
+    return data as T;
   }
-  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
 
-  const response = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
-
-  const text = await response.text();
-  const data = text ? (JSON.parse(text) as unknown) : null;
-
-  if (!response.ok) {
-    const errPayload = data as ApiErrorEnvelope | null;
-    throw new ApiClientError(
-      response.status,
-      errPayload?.error?.code || 'REQUEST_FAILED',
-      errPayload?.error?.message || `Ошибка запроса (${response.status})`,
-      errPayload?.error?.details,
-    );
-  }
-
-  return data as T;
+  throw new ApiClientError(503, 'DATABASE_UNAVAILABLE', 'Сервер временно недоступен');
 }
 
 export interface CatalogProductsRequestParams {

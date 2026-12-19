@@ -190,7 +190,7 @@ function ProductSearchPicker({
     return (
       <div className="space-y-1">
         <span className="block text-[12px] text-[var(--text-secondary)]">{label}</span>
-        <div className="h-[var(--control-height-md)] px-2.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--bg-subtle)] flex items-center justify-between gap-2">
+        <div className="h-[var(--control-height-md)] px-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] flex items-center justify-between gap-2">
           <span className="text-[13px] text-[var(--text-primary)] truncate">
             {selected.name}
             {selected.sku ? ` · ${selected.sku}` : ''}
@@ -721,7 +721,7 @@ export function MissedDemandPage({ onNavigate }: { onNavigate?: (path: string) =
           </form>
 
           {selectedProduct && (
-            <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+            <div className="rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-3 text-[12px]">
               <div className="space-y-0.5 min-w-0">
                 <div className="text-[var(--text-primary)] font-medium">
                   Контекст каталога и остатков: {selectedProduct.name}
@@ -866,7 +866,7 @@ export function MissedDemandPage({ onNavigate }: { onNavigate?: (path: string) =
           </div>
 
           {summaryData?.limitationsNote && (
-            <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+            <div className="rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
               {summaryData.limitationsNote}
             </div>
           )}
@@ -960,7 +960,7 @@ export function MissedDemandPage({ onNavigate }: { onNavigate?: (path: string) =
           meta={listData ? `Всего: ${formatInt(listData.pagination.total)}` : undefined}
         />
 
-        <SurfaceCard padding="sm" className="space-y-3">
+        <SurfaceCard padding="sm" variant="subtle" className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
             <FieldInput
               size="sm"

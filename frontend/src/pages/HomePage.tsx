@@ -1,11 +1,11 @@
 import React from 'react';
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Boxes, Database, FileText, Package, RefreshCw } from 'lucide-react';
 import type { SystemOverviewResponse } from '../../../shared/types.ts';
 import { useAuth } from '../app/AuthContext.tsx';
 import {
+  type AccentTone,
   Button,
   ICON_STROKE,
-  InteractiveCard,
   KeyValueRow,
   ListContainer,
   PageHeader,
@@ -125,6 +125,8 @@ export function HomePage({
     secondary: string;
     detail: string;
     path: string | null;
+    tone: AccentTone;
+    icon: React.ReactNode;
   }> = [];
 
   if (overview?.catalog) {
@@ -146,6 +148,8 @@ export function HomePage({
         ...counterpartyBits,
       ].join(' · '),
       path: hasPermission('products.read') ? '/products' : null,
+      tone: 'blue',
+      icon: <Package className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />,
     });
   }
 
@@ -157,6 +161,8 @@ export function HomePage({
       secondary: `журнал ${formatQty(overview.inventory.ledgerQtyTotal)} · движений ${formatInt(overview.inventory.movementsCount)}`,
       detail: `неизвестно ${formatInt(overview.inventory.unknownStockCount)} · отриц. ${formatInt(overview.inventory.negativeStockCount)} · расхождений ${formatInt(overview.inventory.openDiscrepanciesCount)}`,
       path: hasPermission('inventory.read') ? '/inventory' : null,
+      tone: 'green',
+      icon: <Boxes className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />,
     });
   }
 
@@ -172,6 +178,8 @@ export function HomePage({
       secondary: periodLabel,
       detail: `продаж ${formatInt(overview.documents.salesCount)} · поступл. ${formatInt(overview.documents.purchaseReceiptsCount)} · возвратов ${formatInt(overview.documents.returnsCount)} · корр. ${formatInt(overview.documents.stockAdjustmentsCount)}`,
       path: hasPermission('documents.read') ? '/documents' : null,
+      tone: 'lavender',
+      icon: <FileText className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />,
     });
   }
 
@@ -186,6 +194,8 @@ export function HomePage({
       secondary: syncStateShort,
       detail: `raw ${formatInt(overview.cloudshop.rawRecordsCount)} · предупреждений ${formatInt(overview.cloudshop.importWarningsCount)} · ошибок ${formatInt(overview.cloudshop.importFailedCount)}`,
       path: canOpenIntegrations ? '/integrations' : null,
+      tone: 'amber',
+      icon: <Database className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />,
     });
   }
 
@@ -254,12 +264,17 @@ export function HomePage({
             ))}
           </div>
         ) : summaryCards.length > 0 ? (
-          <div className={`grid ${gridColsClass} gap-3`}>
+          <div className={`grid ${gridColsClass} divide-y sm:divide-y-0 lg:divide-x divide-[var(--divider)]`}>
             {summaryCards.map((card) => {
               const body = (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] text-[var(--text-secondary)]">{card.title}</span>
+                    <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
+                      <span className="shrink-0" aria-hidden="true">{card.icon}</span>
+                      <span className="text-[12px] font-medium text-[var(--text-secondary)] truncate">
+                        {card.title}
+                      </span>
+                    </div>
                     {card.path && (
                       <ArrowUpRight
                         className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0"
@@ -268,10 +283,10 @@ export function HomePage({
                       />
                     )}
                   </div>
-                  <div className="text-[18px] leading-6 font-medium tracking-[-0.015em] text-[var(--text-primary)] tabular-nums">
+                  <div className="text-[21px] leading-7 font-semibold tracking-[-0.02em] text-[var(--text-primary)] tabular-nums pt-0.5">
                     {card.primary}
                   </div>
-                  <div className="text-[12px] text-[var(--text-secondary)] tabular-nums">
+                  <div className="text-[12px] text-[var(--text-body)] tabular-nums">
                     {card.secondary}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] tabular-nums leading-relaxed">
@@ -281,11 +296,21 @@ export function HomePage({
               );
 
               return card.path ? (
-                <InteractiveCard key={card.key} onClick={() => onNavigate(card.path!)}>
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => onNavigate(card.path!)}
+                  className="w-full text-left px-4 py-3 lg:px-5 first:lg:pl-2 last:lg:pr-2 rounded-[var(--radius-sm)] hover:bg-[var(--bg-hover-subtle)] transition-colors duration-100 cursor-pointer"
+                >
                   {body}
-                </InteractiveCard>
+                </button>
               ) : (
-                <SurfaceCard key={card.key}>{body}</SurfaceCard>
+                <div
+                  key={card.key}
+                  className="px-4 py-3 lg:px-5 first:lg:pl-2 last:lg:pr-2"
+                >
+                  {body}
+                </div>
               );
             })}
           </div>

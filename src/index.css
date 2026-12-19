@@ -5,116 +5,214 @@
 :root {
   color-scheme: light;
 
-  /* Shell, Canvas & Surfaces (Light — Linear neutral scale) */
-  --bg-shell: #f3f3f5;
+  /* Shell & Surfaces (Light — aligned to GUNSLINGER ERP mockup) */
+  --bg-shell: #f1f2f3;
   --bg-canvas: #ffffff;
-  --bg-sidebar: #f3f3f5;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f6f6f8;
-  --bg-hover: rgba(24, 26, 31, 0.055);
-  --bg-active: rgba(24, 26, 31, 0.075);
+  --bg-sidebar: #f1f2f3;
+  --bg-surface: #f7f8fa;
+  --bg-surface-hover: #f1f3f5;
+  --bg-subtle: #f3f4f6;
+  --bg-hover: rgba(31, 35, 38, 0.045);
+  --bg-hover-subtle: rgba(31, 35, 38, 0.028);
+  --bg-active: #e4e6e7;
   --bg-elevated: #ffffff;
   --bg-backdrop: rgba(15, 16, 18, 0.34);
 
-  /* Typography & Navigation Ink */
+  /* Typography & Navigation Ink (exact mockup scale) */
   --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --text-primary: #1c1f24;
-  --text-secondary: #5c626d;
-  --text-muted: #848a96;
-  --nav-item-text: #22252b;
-  --nav-icon: #525763;
-  --nav-icon-active: #1c1f24;
+  --text-primary: #1f2326;
+  --text-body: #4a4f55;
+  --text-secondary: #6b7278;
+  --text-muted: #8a9197;
+  --nav-item-text: #2e3338;
+  --nav-icon: #6b7278;
+  --nav-icon-active: #1f2326;
 
-  /* Borders & Hairlines */
-  --divider: #ececef;
-  --border-subtle: #e4e5e9;
-  --border-strong: #cfd2da;
-  --focus-ring: rgba(28, 31, 36, 0.22);
+  /* Borders & Hairlines (whisper-thin neutral dividers; borders only on white-on-white) */
+  --divider: #eef0f3;
+  --border-hairline: #eaecef;
+  --border-subtle: #e3e6ea;
+  --border-strong: #cdd2d9;
+  --focus-ring: rgba(37, 99, 235, 0.28);
 
-  /* Elevation (restrained) */
-  --shadow-sheet: 0 1px 2px rgba(15, 17, 21, 0.035);
+  /* Elevation (minimal — flat white-canvas aesthetic) */
+  --shadow-sheet: none;
+  --shadow-control: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-popover: 0 6px 20px rgba(15, 17, 21, 0.08), 0 1px 3px rgba(15, 17, 21, 0.05);
 
   /* Controls */
-  --input-bg: #f6f7f8;
+  --input-bg: #ffffff;
   --input-focus-bg: #ffffff;
-  --button-primary-bg: #23262c;
-  --button-primary-hover: #16181d;
+  --button-primary-bg: #1f2326;
+  --button-primary-hover: #14171a;
   --button-primary-text: #ffffff;
-  --button-secondary-bg: #f3f4f6;
-  --button-secondary-hover: #e9eaee;
-  --button-secondary-text: #1c1f24;
+  --button-secondary-bg: #ffffff;
+  --button-secondary-hover: #f7f8fa;
+  --button-secondary-text: #1f2326;
 
-  /* Semantic Status (data-state only) */
-  --status-ok: #1f7a4c;
-  --status-info: #1d5fa7;
-  --status-warn: #9a6700;
-  --status-error: #c23028;
+  /* Tables (pure white rows, zero zebra striping, soft light header, hairline dividers) */
+  --table-header-bg: #f6f7f9;
+  --table-row-alt: transparent;
+  --table-row-hover: rgba(31, 35, 38, 0.025);
+
+  /* Semantic Status Ink (aligned to mockup: #10B981, #F59E0B, #EF4444) */
+  --status-ok: #0d9668;
+  --status-info: #2563eb;
+  --status-warn: #b45309;
+  --status-error: #dc2626;
+
+  /* Restrained Pastel Accent Palette (no borders on tinted blocks) */
+  --accent-blue-bg: #eff5ff;
+  --accent-blue-border: #d2e2f7;
+  --accent-blue-text: #2563eb;
+  --accent-blue-bar: #7d9ec9;
+
+  --accent-green-bg: #e8f8f1;
+  --accent-green-border: #cce8d9;
+  --accent-green-text: #0d9668;
+  --accent-green-bar: #4aa374;
+
+  --accent-amber-bg: #fef6e4;
+  --accent-amber-border: #efe0bc;
+  --accent-amber-text: #b45309;
+  --accent-amber-bar: #d49a35;
+
+  --accent-lavender-bg: #f4f2fc;
+  --accent-lavender-border: #ded8f4;
+  --accent-lavender-text: #5b48a3;
+  --accent-lavender-bar: #8674c9;
+
+  --accent-rose-bg: #fef0f0;
+  --accent-rose-border: #f4d3d0;
+  --accent-rose-text: #dc2626;
+  --accent-rose-bar: #d96460;
+
+  --accent-neutral-bg: #f1f3f5;
+  --accent-neutral-border: #e0e5ec;
+  --accent-neutral-text: #5a6169;
+
+  /* Calm neutral chart bars (matching mockup sales chart) */
+  --chart-bar: #d4d8de;
+  --chart-bar-hover: #b6bdc7;
+
+  /* Scrollbars (thin & quiet) */
+  --scrollbar-thumb: rgba(107, 114, 120, 0.2);
+  --scrollbar-thumb-hover: rgba(107, 114, 120, 0.38);
+  --scrollbar-track: transparent;
 
   /* Geometry, Density & Typography Scale */
   --sidebar-width: 232px;
-  --topbar-height: 44px;
-  --row-height: 36px;
-  --nav-item-height: 30px;
-  --control-height-sm: 28px;
-  --control-height-md: 32px;
-  --page-max-width: 1080px;
+  --topbar-height: 48px;
+  --row-height: 42px;
+  --nav-item-height: 32px;
+  --control-height-sm: 30px;
+  --control-height-md: 34px;
+  --page-max-width: 1240px;
 
   /* Radii */
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
   --radius-sheet: 10px;
 }
 
 .dark {
   color-scheme: dark;
 
-  /* Shell, Canvas & Surfaces (Dark — Linear deep charcoal) */
-  --bg-shell: #0c0d0f;
-  --bg-canvas: #141518;
-  --bg-sidebar: #0c0d0f;
-  --bg-surface: #181a1e;
-  --bg-subtle: #1c1e23;
-  --bg-hover: rgba(255, 255, 255, 0.055);
-  --bg-active: rgba(255, 255, 255, 0.085);
-  --bg-elevated: #1e2026;
+  /* Shell & Surfaces (Dark — aligned to bottom dark preview of mockup) */
+  --bg-shell: #181a1e;
+  --bg-canvas: #121417;
+  --bg-sidebar: #181a1e;
+  --bg-surface: #1a1d22;
+  --bg-surface-hover: #20242b;
+  --bg-subtle: #202329;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-hover-subtle: rgba(255, 255, 255, 0.032);
+  --bg-active: #272b33;
+  --bg-elevated: #171a1f;
   --bg-backdrop: rgba(0, 0, 0, 0.58);
 
   /* Typography & Navigation Ink */
-  --text-primary: #e4e6eb;
-  --text-secondary: #989ea9;
-  --text-muted: #6c727e;
-  --nav-item-text: #d6d9e0;
-  --nav-icon: #8d93a0;
-  --nav-icon-active: #eef0f4;
+  --text-primary: #eef0f3;
+  --text-body: #c5cad2;
+  --text-secondary: #8e96a1;
+  --text-muted: #6e7580;
+  --nav-item-text: #d6dae1;
+  --nav-icon: #8a929e;
+  --nav-icon-active: #f3f4f6;
 
   /* Borders & Hairlines */
-  --divider: #22242a;
-  --border-subtle: #252830;
-  --border-strong: #363a44;
-  --focus-ring: rgba(228, 230, 235, 0.24);
+  --divider: #22262e;
+  --border-hairline: #252a33;
+  --border-subtle: #2a2f39;
+  --border-strong: #39404d;
+  --focus-ring: rgba(96, 165, 250, 0.35);
 
-  /* Elevation (restrained) */
-  --shadow-sheet: 0 1px 3px rgba(0, 0, 0, 0.3);
+  /* Elevation (minimal) */
+  --shadow-sheet: none;
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.32);
 
   /* Controls */
-  --input-bg: #1a1c20;
-  --input-focus-bg: #1f2127;
-  --button-primary-bg: #e4e6eb;
-  --button-primary-hover: #f2f4f7;
-  --button-primary-text: #131416;
-  --button-secondary-bg: #1d1f24;
-  --button-secondary-hover: #25282f;
-  --button-secondary-text: #e4e6eb;
+  --input-bg: #1c1f25;
+  --input-focus-bg: #20242b;
+  --button-primary-bg: #eef0f3;
+  --button-primary-hover: #ffffff;
+  --button-primary-text: #121417;
+  --button-secondary-bg: #1c1f25;
+  --button-secondary-hover: #242830;
+  --button-secondary-text: #eef0f3;
 
-  /* Semantic Status (data-state only) */
-  --status-ok: #52b788;
-  --status-info: #6ea8fe;
-  --status-warn: #e0a938;
-  --status-error: #ef6c70;
+  /* Tables (clean dark canvas rows, zero zebra striping) */
+  --table-header-bg: #1a1d23;
+  --table-row-alt: transparent;
+  --table-row-hover: rgba(255, 255, 255, 0.028);
+
+  /* Semantic Status Ink */
+  --status-ok: #34d399;
+  --status-info: #60a5fa;
+  --status-warn: #fbbf24;
+  --status-error: #f87171;
+
+  /* Restrained Pastel Accent Palette (Dark) */
+  --accent-blue-bg: rgba(96, 165, 250, 0.12);
+  --accent-blue-border: rgba(96, 165, 250, 0.25);
+  --accent-blue-text: #7cb4fc;
+  --accent-blue-bar: #6b9fe6;
+
+  --accent-green-bg: rgba(16, 185, 129, 0.14);
+  --accent-green-border: rgba(16, 185, 129, 0.25);
+  --accent-green-text: #34d399;
+  --accent-green-bar: #54b284;
+
+  --accent-amber-bg: rgba(245, 158, 11, 0.14);
+  --accent-amber-border: rgba(245, 158, 11, 0.25);
+  --accent-amber-text: #fbbf24;
+  --accent-amber-bar: #daa63e;
+
+  --accent-lavender-bg: rgba(167, 139, 250, 0.13);
+  --accent-lavender-border: rgba(167, 139, 250, 0.26);
+  --accent-lavender-text: #b7a4f7;
+  --accent-lavender-bar: #9b87de;
+
+  --accent-rose-bg: rgba(239, 68, 68, 0.14);
+  --accent-rose-border: rgba(239, 68, 68, 0.26);
+  --accent-rose-text: #f87171;
+  --accent-rose-bar: #e27074;
+
+  --accent-neutral-bg: rgba(255, 255, 255, 0.065);
+  --accent-neutral-border: rgba(255, 255, 255, 0.12);
+  --accent-neutral-text: #a6adb9;
+
+  /* Calm neutral chart bars (Dark) */
+  --chart-bar: #353b46;
+  --chart-bar-hover: #4c5565;
+
+  /* Scrollbars (thin & quiet) */
+  --scrollbar-thumb: rgba(170, 180, 198, 0.18);
+  --scrollbar-thumb-hover: rgba(170, 180, 198, 0.34);
+  --scrollbar-track: transparent;
 }
 
 @layer base {
@@ -125,10 +223,10 @@
     margin: 0;
     padding: 0;
     background-color: var(--bg-shell);
-    color: var(--text-primary);
+    color: var(--text-body);
     font-family: var(--font-sans);
     font-size: 13px;
-    line-height: 1.45;
+    line-height: 1.5;
     font-weight: 400;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
@@ -147,10 +245,54 @@
     font-size: inherit;
   }
 
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent-blue-bar);
+  }
+
   *:focus-visible {
     outline: 1.5px solid var(--focus-ring);
     outline-offset: 1px;
   }
+
+  /* Thin, light, unobtrusive scrollbars across all scrollable viewports & tables */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Consistent edge padding & horizontal readability for ERP data tables */
+.erp-table thead th:first-child,
+.erp-table tbody td:first-child {
+  padding-left: 12px;
+}
+
+.erp-table thead th:last-child,
+.erp-table tbody td:last-child {
+  padding-right: 12px;
 }
 
 .tabular-nums {

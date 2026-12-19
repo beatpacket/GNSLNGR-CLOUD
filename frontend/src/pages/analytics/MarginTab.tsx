@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Compass, RefreshCw } from 'lucide-react';
 import {
   ABC_CLASSES,
   type AnalyticsMarginResponse,
@@ -11,6 +11,7 @@ import {
   FieldInput,
   FieldSelect,
   ICON_STROKE,
+  IconBadge,
   KeyValueRow,
   ListContainer,
   SectionTitle,
@@ -105,7 +106,7 @@ export function MarginTab({
   return (
     <div className="space-y-5">
       {data && (
-        <SurfaceCard padding="sm">
+        <SurfaceCard padding="sm" tone="amber">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-[12px] text-[var(--text-secondary)]">
               <StatusText tone="warn">Не является бухгалтерским P&L</StatusText> · {data.disclaimer}
@@ -140,6 +141,11 @@ export function MarginTab({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <SurfaceCard>
               <SectionTitle
+                icon={
+                  <IconBadge tone="green">
+                    <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                  </IconBadge>
+                }
                 title="Контур 1: Фактическая маржа (sale_items.unit_cost)"
                 meta={`Покрытие выручки: ${formatPct(data.totals.factual.costCoverageRevenuePct, 1)}`}
               />
@@ -184,6 +190,11 @@ export function MarginTab({
 
             <SurfaceCard>
               <SectionTitle
+                icon={
+                  <IconBadge tone="amber">
+                    <Compass className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                  </IconBadge>
+                }
                 title="Контур 2: Ориентировочная маржа (estimated_not_accounting)"
                 meta={`Покрытие выручки: ${formatPct(data.totals.estimated.costCoverageRevenuePct, 1)}`}
               />
@@ -310,7 +321,7 @@ export function MarginTab({
       )}
 
       {/* SKU Margin Filters & Table */}
-      <SurfaceCard padding="sm">
+      <SurfaceCard padding="sm" variant="subtle">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
           <FieldInput
             label="Поиск SKU / товара"
@@ -418,7 +429,7 @@ export function MarginTab({
         </div>
       </SurfaceCard>
 
-      <SurfaceCard>
+      <section className="space-y-2.5">
         <SectionTitle
           title="Маржинальность по товарам"
           meta={
@@ -427,37 +438,36 @@ export function MarginTab({
               : undefined
           }
         />
-        <div className="mt-2">
-          <DataTable
-            headers={
-              <>
-                <TableHeadCell>Товар / Категория</TableHeadCell>
-                <TableHeadCell align="right">Net выручка</TableHeadCell>
-                <TableHeadCell align="right">Факт покр.</TableHeadCell>
-                <TableHeadCell align="right">Факт приб. / маржа</TableHeadCell>
-                <TableHeadCell align="right">Ориент. покр.</TableHeadCell>
-                <TableHeadCell align="right">Ориент. приб. / маржа</TableHeadCell>
-                <TableHeadCell align="right">GMROI (факт / ор.)</TableHeadCell>
-                {(canViewSales || canViewPurchases) && (
-                  <TableHeadCell align="right">Первичка</TableHeadCell>
-                )}
-              </>
-            }
-          >
-            {!data || data.items.length === 0 ? (
-              <TableEmptyRow colSpan={canViewSales || canViewPurchases ? 8 : 7}>
-                Нет позиций по выбранным фильтрам
-              </TableEmptyRow>
-            ) : (
-              data.items.map((item) => (
-                <TableRow key={`${item.productId}:${item.warehouseId}`}>
-                  <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => onOpenProduct(item.productId)}
-                      className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[240px] truncate block"
-                      title={item.productName}
-                    >
+        <DataTable
+          headers={
+            <>
+              <TableHeadCell>Товар / Категория</TableHeadCell>
+              <TableHeadCell align="right">Net выручка</TableHeadCell>
+              <TableHeadCell align="right">Факт покр.</TableHeadCell>
+              <TableHeadCell align="right">Факт приб. / маржа</TableHeadCell>
+              <TableHeadCell align="right">Ориент. покр.</TableHeadCell>
+              <TableHeadCell align="right">Ориент. приб. / маржа</TableHeadCell>
+              <TableHeadCell align="right">GMROI (факт / ор.)</TableHeadCell>
+              {(canViewSales || canViewPurchases) && (
+                <TableHeadCell align="right">Первичка</TableHeadCell>
+              )}
+            </>
+          }
+        >
+          {!data || data.items.length === 0 ? (
+            <TableEmptyRow colSpan={canViewSales || canViewPurchases ? 8 : 7}>
+              Нет позиций по выбранным фильтрам
+            </TableEmptyRow>
+          ) : (
+            data.items.map((item) => (
+              <TableRow key={`${item.productId}:${item.warehouseId}`}>
+                <TableCell>
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(item.productId)}
+                    className="text-left font-medium text-[var(--text-primary)] hover:underline cursor-pointer max-w-[200px] truncate block"
+                    title={item.productName}
+                  >
                       {item.productName}
                     </button>
                     <div className="text-[11px] text-[var(--text-muted)]">
@@ -527,11 +537,10 @@ export function MarginTab({
                 </TableRow>
               ))
             )}
-          </DataTable>
-        </div>
+        </DataTable>
 
         {data && data.pagination.totalPages > 1 && (
-          <div className="mt-3 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+          <div className="pt-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
             <span className="tabular-nums">
               Страница {data.pagination.page} из {data.pagination.totalPages}
             </span>
@@ -550,7 +559,7 @@ export function MarginTab({
             </div>
           </div>
         )}
-      </SurfaceCard>
+      </section>
     </div>
   );
 }
