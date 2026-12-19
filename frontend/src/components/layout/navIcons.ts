@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   BarChart2,
   Boxes,
   FileText,
@@ -27,6 +28,7 @@ export const SECTION_ICONS: Record<NavSectionId, SectionIconComponent> = {
   inventory: Boxes,
   purchases: ShoppingBag,
   sales: Receipt,
+  'missed-demand': AlertCircle,
   customers: Users,
   suppliers: Truck,
   finance: Wallet,

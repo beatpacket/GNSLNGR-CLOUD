@@ -5,4 +5,6 @@ export * from './analytics.ts';
 export * from './analytics-stage2b42.ts';
 export * from './analytics-stage2b43.ts';
 export * from './analytics-stage2b44.ts';
-
+export * from './analytics-stage2b45.ts';
+export * from './analytics-stage2b46.ts';
+export * from './analytics-stage2b47.ts';

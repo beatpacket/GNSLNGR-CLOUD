@@ -112,6 +112,7 @@ export type NavSectionId =
   | 'inventory'
   | 'purchases'
   | 'sales'
+  | 'missed-demand'
   | 'customers'
   | 'suppliers'
   | 'finance'
@@ -202,6 +203,20 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     ],
   },
   {
+    id: 'missed-demand',
+    path: '/missed-demand',
+    label: 'Упущенный спрос',
+    group: 'operations',
+    permission: 'sales.read',
+    stageLabel: 'Этап 2B.4.6',
+    summary: 'Быстрая фиксация неудовлетворённого спроса, отказов, предложений аналогов и оценки упущенной выручки.',
+    plannedCapabilities: [
+      'Мгновенная фиксация обращения в 1 клик без обязательных ручных полей (D-09)',
+      'Учёт исхода предложения аналогов и живых складских остатков',
+      'Аналитическая оценка упущенной выручки отдельно от NetRevenue и P&L',
+    ],
+  },
+  {
     id: 'customers',
     path: '/customers',
     label: 'Покупатели',
@@ -249,12 +264,12 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     label: 'Аналитика',
     group: 'management',
     permission: 'analytics.read',
-    stageLabel: 'Этап 1 / 2',
-    summary: 'Динамика спроса, ABC/XYZ-анализ, оборачиваемость, дефицит, сезонность и упущенный спрос.',
+    stageLabel: 'Этап 2B.4',
+    summary: 'Единая аналитика продаж, ассортимента ABC/XYZ, запасов, маржинальности, прогнозов, упущенного спроса и качества данных.',
     plannedCapabilities: [
-      'Аналитика продаж, оборачиваемости и прогноза окончания остатка',
-      'Прозрачная оценка достоверности показателей и полноты себестоимости',
-      'Быстрая фиксация и анализ упущенного спроса',
+      'Обзор бизнеса, динамика выручки, матрица ABC/XYZ и совместные покупки (stat_bought_together)',
+      'Здоровье запасов (BR-066), двухконтурная маржинальность, RFM и сценарные рекомендации пополнения',
+      'Контроль качества данных, 6 сверок CloudShop ↔ ERP, реестр исключений и сквозной drill-down',
     ],
   },
   {

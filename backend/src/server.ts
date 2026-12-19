@@ -14,6 +14,7 @@ import { documentsRouter } from './api/routes/documents.routes.ts';
 import { healthRouter } from './api/routes/health.routes.ts';
 import { integrationsRouter } from './api/routes/integrations.routes.ts';
 import { inventoryRouter } from './api/routes/inventory.routes.ts';
+import { missedDemandRouter } from './api/routes/missed-demand.routes.ts';
 import { productsRouter } from './api/routes/products.routes.ts';
 import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
@@ -51,6 +52,7 @@ export async function createApp() {
   app.use('/api/suppliers', suppliersRouter);
   app.use('/api/integrations', integrationsRouter);
   app.use('/api/analytics', analyticsRouter);
+  app.use('/api/missed-demand', missedDemandRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {

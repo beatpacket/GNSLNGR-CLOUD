@@ -1,4 +1,31 @@
 import type {
+  AbcClass,
+  AnalyticsAssortmentResponse,
+  AnalyticsBasketPairsResponse,
+  AnalyticsBasketSummaryResponse,
+  AnalyticsCalcRunDto,
+  AnalyticsExcludedDocumentDto,
+  AnalyticsExclusionEntityType,
+  AnalyticsExclusionLevel,
+  AnalyticsExclusionScope,
+  AnalyticsForecastsResponse,
+  AnalyticsInventoryEconomicsResponse,
+  AnalyticsInventoryHealthResponse,
+  AnalyticsMarginResponse,
+  AnalyticsMethodologyStatusResponse,
+  AnalyticsMetricFamily,
+  AnalyticsProductBreakdownResponse,
+  AnalyticsRecalculateBody,
+  AnalyticsRecalculateResponse,
+  AnalyticsRecommendationsResponse,
+  AnalyticsReconciliationResponse,
+  AnalyticsRfmCustomersResponse,
+  AnalyticsRfmSummaryResponse,
+  AnalyticsRunStatus,
+  AnalyticsSalesSummaryResponse,
+  AnalyticsSalesTimeseriesResponse,
+  AnalyticsStage2b42RecalculateBody,
+  AnalyticsStage2b42RecalculateResponse,
   ApiErrorEnvelope,
   AuditLogItem,
   AuthSessionResponse,
@@ -12,6 +39,8 @@ import type {
   CatalogProductsListResponse,
   CatalogSortBy,
   CatalogStatusFilter,
+  CreateAnalyticsExclusionBody,
+  CreateUnmetDemandBody,
   CustomerActivityFilter,
   CustomerContactFilter,
   CustomerDetailResponse,
@@ -19,6 +48,8 @@ import type {
   CustomersListResponse,
   CustomersSummaryResponse,
   CustomerStatusFilter,
+  DemandPattern,
+  DemandSegment,
   DocumentDetailResponse,
   DocumentScope,
   DocumentSortBy,
@@ -27,6 +58,10 @@ import type {
   DocumentStatus,
   DocumentType,
   EmployeeSummary,
+  ForecastEntityLevel,
+  ForecastModel,
+  ForecastModelOverrideBody,
+  ForecastModelOverrideResponse,
   ImportProcessingStatus,
   IntegrationImportResultsListResponse,
   IntegrationJobsListResponse,
@@ -44,10 +79,20 @@ import type {
   InventoryMovementsListResponse,
   InventoryStockStateFilter,
   InventorySummaryResponse,
+  LeadTimeScenarioDays,
   LoginInput,
   MovementDirectionFilter,
+  ProductStrategicRoleHistoryItemDto,
+  RecommendationFeedbackBody,
+  RecommendationFeedbackDto,
+  RecommendationType,
+  RfmSegment,
+  SalesTimeBucket,
   SortDirection,
+  StockHealthReasonCode,
+  StockHealthStatus,
   StockMovementType,
+  StrategicRole,
   SupplierDetailResponse,
   SupplierOriginFilter,
   SupplierSortBy,
@@ -57,7 +102,16 @@ import type {
   SyncRunStatus,
   SystemOverviewResponse,
   SystemSettingItem,
+  UnmetDemandAnalogOutcome,
+  UnmetDemandChannel,
+  UnmetDemandEntryDto,
+  UnmetDemandListResponse,
+  UnmetDemandReasonCode,
+  UnmetDemandSummaryResponse,
+  UpdateStrategicRoleBody,
+  UpdateStrategicRoleResponse,
   WorkerHealthResponse,
+  XyzClass,
 } from '../../../shared/index.ts';
 
 // Kept strictly in JS memory (never persisted to localStorage/sessionStorage)
@@ -127,6 +181,7 @@ export interface CatalogProductsRequestParams {
 export interface InventoryBalancesRequestParams {
   q?: string;
   warehouseId?: string;
+  productId?: string;
   stockState?: InventoryStockStateFilter;
   onlyWithDiscrepancies?: boolean;
   sortBy?: InventoryBalanceSortBy;
@@ -241,6 +296,7 @@ export const apiClient = {
     const search = new URLSearchParams();
     if (params.q && params.q.trim()) search.set('q', params.q.trim());
     if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.productId) search.set('productId', params.productId);
     if (params.stockState) search.set('stockState', params.stockState);
     if (params.onlyWithDiscrepancies) search.set('onlyWithDiscrepancies', 'true');
     if (params.sortBy) search.set('sortBy', params.sortBy);
@@ -299,6 +355,7 @@ export const apiClient = {
     docType?: DocumentType | 'all';
     status?: DocumentStatus | 'all';
     warehouseId?: string;
+    productId?: string;
     dateFrom?: string;
     dateTo?: string;
     sortBy?: DocumentSortBy;
@@ -312,6 +369,7 @@ export const apiClient = {
     if (params.docType) search.set('docType', params.docType);
     if (params.status) search.set('status', params.status);
     if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.productId) search.set('productId', params.productId);
     if (params.dateFrom) search.set('dateFrom', params.dateFrom);
     if (params.dateTo) search.set('dateTo', params.dateTo);
     if (params.sortBy) search.set('sortBy', params.sortBy);
@@ -434,4 +492,472 @@ export const apiClient = {
     const qs = search.toString();
     return request<IntegrationJobsListResponse>(`/api/integrations/jobs${qs ? `?${qs}` : ''}`);
   },
+
+  getMissedDemandList: (params: {
+    from?: string;
+    to?: string;
+    productId?: string;
+    categoryId?: string;
+    warehouseId?: string;
+    reasonCode?: UnmetDemandReasonCode | '';
+    analogOutcome?: UnmetDemandAnalogOutcome | '';
+    channel?: UnmetDemandChannel | '';
+    search?: string;
+    onlyIncomplete?: boolean;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.productId) search.set('productId', params.productId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.reasonCode) search.set('reasonCode', params.reasonCode);
+    if (params.analogOutcome) search.set('analogOutcome', params.analogOutcome);
+    if (params.channel) search.set('channel', params.channel);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.onlyIncomplete) search.set('onlyIncomplete', 'true');
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<UnmetDemandListResponse>(`/api/missed-demand${qs ? `?${qs}` : ''}`);
+  },
+
+  getMissedDemandSummary: (params: {
+    from?: string;
+    to?: string;
+    productId?: string;
+    categoryId?: string;
+    warehouseId?: string;
+    reasonCode?: UnmetDemandReasonCode | '';
+    analogOutcome?: UnmetDemandAnalogOutcome | '';
+    channel?: UnmetDemandChannel | '';
+    search?: string;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.productId) search.set('productId', params.productId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.reasonCode) search.set('reasonCode', params.reasonCode);
+    if (params.analogOutcome) search.set('analogOutcome', params.analogOutcome);
+    if (params.channel) search.set('channel', params.channel);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    const qs = search.toString();
+    return request<UnmetDemandSummaryResponse>(
+      `/api/missed-demand/summary${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createMissedDemandEntry: (body: CreateUnmetDemandBody) =>
+    request<{ item: UnmetDemandEntryDto }>('/api/missed-demand', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // --- Analytics (Stage 2B.4.1–2B.4.7) ---
+  getAnalyticsRuns: (params: {
+    metricFamily?: AnalyticsMetricFamily;
+    status?: AnalyticsRunStatus;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.metricFamily) search.set('metricFamily', params.metricFamily);
+    if (params.status) search.set('status', params.status);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: AnalyticsCalcRunDto[] }>(`/api/analytics/runs${qs ? `?${qs}` : ''}`);
+  },
+
+  recalculateAnalyticsDaily: (body: AnalyticsRecalculateBody = {}) =>
+    request<AnalyticsRecalculateResponse>('/api/analytics/recalculate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getAnalyticsExclusions: (params: {
+    includeRevoked?: boolean;
+    scope?: AnalyticsExclusionScope;
+    level?: AnalyticsExclusionLevel;
+    entityType?: AnalyticsExclusionEntityType;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.includeRevoked) search.set('includeRevoked', 'true');
+    if (params.scope) search.set('scope', params.scope);
+    if (params.level) search.set('level', params.level);
+    if (params.entityType) search.set('entityType', params.entityType);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: AnalyticsExcludedDocumentDto[] }>(
+      `/api/analytics/exclusions${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createAnalyticsExclusion: (body: CreateAnalyticsExclusionBody) =>
+    request<AnalyticsExcludedDocumentDto>('/api/analytics/exclusions', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  revokeAnalyticsExclusion: (id: string, revokeNote?: string) =>
+    request<AnalyticsExcludedDocumentDto>(
+      `/api/analytics/exclusions/${encodeURIComponent(id)}/revoke`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(revokeNote ? { revokeNote } : {}),
+      },
+    ),
+
+  getAnalyticsSalesSummary: (params: {
+    from?: string;
+    to?: string;
+    warehouseId?: string;
+    channel?: string;
+    comparePrevious?: boolean;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.channel) search.set('channel', params.channel);
+    if (params.comparePrevious) search.set('comparePrevious', 'true');
+    const qs = search.toString();
+    return request<AnalyticsSalesSummaryResponse>(
+      `/api/analytics/sales/summary${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getAnalyticsSalesTimeseries: (params: {
+    from?: string;
+    to?: string;
+    warehouseId?: string;
+    channel?: string;
+    bucket?: SalesTimeBucket;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.channel) search.set('channel', params.channel);
+    if (params.bucket) search.set('bucket', params.bucket);
+    const qs = search.toString();
+    return request<AnalyticsSalesTimeseriesResponse>(
+      `/api/analytics/sales/timeseries${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getAnalyticsAssortment: (params: {
+    abc?: AbcClass;
+    xyz?: XyzClass | 'unclassified';
+    demandPattern?: DemandPattern;
+    demandSegment?: DemandSegment;
+    strategicRole?: StrategicRole;
+    categoryId?: string;
+    search?: string;
+    includeExcluded?: boolean;
+    includeArchived?: boolean;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.abc) search.set('abc', params.abc);
+    if (params.xyz) search.set('xyz', params.xyz);
+    if (params.demandPattern) search.set('demandPattern', params.demandPattern);
+    if (params.demandSegment) search.set('demandSegment', params.demandSegment);
+    if (params.strategicRole) search.set('strategicRole', params.strategicRole);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.includeExcluded) search.set('includeExcluded', 'true');
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsAssortmentResponse>(
+      `/api/analytics/assortment${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  recalculateAnalyticsAssortment: (body: AnalyticsStage2b42RecalculateBody = {}) =>
+    request<AnalyticsStage2b42RecalculateResponse>('/api/analytics/assortment/recalculate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateProductStrategicRole: (productId: string, body: UpdateStrategicRoleBody) =>
+    request<UpdateStrategicRoleResponse>(
+      `/api/products/${encodeURIComponent(productId)}/strategic-role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  getProductStrategicRoleHistory: (productId: string) =>
+    request<{ items: ProductStrategicRoleHistoryItemDto[] }>(
+      `/api/products/${encodeURIComponent(productId)}/strategic-role/history`,
+    ),
+
+  getAnalyticsBasketSummary: () =>
+    request<AnalyticsBasketSummaryResponse>('/api/analytics/basket/summary'),
+
+  getAnalyticsBasketPairs: (params: {
+    anchorProductId?: string;
+    anchorCategoryId?: string;
+    preset?: 'jager';
+    minCoChecks?: number;
+    minLift?: number;
+    companionOos?: 'true' | 'false' | 'unknown';
+    hideLowSupport?: boolean;
+    search?: string;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.anchorProductId) search.set('anchorProductId', params.anchorProductId);
+    if (params.anchorCategoryId) search.set('anchorCategoryId', params.anchorCategoryId);
+    if (params.preset) search.set('preset', params.preset);
+    if (params.minCoChecks !== undefined) search.set('minCoChecks', String(params.minCoChecks));
+    if (params.minLift !== undefined) search.set('minLift', String(params.minLift));
+    if (params.companionOos) search.set('companionOos', params.companionOos);
+    if (params.hideLowSupport) search.set('hideLowSupport', 'true');
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsBasketPairsResponse>(
+      `/api/analytics/basket/pairs${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  recalculateAnalyticsBasket: (body: AnalyticsStage2b42RecalculateBody = {}) =>
+    request<AnalyticsStage2b42RecalculateResponse>('/api/analytics/basket/recalculate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getAnalyticsInventoryHealth: (params: {
+    stockHealth?: StockHealthStatus;
+    healthReasonCode?: StockHealthReasonCode;
+    strategicRole?: StrategicRole;
+    categoryId?: string;
+    warehouseId?: string;
+    search?: string;
+    onlyProtected?: boolean;
+    onlyNewArrivals?: boolean;
+    onlyHighGapRisk?: boolean;
+    includeExcluded?: boolean;
+    includeArchived?: boolean;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.stockHealth) search.set('stockHealth', params.stockHealth);
+    if (params.healthReasonCode) search.set('healthReasonCode', params.healthReasonCode);
+    if (params.strategicRole) search.set('strategicRole', params.strategicRole);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.onlyProtected) search.set('onlyProtected', 'true');
+    if (params.onlyNewArrivals) search.set('onlyNewArrivals', 'true');
+    if (params.onlyHighGapRisk) search.set('onlyHighGapRisk', 'true');
+    if (params.includeExcluded) search.set('includeExcluded', 'true');
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsInventoryHealthResponse>(
+      `/api/analytics/inventory-health${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getAnalyticsMargin: (params: {
+    categoryId?: string;
+    abcRevenueClass?: 'A' | 'B' | 'C';
+    factualReliability?: 'reliable' | 'partial' | 'insufficient_data';
+    estimatedReliability?: 'estimated' | 'insufficient_data';
+    search?: string;
+    includeExcluded?: boolean;
+    includeArchived?: boolean;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.abcRevenueClass) search.set('abcRevenueClass', params.abcRevenueClass);
+    if (params.factualReliability) search.set('factualReliability', params.factualReliability);
+    if (params.estimatedReliability) search.set('estimatedReliability', params.estimatedReliability);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.includeExcluded) search.set('includeExcluded', 'true');
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsMarginResponse>(`/api/analytics/margin${qs ? `?${qs}` : ''}`);
+  },
+
+  getAnalyticsInventoryEconomics: () =>
+    request<AnalyticsInventoryEconomicsResponse>('/api/analytics/inventory-economics'),
+
+  getAnalyticsRfmSummary: () =>
+    request<AnalyticsRfmSummaryResponse>('/api/analytics/rfm/summary'),
+
+  getAnalyticsRfmCustomers: (params: {
+    segment?: RfmSegment;
+    onlyZeroPurchases?: boolean;
+    search?: string;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.segment) search.set('segment', params.segment);
+    if (params.onlyZeroPurchases) search.set('onlyZeroPurchases', 'true');
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsRfmCustomersResponse>(
+      `/api/analytics/rfm/customers${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  recalculateAnalyticsRfm: (body: AnalyticsStage2b42RecalculateBody = {}) =>
+    request<AnalyticsStage2b42RecalculateResponse>('/api/analytics/rfm/recalculate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getAnalyticsForecasts: (params: {
+    entityLevel?: ForecastEntityLevel;
+    entityId?: string;
+    categoryId?: string;
+    horizonMonths?: 1 | 2 | 3;
+    model?: ForecastModel;
+    demandSegment?: DemandSegment;
+    stockHealth?: StockHealthStatus;
+    strategicRole?: StrategicRole;
+    reliabilityStatus?: 'reliable' | 'partial_history' | 'insufficient_data';
+    onlyOverridden?: boolean;
+    onlyFallback?: boolean;
+    search?: string;
+    sortBy?: string;
+    sortDir?: SortDirection;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.entityLevel) search.set('entityLevel', params.entityLevel);
+    if (params.entityId) search.set('entityId', params.entityId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.horizonMonths) search.set('horizonMonths', String(params.horizonMonths));
+    if (params.model) search.set('model', params.model);
+    if (params.demandSegment) search.set('demandSegment', params.demandSegment);
+    if (params.stockHealth) search.set('stockHealth', params.stockHealth);
+    if (params.strategicRole) search.set('strategicRole', params.strategicRole);
+    if (params.reliabilityStatus) search.set('reliabilityStatus', params.reliabilityStatus);
+    if (params.onlyOverridden) search.set('onlyOverridden', 'true');
+    if (params.onlyFallback) search.set('onlyFallback', 'true');
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsForecastsResponse>(`/api/analytics/forecasts${qs ? `?${qs}` : ''}`);
+  },
+
+  overrideAnalyticsForecastModel: (body: ForecastModelOverrideBody) =>
+    request<ForecastModelOverrideResponse>('/api/analytics/forecasts/model-override', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  recalculateAnalyticsForecasts: (body: AnalyticsStage2b42RecalculateBody = {}) =>
+    request<AnalyticsStage2b42RecalculateResponse>('/api/analytics/forecasts/recalculate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getAnalyticsRecommendations: (params: {
+    recType?: RecommendationType;
+    categoryId?: string;
+    stockHealth?: StockHealthStatus;
+    strategicRole?: StrategicRole;
+    reliabilityStatus?: 'reliable' | 'partial_history' | 'insufficient_data';
+    leadTimeDays?: LeadTimeScenarioDays;
+    onlyActionable?: boolean;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.recType) search.set('recType', params.recType);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.stockHealth) search.set('stockHealth', params.stockHealth);
+    if (params.strategicRole) search.set('strategicRole', params.strategicRole);
+    if (params.reliabilityStatus) search.set('reliabilityStatus', params.reliabilityStatus);
+    if (params.leadTimeDays) search.set('leadTimeDays', String(params.leadTimeDays));
+    if (params.onlyActionable) search.set('onlyActionable', 'true');
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<AnalyticsRecommendationsResponse>(
+      `/api/analytics/recommendations${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  submitRecommendationFeedback: (forecastId: string, body: RecommendationFeedbackBody) =>
+    request<RecommendationFeedbackDto>(
+      `/api/analytics/recommendations/${encodeURIComponent(forecastId)}/feedback`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  getRecommendationFeedbackHistory: (params: { productId?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.productId) search.set('productId', params.productId);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: RecommendationFeedbackDto[] }>(
+      `/api/analytics/recommendations/feedback${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getAnalyticsReconciliation: (includeExcluded = false) =>
+    request<AnalyticsReconciliationResponse>(
+      `/api/analytics/reconciliation?includeExcluded=${includeExcluded ? 'true' : 'false'}`,
+    ),
+
+  getAnalyticsMethodologyStatus: () =>
+    request<AnalyticsMethodologyStatusResponse>('/api/analytics/methodology-status'),
+
+  getAnalyticsProductBreakdown: (productId: string) =>
+    request<AnalyticsProductBreakdownResponse>(
+      `/api/analytics/products/${encodeURIComponent(productId)}/breakdown`,
+    ),
 };

@@ -6,6 +6,7 @@ import {
 } from '../../../shared/index.ts';
 import { AppLayout } from '../components/layout/AppLayout.tsx';
 import { PageHeader } from '../components/ui/Primitives.tsx';
+import { AnalyticsPage } from '../pages/AnalyticsPage.tsx';
 import { AuthPage } from '../pages/AuthPage.tsx';
 import { CustomersPage } from '../pages/CustomersPage.tsx';
 import { DocumentsPage } from '../pages/DocumentsPage.tsx';
@@ -13,6 +14,7 @@ import { EmployeesPage } from '../pages/EmployeesPage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
 import { IntegrationsPage } from '../pages/IntegrationsPage.tsx';
 import { InventoryPage } from '../pages/InventoryPage.tsx';
+import { MissedDemandPage } from '../pages/MissedDemandPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
@@ -124,19 +126,23 @@ function ErpShell() {
           />
         );
       case 'products':
-        return <ProductsPage />;
+        return <ProductsPage onNavigate={navigate} />;
       case 'inventory':
         return <InventoryPage onNavigate={navigate} />;
       case 'documents':
         return <DocumentsPage scope="all" onNavigate={navigate} />;
       case 'sales':
         return <DocumentsPage scope="sales" onNavigate={navigate} />;
+      case 'missed-demand':
+        return <MissedDemandPage onNavigate={navigate} />;
       case 'purchases':
         return <DocumentsPage scope="purchases" onNavigate={navigate} />;
       case 'customers':
         return <CustomersPage onNavigate={navigate} />;
       case 'suppliers':
         return <SuppliersPage onNavigate={navigate} />;
+      case 'analytics':
+        return <AnalyticsPage onNavigate={navigate} />;
       case 'integrations':
         return <IntegrationsPage onNavigate={navigate} />;
       case 'employees':

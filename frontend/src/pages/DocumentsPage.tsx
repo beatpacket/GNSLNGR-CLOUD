@@ -282,6 +282,33 @@ function parseSelectedDocumentFromUrl(): { docType: DocumentType; docId: string 
   return null;
 }
 
+function parseDocumentListFiltersFromUrl(): {
+  docType: DocumentType | 'all';
+  productId: string;
+  dateFrom: string;
+  dateTo: string;
+  warehouseId: string;
+} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawDocType = params.get('docType') || 'all';
+    const docType: DocumentType | 'all' = (SUPPORTED_DOCUMENT_TYPES as readonly string[]).includes(
+      rawDocType,
+    )
+      ? (rawDocType as DocumentType)
+      : 'all';
+    return {
+      docType,
+      productId: params.get('product')?.trim() || '',
+      dateFrom: params.get('from')?.trim() || '',
+      dateTo: params.get('to')?.trim() || '',
+      warehouseId: params.get('warehouseId')?.trim() || '',
+    };
+  } catch {
+    return { docType: 'all', productId: '', dateFrom: '', dateTo: '', warehouseId: '' };
+  }
+}
+
 function scopeConfig(scope: DocumentScope): {
   title: string;
   description: string;
@@ -1144,23 +1171,31 @@ export function DocumentsPage({
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
+  const initialFilters = useMemo(() => parseDocumentListFiltersFromUrl(), []);
+
   // Filters
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [docType, setDocType] = useState<DocumentType | 'all'>('all');
+  const [docType, setDocType] = useState<DocumentType | 'all'>(initialFilters.docType);
   const [status, setStatus] = useState<DocumentStatus | 'all'>('all');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [warehouseId, setWarehouseId] = useState(initialFilters.warehouseId);
+  const [productId, setProductId] = useState(initialFilters.productId);
+  const [dateFrom, setDateFrom] = useState(initialFilters.dateFrom);
+  const [dateTo, setDateTo] = useState(initialFilters.dateTo);
   const [sortBy, setSortBy] = useState<DocumentSortBy>('doc_date');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  // Reset filters when switching between /documents, /sales, /purchases
+  // Sync filters when switching between /documents, /sales, /purchases
   useEffect(() => {
-    setDocType('all');
+    const next = parseDocumentListFiltersFromUrl();
+    setDocType(next.docType);
     setStatus('all');
+    setWarehouseId(next.warehouseId);
+    setProductId(next.productId);
+    setDateFrom(next.dateFrom);
+    setDateTo(next.dateTo);
     setPage(1);
     setSelectedDoc(parseSelectedDocumentFromUrl());
   }, [scope]);
@@ -1168,7 +1203,13 @@ export function DocumentsPage({
   // Listen to browser back/forward navigation
   useEffect(() => {
     const onPopState = () => {
+      const next = parseDocumentListFiltersFromUrl();
       setSelectedDoc(parseSelectedDocumentFromUrl());
+      setDocType(next.docType);
+      setWarehouseId(next.warehouseId);
+      setProductId(next.productId);
+      setDateFrom(next.dateFrom);
+      setDateTo(next.dateTo);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -1208,6 +1249,7 @@ export function DocumentsPage({
         docType,
         status,
         warehouseId: warehouseId || undefined,
+        productId: productId || undefined,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
         sortBy,
@@ -1228,6 +1270,7 @@ export function DocumentsPage({
     docType,
     status,
     warehouseId,
+    productId,
     dateFrom,
     dateTo,
     dateRangeInvalid,
@@ -1269,15 +1312,23 @@ export function DocumentsPage({
     setDocType('all');
     setStatus('all');
     setWarehouseId('');
+    setProductId('');
     setDateFrom('');
     setDateTo('');
     setSortBy('doc_date');
     setSortDir('desc');
     setPage(1);
-  }, []);
+    window.history.replaceState({}, '', config.basePath);
+  }, [config.basePath]);
 
   const hasActiveFilters = Boolean(
-    debouncedQuery || docType !== 'all' || status !== 'all' || warehouseId || dateFrom || dateTo,
+    debouncedQuery ||
+      docType !== 'all' ||
+      status !== 'all' ||
+      warehouseId ||
+      productId ||
+      dateFrom ||
+      dateTo,
   );
 
   // Render Operation Detail Card when ?type=...&id=... is active
@@ -1511,6 +1562,25 @@ export function DocumentsPage({
             </div>
           )}
         </div>
+
+        {productId && (
+          <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+            <span className="text-[var(--text-secondary)]">
+              Фильтр по позиции товара (ID: <span className="font-mono">{productId.slice(0, 8)}</span>)
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setProductId('');
+                setPage(1);
+              }}
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Сбросить товар
+            </Button>
+          </div>
+        )}
 
         {dateRangeInvalid && (
           <p className="text-[12px] text-[var(--status-error)]">

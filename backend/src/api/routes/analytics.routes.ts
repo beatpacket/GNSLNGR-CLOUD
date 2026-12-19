@@ -19,6 +19,17 @@ import {
   analyticsMarginQuerySchema,
   analyticsRfmCustomersQuerySchema,
 } from '../../../../shared/analytics-stage2b44.ts';
+import {
+  analyticsForecastsQuerySchema,
+  analyticsRecommendationsQuerySchema,
+  forecastModelOverrideBodySchema,
+  recommendationFeedbackBodySchema,
+  recommendationIdParamSchema,
+} from '../../../../shared/analytics-stage2b45.ts';
+import {
+  ANALYTICS_PRODUCT_ID_PARAM_SCHEMA,
+  analyticsReconciliationQuerySchema,
+} from '../../../../shared/analytics-stage2b47.ts';
 import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import {
   createAnalyticsExclusion,
@@ -28,20 +39,31 @@ import {
   revokeAnalyticsExclusion,
 } from '../../services/analytics.service.ts';
 import {
+  applyForecastModelOverride,
   getAnalyticsAssortment,
   getAnalyticsBasketPairs,
   getAnalyticsBasketSummary,
+  getAnalyticsForecasts,
   getAnalyticsInventoryEconomics,
   getAnalyticsInventoryHealth,
   getAnalyticsMargin,
+  getAnalyticsRecommendations,
   getAnalyticsRfmCustomers,
   getAnalyticsRfmSummary,
   getAnalyticsSalesSummary,
   getAnalyticsSalesTimeseries,
+  getRecommendationFeedbackHistory,
   requestAssortmentRecalculation,
   requestBasketRecalculation,
+  requestForecastRecalculation,
   requestRfmRecalculation,
+  submitRecommendationFeedback,
 } from '../../services/analytics-stage2b42.service.ts';
+import {
+  getAnalyticsMethodologyStatus,
+  getAnalyticsProductBreakdown,
+  getAnalyticsReconciliation,
+} from '../../services/analytics-stage2b47.service.ts';
 import { AppError } from '../../services/auth.service.ts';
 import {
   requireAuth,
@@ -330,3 +352,127 @@ analyticsRouter.post(
   }),
 );
 
+// --- Stage 2B.4.5: Demand Forecasting, Scenario ROP & Advisory Recommendations ---
+analyticsRouter.get(
+  '/forecasts',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsForecastsQuerySchema.parse(req.query);
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsForecasts(query, permissions);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.patch(
+  '/forecasts/model-override',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = forecastModelOverrideBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await applyForecastModelOverride({
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.json(result);
+  }),
+);
+
+analyticsRouter.post(
+  '/forecasts/recalculate',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = analyticsStage2b42RecalculateBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await requestForecastRecalculation({
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.status(202).json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/recommendations',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsRecommendationsQuerySchema.parse(req.query);
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsRecommendations(query, permissions);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/recommendations/feedback',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const productIdRaw = typeof req.query['productId'] === 'string' ? req.query['productId'].trim() : undefined;
+    if (productIdRaw && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productIdRaw)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Некорректный productId');
+    }
+    const limitRaw = req.query['limit'] !== undefined ? Number(req.query['limit']) : undefined;
+    const limit = Number.isFinite(limitRaw) ? limitRaw : undefined;
+    const result = await getRecommendationFeedbackHistory({ productId: productIdRaw, limit });
+    res.json(result);
+  }),
+);
+
+analyticsRouter.post(
+  '/recommendations/:id/feedback',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = recommendationIdParamSchema.parse(req.params);
+    const body = recommendationFeedbackBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await submitRecommendationFeedback({
+      forecastId: id,
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.status(201).json(result);
+  }),
+);
+
+// --- Stage 2B.4.7: Reconciliation, Methodology Status & Product Analytics Breakdown ---
+analyticsRouter.get(
+  '/reconciliation',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsReconciliationQuerySchema.parse(req.query);
+    const result = await getAnalyticsReconciliation(query.includeExcluded);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/methodology-status',
+  requirePermission('analytics.read'),
+  asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+    const result = await getAnalyticsMethodologyStatus();
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/products/:id/breakdown',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = ANALYTICS_PRODUCT_ID_PARAM_SCHEMA.parse(req.params);
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsProductBreakdown(id, permissions);
+    res.json(result);
+  }),
+);

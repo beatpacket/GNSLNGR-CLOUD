@@ -19,7 +19,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.ts';
-import { products } from './catalog.ts';
+import { categories, products } from './catalog.ts';
 import { customers } from './customers.ts';
 import { stockMovements, warehouses } from './inventory.ts';
 import { backgroundJobs } from './jobs.ts';
@@ -644,3 +644,194 @@ export const customerMetrics = pgTable(
     index('idx_customer_metrics_run_recency').on(table.calcRunId, table.recencyDays),
   ],
 );
+
+export const analyticsDemandForecasts = pgTable(
+  'analytics_demand_forecasts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    calcRunId: uuid('calc_run_id')
+      .notNull()
+      .references(() => analyticsCalcRuns.id, { onDelete: 'cascade' }),
+    entityLevel: text('entity_level').notNull(),
+    entityId: text('entity_id').notNull(),
+    horizonMonths: smallint('horizon_months').notNull(),
+    demandSegment: text('demand_segment'),
+    modelRecommended: text('model_recommended'),
+    modelUsed: text('model_used'),
+    modelOverriddenByExpert: boolean('model_overridden_by_expert').notNull().default(false),
+    modelOverrideReason: text('model_override_reason'),
+    fallbackTriggered: boolean('fallback_triggered').notNull().default(false),
+    fallbackReason: text('fallback_reason'),
+    pointForecastQty: numeric('point_forecast_qty', { precision: 14, scale: 3 }),
+    baselineForecastQty: numeric('baseline_forecast_qty', { precision: 14, scale: 3 }),
+    baselineModel: text('baseline_model'),
+    q80Qty: numeric('q80_qty', { precision: 14, scale: 3 }),
+    q90Qty: numeric('q90_qty', { precision: 14, scale: 3 }),
+    q95Qty: numeric('q95_qty', { precision: 14, scale: 3 }),
+    backtestWape: numeric('backtest_wape', { precision: 10, scale: 4 }),
+    backtestMase: numeric('backtest_mase', { precision: 10, scale: 4 }),
+    backtestBias: numeric('backtest_bias', { precision: 10, scale: 4 }),
+    backtestPinball: numeric('backtest_pinball', { precision: 10, scale: 4 }),
+    alternativesComparisonJson: jsonb('alternatives_comparison_json')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    reliabilityStatus: text('reliability_status').notNull(),
+    explanationJson: jsonb('explanation_json').notNull().default(sql`'{}'::jsonb`),
+    ropBlocked: boolean('rop_blocked').notNull().default(false),
+    ropBlockReason: text('rop_block_reason'),
+    assumedLeadTime: boolean('assumed_lead_time').notNull().default(true),
+    serviceLevelTarget: numeric('service_level_target', { precision: 4, scale: 2 }),
+    serviceLevelQuantile: text('service_level_quantile'),
+    serviceLevelReason: text('service_level_reason'),
+    safetyStockQty: numeric('safety_stock_qty', { precision: 14, scale: 3 }),
+    reorderPointQty: numeric('reorder_point_qty', { precision: 14, scale: 3 }),
+    recommendedReorderQty: numeric('recommended_reorder_qty', { precision: 14, scale: 3 }),
+    ropScenariosJson: jsonb('rop_scenarios_json').notNull().default(sql`'[]'::jsonb`),
+    recommendationType: text('recommendation_type'),
+    recommendationPriority: smallint('recommendation_priority').notNull().default(100),
+    recommendationCardJson: jsonb('recommendation_card_json'),
+    bootstrapSeed: integer('bootstrap_seed'),
+    bootstrapAlgorithmVersion: text('bootstrap_algorithm_version'),
+    historyMonthsUsed: smallint('history_months_used').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('uq_analytics_demand_forecasts_run_key').on(
+      table.calcRunId,
+      table.entityLevel,
+      table.entityId,
+      table.horizonMonths,
+    ),
+    index('idx_analytics_demand_forecasts_run_level_h').on(
+      table.calcRunId,
+      table.entityLevel,
+      table.horizonMonths,
+    ),
+    index('idx_analytics_demand_forecasts_run_rec').on(
+      table.calcRunId,
+      table.recommendationType,
+      table.recommendationPriority,
+    ),
+    index('idx_analytics_demand_forecasts_run_entity').on(table.calcRunId, table.entityId),
+    index('idx_analytics_demand_forecasts_run_model').on(table.calcRunId, table.modelUsed),
+  ],
+);
+
+export const analyticsForecastModelOverrides = pgTable(
+  'analytics_forecast_model_overrides',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    entityLevel: text('entity_level').notNull(),
+    entityId: text('entity_id').notNull(),
+    horizonMonths: smallint('horizon_months').notNull(),
+    previousModel: text('previous_model'),
+    overrideModel: text('override_model').notNull(),
+    reason: text('reason').notNull(),
+    overriddenByUserId: uuid('overridden_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    overriddenAt: timestamp('overridden_at', { withTimezone: true }).notNull().defaultNow(),
+    isActive: boolean('is_active').notNull().default(true),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_active_forecast_model_override')
+      .on(table.entityLevel, table.entityId, table.horizonMonths)
+      .where(sql`${table.isActive} = true`),
+    index('idx_forecast_model_override_entity').on(
+      table.entityLevel,
+      table.entityId,
+      desc(table.overriddenAt),
+    ),
+  ],
+);
+
+export const analyticsRecommendationFeedback = pgTable(
+  'analytics_recommendation_feedback',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    calcRunId: uuid('calc_run_id')
+      .notNull()
+      .references(() => analyticsCalcRuns.id, { onDelete: 'cascade' }),
+    forecastId: uuid('forecast_id').references(() => analyticsDemandForecasts.id, {
+      onDelete: 'set null',
+    }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    recType: text('rec_type').notNull(),
+    recommendedActionJson: jsonb('recommended_action_json').notNull(),
+    expertDecision: text('expert_decision').notNull(),
+    expertQty: numeric('expert_qty', { precision: 14, scale: 3 }),
+    reasonCode: text('reason_code').notNull(),
+    comment: text('comment'),
+    decidedByUserId: uuid('decided_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+    postEvalJson: jsonb('post_eval_json'),
+  },
+  (table) => [
+    index('idx_rec_feedback_run_product').on(
+      table.calcRunId,
+      table.productId,
+      desc(table.decidedAt),
+    ),
+    index('idx_rec_feedback_product_time').on(table.productId, desc(table.decidedAt)),
+    index('idx_rec_feedback_forecast').on(table.forecastId),
+  ],
+);
+
+export const unmetDemandEntries = pgTable(
+  'unmet_demand_entries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, { onDelete: 'set null' }),
+    productId: uuid('product_id').references(() => products.id, { onDelete: 'set null' }),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    freeTextQuery: text('free_text_query'),
+    requestedQty: numeric('requested_qty', { precision: 14, scale: 3 }),
+    reasonCode: text('reason_code'),
+    analogOutcome: text('analog_outcome'),
+    offeredProductId: uuid('offered_product_id').references(() => products.id, {
+      onDelete: 'set null',
+    }),
+    channel: text('channel'),
+    comment: text('comment'),
+    estimatedUnitPrice: numeric('estimated_unit_price', { precision: 14, scale: 2 }),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_unmet_demand_requested_qty_positive',
+      sql`${table.requestedQty} IS NULL OR ${table.requestedQty} > 0`,
+    ),
+    check(
+      'chk_unmet_demand_reason_code',
+      sql`${table.reasonCode} IS NULL OR ${table.reasonCode} IN ('out_of_stock', 'not_in_assortment', 'price_too_high', 'wrong_specs', 'waiting_delivery', 'other')`,
+    ),
+    check(
+      'chk_unmet_demand_analog_outcome',
+      sql`${table.analogOutcome} IS NULL OR ${table.analogOutcome} IN ('accepted', 'rejected', 'not_offered', 'unknown')`,
+    ),
+    check(
+      'chk_unmet_demand_channel',
+      sql`${table.channel} IS NULL OR ${table.channel} IN ('retail_store', 'phone', 'online_chat', 'site_search', 'site_notify', 'other')`,
+    ),
+    check(
+      'chk_unmet_demand_estimated_unit_price_positive',
+      sql`${table.estimatedUnitPrice} IS NULL OR ${table.estimatedUnitPrice} > 0`,
+    ),
+    index('idx_unmet_demand_created_at').on(desc(table.createdAt)),
+    index('idx_unmet_demand_product_created').on(table.productId, desc(table.createdAt)),
+    index('idx_unmet_demand_category_created').on(table.categoryId, desc(table.createdAt)),
+    index('idx_unmet_demand_warehouse_created').on(table.warehouseId, desc(table.createdAt)),
+    index('idx_unmet_demand_reason_code').on(table.reasonCode),
+    index('idx_unmet_demand_analog_outcome').on(table.analogOutcome),
+    index('idx_unmet_demand_channel').on(table.channel),
+  ],
+);
+

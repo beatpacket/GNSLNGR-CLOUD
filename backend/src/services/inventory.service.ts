@@ -58,6 +58,7 @@ export async function getInventoryBalancesList(
   const { items, total } = await listFn({
     q: query.q,
     warehouseId: query.warehouseId,
+    productId: query.productId,
     stockState: query.stockState,
     onlyWithDiscrepancies: query.onlyWithDiscrepancies,
     sortBy: query.sortBy,
@@ -79,6 +80,7 @@ export async function getInventoryBalancesList(
     applied: {
       q: query.q ?? null,
       warehouseId: query.warehouseId ?? null,
+      productId: query.productId ?? null,
       stockState: query.stockState,
       onlyWithDiscrepancies: query.onlyWithDiscrepancies,
       sortBy: query.sortBy,

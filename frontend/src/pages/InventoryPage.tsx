@@ -985,6 +985,12 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [balQuery, setBalQuery] = useState('');
   const [balDebouncedQuery, setBalDebouncedQuery] = useState('');
   const [balWarehouseId, setBalWarehouseId] = useState('');
+  const [balProductFilter, setBalProductFilter] = useState<{ id: string; name: string } | null>(
+    () =>
+      initialUrl.tab === 'balances' && initialUrl.productId
+        ? { id: initialUrl.productId, name: 'Выбранный товар' }
+        : null,
+  );
   const [balStockState, setBalStockState] = useState<InventoryStockStateFilter>('all');
   const [balOnlyDiscrepancies, setBalOnlyDiscrepancies] = useState(false);
   const [balSortBy, setBalSortBy] = useState<InventoryBalanceSortBy>('name');
@@ -1044,6 +1050,10 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       const next = readUrlState();
       setActiveTab(next.tab);
       setSelectedBalanceId(next.balanceId);
+      const nextProd = next.productId ? { id: next.productId, name: 'Выбранный товар' } : null;
+      if (next.tab === 'balances') setBalProductFilter(nextProd);
+      if (next.tab === 'movements') setMovProductFilter(nextProd);
+      if (next.tab === 'discrepancies') setDiscProductFilter(nextProd);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -1100,6 +1110,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       const data = await apiClient.getInventoryBalances({
         q: balDebouncedQuery || undefined,
         warehouseId: balWarehouseId || undefined,
+        productId: balProductFilter?.id,
         stockState: balStockState,
         onlyWithDiscrepancies: balOnlyDiscrepancies,
         sortBy: balSortBy,
@@ -1116,6 +1127,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
   }, [
     balDebouncedQuery,
     balWarehouseId,
+    balProductFilter,
     balStockState,
     balOnlyDiscrepancies,
     balSortBy,
@@ -1429,6 +1441,28 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       {/* ================================================================== */}
       {activeTab === 'balances' && (
         <div className="space-y-4">
+          {balProductFilter && (
+            <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px]">
+              <span className="text-[var(--text-secondary)]">
+                Фильтр по товару:{' '}
+                <strong className="font-medium text-[var(--text-primary)]">
+                  {balData?.items[0]?.productName ?? balProductFilter.name}
+                </strong>
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setBalProductFilter(null);
+                  setBalPage(1);
+                }}
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Сбросить товар
+              </Button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 min-w-[240px] max-w-md">
               <Search

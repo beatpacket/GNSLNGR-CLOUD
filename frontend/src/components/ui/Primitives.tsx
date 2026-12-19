@@ -367,17 +367,19 @@ export function StatusText({
   tone,
   children,
 }: {
-  tone: 'ok' | 'warn' | 'error' | 'neutral';
+  tone: 'ok' | 'info' | 'warn' | 'error' | 'neutral';
   children: React.ReactNode;
 }) {
   const colorClass =
     tone === 'ok'
       ? 'text-[var(--status-ok)]'
-      : tone === 'warn'
-        ? 'text-[var(--status-warn)]'
-        : tone === 'error'
-          ? 'text-[var(--status-error)]'
-          : 'text-[var(--text-secondary)]';
+      : tone === 'info'
+        ? 'text-[var(--status-info)]'
+        : tone === 'warn'
+          ? 'text-[var(--status-warn)]'
+          : tone === 'error'
+            ? 'text-[var(--status-error)]'
+            : 'text-[var(--text-secondary)]';
 
   return <span className={`text-[13px] font-medium ${colorClass}`}>{children}</span>;
 }

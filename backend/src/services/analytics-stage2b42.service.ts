@@ -35,6 +35,18 @@ import {
   type AnalyticsRfmSummaryResponse,
   type MarginOverlapValidationDto,
 } from '../../../shared/analytics-stage2b44.ts';
+import {
+  FORECAST_DISCLAIMER,
+  type AnalyticsForecastsQuery,
+  type AnalyticsForecastsResponse,
+  type AnalyticsRecommendationsQuery,
+  type AnalyticsRecommendationsResponse,
+  type ForecastModelOverrideBody,
+  type ForecastModelOverrideResponse,
+  type LeadTimeScenarioDays,
+  type RecommendationFeedbackBody,
+  type RecommendationFeedbackDto,
+} from '../../../shared/analytics-stage2b45.ts';
 import type { PermissionCode } from '../../../shared/rbac.ts';
 import {
   createQueuedFamilyCalcRunAndJob,
@@ -59,6 +71,14 @@ import {
   queryRfmCustomersList,
   queryRfmSummaryFromRun,
 } from '../repositories/analytics-stage2b44.repository.ts';
+import {
+  createForecastModelOverride,
+  createRecommendationFeedback,
+  listRecommendationFeedback,
+  loadForecastConfig,
+  queryForecastsList,
+  queryRecommendationsList,
+} from '../repositories/analytics-stage2b45.repository.ts';
 import { writeAuditLog } from '../repositories/audit.repository.ts';
 import { AppError } from './auth.service.ts';
 
@@ -654,3 +674,243 @@ export async function requestRfmRecalculation(params: {
 
   return result;
 }
+
+// --- Stage 2B.4.5: Demand Forecasting, Scenario ROP & Advisory Recommendations ---
+
+export async function getAnalyticsForecasts(
+  query: AnalyticsForecastsQuery,
+  permissions: readonly PermissionCode[],
+): Promise<AnalyticsForecastsResponse> {
+  const run = await getLatestPublishedCalcRun('stock_forecast');
+  if (!run) {
+    throw new AppError(
+      404,
+      'FORECAST_RUN_NOT_FOUND',
+      'Опубликованный прогноз спроса (stock_forecast) ещё не готов. Запустите POST /api/analytics/forecasts/recalculate.',
+    );
+  }
+  const assortmentRun = await getLatestPublishedCalcRun('abc_xyz');
+  const config = await loadForecastConfig();
+  const costVisible = canViewInventoryCostPrices(permissions);
+
+  const { summary, items, total } = await queryForecastsList({
+    calcRunId: run.id,
+    assortmentRunId: assortmentRun?.id ?? null,
+    query,
+  });
+
+  return {
+    meta: buildMeta(run),
+    disclaimer: FORECAST_DISCLAIMER,
+    costVisible,
+    forecastParams: config.params,
+    summary,
+    items,
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / query.pageSize) : 0,
+    },
+    applied: {
+      entityLevel: query.entityLevel ?? null,
+      entityId: query.entityId ?? null,
+      categoryId: query.categoryId ?? null,
+      horizonMonths: query.horizonMonths ?? null,
+      model: query.model ?? null,
+      demandSegment: query.demandSegment ?? null,
+      stockHealth: query.stockHealth ?? null,
+      strategicRole: query.strategicRole ?? null,
+      reliabilityStatus: query.reliabilityStatus ?? null,
+      onlyOverridden: query.onlyOverridden,
+      onlyFallback: query.onlyFallback,
+      search: query.search ?? null,
+      sortBy: query.sortBy,
+      sortDir: query.sortDir,
+    },
+  };
+}
+
+export async function applyForecastModelOverride(params: {
+  body: ForecastModelOverrideBody;
+  actorUserId: string;
+  requestId?: string;
+}): Promise<ForecastModelOverrideResponse> {
+  const run = await getLatestPublishedCalcRun('stock_forecast');
+  if (!run) {
+    throw new AppError(
+      404,
+      'FORECAST_RUN_NOT_FOUND',
+      'Опубликованный прогноз спроса (stock_forecast) не найден.',
+    );
+  }
+
+  const result = await createForecastModelOverride({
+    calcRunId: run.id,
+    body: params.body,
+    actorUserId: params.actorUserId,
+  });
+
+  if (!result.found || !result.override) {
+    throw new AppError(
+      404,
+      'FORECAST_ENTITY_NOT_FOUND',
+      'Указанная сущность и горизонт не найдены в опубликованном прогнозе.',
+    );
+  }
+
+  await writeAuditLog({
+    actorUserId: params.actorUserId,
+    source: 'api',
+    action: 'analytics.forecast_model_overridden',
+    entityType: 'analytics_forecast_model_override',
+    entityId: result.override.id,
+    oldValues: { model: result.previousModel },
+    newValues: {
+      entityLevel: params.body.entityLevel,
+      entityId: params.body.entityId,
+      horizonMonths: params.body.horizonMonths,
+      overrideModel: params.body.model,
+      reason: params.body.reason,
+    },
+    result: 'success',
+    requestId: params.requestId,
+  });
+
+  return {
+    override: result.override,
+    note: 'Переопределение сохранено в неизменяемом журнале. Исходный снимок прогноза не изменён; новое правило применяется при чтении и последующих пересчётах.',
+  };
+}
+
+export async function getAnalyticsRecommendations(
+  query: AnalyticsRecommendationsQuery,
+  permissions: readonly PermissionCode[],
+): Promise<AnalyticsRecommendationsResponse> {
+  const run = await getLatestPublishedCalcRun('stock_forecast');
+  if (!run) {
+    throw new AppError(
+      404,
+      'FORECAST_RUN_NOT_FOUND',
+      'Опубликованные рекомендации (stock_forecast) ещё не готовы. Запустите POST /api/analytics/forecasts/recalculate.',
+    );
+  }
+  const assortmentRun = await getLatestPublishedCalcRun('abc_xyz');
+  const costVisible = canViewInventoryCostPrices(permissions);
+
+  const { summary, items, total } = await queryRecommendationsList({
+    calcRunId: run.id,
+    assortmentRunId: assortmentRun?.id ?? null,
+    query,
+    costVisible,
+  });
+
+  return {
+    meta: buildMeta(run),
+    disclaimer: FORECAST_DISCLAIMER,
+    costVisible,
+    selectedLeadTimeDays: query.leadTimeDays as LeadTimeScenarioDays,
+    summary,
+    items,
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / query.pageSize) : 0,
+    },
+    applied: {
+      recType: query.recType ?? null,
+      categoryId: query.categoryId ?? null,
+      stockHealth: query.stockHealth ?? null,
+      strategicRole: query.strategicRole ?? null,
+      reliabilityStatus: query.reliabilityStatus ?? null,
+      leadTimeDays: query.leadTimeDays as LeadTimeScenarioDays,
+      onlyActionable: query.onlyActionable,
+      search: query.search ?? null,
+    },
+  };
+}
+
+export async function submitRecommendationFeedback(params: {
+  forecastId: string;
+  body: RecommendationFeedbackBody;
+  actorUserId: string;
+  requestId?: string;
+}): Promise<{ feedback: RecommendationFeedbackDto }> {
+  const result = await createRecommendationFeedback({
+    forecastId: params.forecastId,
+    body: params.body,
+    actorUserId: params.actorUserId,
+  });
+
+  if (!result.found || !result.feedback) {
+    throw new AppError(
+      404,
+      'RECOMMENDATION_NOT_FOUND',
+      'Консультативная рекомендация с указанным идентификатором не найдена.',
+    );
+  }
+
+  await writeAuditLog({
+    actorUserId: params.actorUserId,
+    source: 'api',
+    action: 'analytics.recommendation_feedback_recorded',
+    entityType: 'analytics_recommendation_feedback',
+    entityId: result.feedback.id,
+    newValues: {
+      forecastId: params.forecastId,
+      productId: result.feedback.productId,
+      recType: result.feedback.recType,
+      expertDecision: params.body.expertDecision,
+      expertQty: params.body.expertQty ?? null,
+      reasonCode: params.body.reasonCode,
+      comment: params.body.comment ?? null,
+    },
+    result: 'success',
+    requestId: params.requestId,
+  });
+
+  return { feedback: result.feedback };
+}
+
+export async function getRecommendationFeedbackHistory(params: {
+  productId?: string;
+  limit?: number;
+}): Promise<{ items: RecommendationFeedbackDto[] }> {
+  const items = await listRecommendationFeedback(params);
+  return { items };
+}
+
+export async function requestForecastRecalculation(params: {
+  body: AnalyticsStage2b42RecalculateBody;
+  actorUserId: string;
+  requestId?: string;
+}): Promise<AnalyticsStage2b42RecalculateResponse> {
+  const result = await createQueuedFamilyCalcRunAndJob({
+    metricFamily: 'stock_forecast',
+    windowStart: null,
+    windowEnd: null,
+    requestedByUserId: params.actorUserId,
+    reason: params.body.reason,
+  });
+
+  await writeAuditLog({
+    actorUserId: params.actorUserId,
+    source: 'api',
+    action: result.deduplicated
+      ? 'analytics.forecast_recalculate_deduplicated'
+      : 'analytics.forecast_recalculate_requested',
+    entityType: 'analytics_calc_run',
+    entityId: result.run.id,
+    newValues: {
+      jobId: result.jobId,
+      deduplicated: result.deduplicated,
+      reason: params.body.reason ?? null,
+    },
+    result: 'success',
+    requestId: params.requestId,
+  });
+
+  return result;
+}
+

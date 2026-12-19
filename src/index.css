@@ -47,6 +47,7 @@
 
   /* Semantic Status (data-state only) */
   --status-ok: #1f7a4c;
+  --status-info: #1d5fa7;
   --status-warn: #9a6700;
   --status-error: #c23028;
 
@@ -111,6 +112,7 @@
 
   /* Semantic Status (data-state only) */
   --status-ok: #52b788;
+  --status-info: #6ea8fe;
   --status-warn: #e0a938;
   --status-error: #ef6c70;
 }

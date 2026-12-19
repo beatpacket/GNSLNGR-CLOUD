@@ -531,6 +531,7 @@ export interface InventoryBalancesListResponse {
   applied: {
     q: string | null;
     warehouseId: string | null;
+    productId?: string | null;
     stockState: InventoryStockStateFilter;
     onlyWithDiscrepancies: boolean;
     sortBy: InventoryBalanceSortBy;
@@ -784,6 +785,7 @@ export interface DocumentsListResponse {
     docType: DocumentType | 'all';
     status: DocumentStatus | 'all';
     warehouseId: string | null;
+    productId?: string | null;
     dateFrom: string | null;
     dateTo: string | null;
     sortBy: DocumentSortBy;

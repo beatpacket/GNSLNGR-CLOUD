@@ -95,6 +95,7 @@ const optionalBooleanQuery = z
 export const inventoryBalancesQuerySchema = z.object({
   q: optionalTrimmedSearch,
   warehouseId: optionalUuidField('Некорректный идентификатор склада'),
+  productId: optionalUuidField('Некорректный идентификатор товара'),
   stockState: z
     .enum(['all', 'in_stock', 'zero', 'negative', 'unknown', 'mismatch'])
     .default('all'),
@@ -173,6 +174,7 @@ export const documentsRegistryQuerySchema = z
       .default('all'),
     status: z.enum(['all', 'draft', 'pending_review', 'posted', 'cancelled']).default('all'),
     warehouseId: optionalUuidField('Некорректный идентификатор склада'),
+    productId: optionalUuidField('Некорректный идентификатор товара'),
     dateFrom: optionalIsoDateField('Некорректная дата начала периода (ожидается ГГГГ-ММ-ДД)'),
     dateTo: optionalIsoDateField('Некорректная дата окончания периода (ожидается ГГГГ-ММ-ДД)'),
     sortBy: z.enum(['doc_date', 'doc_number', 'total_amount']).default('doc_date'),

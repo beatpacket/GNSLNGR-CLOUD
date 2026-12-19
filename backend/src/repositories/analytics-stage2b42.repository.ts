@@ -36,6 +36,7 @@ import {
   ANALYTICS_RFM_JOB_TYPE,
   type MarginOverlapValidationDto,
 } from '../../../shared/analytics-stage2b44.ts';
+import { ANALYTICS_FORECAST_JOB_TYPE } from '../../../shared/analytics-stage2b45.ts';
 import {
   aggregateMultiWarehouseBalances,
   classifyStockHealth,
@@ -56,6 +57,7 @@ import {
   loadDualMarginInputsForWindow,
   loadMarginConfig,
 } from './analytics-stage2b44.repository.ts';
+import { DEFAULT_FORECAST_FORMULA_VERSION } from './analytics-stage2b45.repository.ts';
 
 export const DEFAULT_ASSORTMENT_FORMULA_VERSION = 'stage2b42_v1';
 export const DEFAULT_BASKET_FORMULA_VERSION = 'stage2b42_v1';
@@ -399,7 +401,7 @@ export async function loadAnalyticsBasketSettings(
 }
 
 export async function createQueuedFamilyCalcRunAndJob(params: {
-  metricFamily: 'abc_xyz' | 'product_relations' | 'customer_metrics';
+  metricFamily: 'abc_xyz' | 'product_relations' | 'customer_metrics' | 'stock_forecast';
   windowStart?: string | null;
   windowEnd?: string | null;
   requestedByUserId: string;
@@ -412,14 +414,18 @@ export async function createQueuedFamilyCalcRunAndJob(params: {
       ? ANALYTICS_ASSORTMENT_JOB_TYPE
       : params.metricFamily === 'product_relations'
         ? ANALYTICS_BASKET_JOB_TYPE
-        : ANALYTICS_RFM_JOB_TYPE;
+        : params.metricFamily === 'stock_forecast'
+          ? ANALYTICS_FORECAST_JOB_TYPE
+          : ANALYTICS_RFM_JOB_TYPE;
   const dedupKey = `${jobType}:${params.windowStart ?? 'auto'}:${params.windowEnd ?? 'auto'}`;
   const formulaVersion =
     params.metricFamily === 'abc_xyz'
       ? DEFAULT_ASSORTMENT_FORMULA_VERSION
       : params.metricFamily === 'product_relations'
         ? DEFAULT_BASKET_FORMULA_VERSION
-        : DEFAULT_RFM_FORMULA_VERSION;
+        : params.metricFamily === 'stock_forecast'
+          ? DEFAULT_FORECAST_FORMULA_VERSION
+          : DEFAULT_RFM_FORMULA_VERSION;
   const sourceTables =
     params.metricFamily === 'abc_xyz'
       ? [
@@ -447,15 +453,24 @@ export async function createQueuedFamilyCalcRunAndJob(params: {
             'inventory_balances',
             'analytics_excluded_documents',
           ]
-        : [
-            'customers',
-            'sales',
-            'sale_items',
-            'returns',
-            'return_items',
-            'stock_snapshots',
-            'analytics_excluded_documents',
-          ];
+        : params.metricFamily === 'stock_forecast'
+          ? [
+              'analytics_daily_product_metrics',
+              'analytics_assortment_snapshots',
+              'analytics_forecast_model_overrides',
+              'products',
+              'categories',
+              'inventory_discrepancies',
+            ]
+          : [
+              'customers',
+              'sales',
+              'sale_items',
+              'returns',
+              'return_items',
+              'stock_snapshots',
+              'analytics_excluded_documents',
+            ];
 
   const client = await pool.connect();
   try {

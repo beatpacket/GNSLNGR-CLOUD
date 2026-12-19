@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -11,6 +12,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { UNMET_DEMAND_WRITE_ROLES } from '../../../shared/analytics-stage2b46.ts';
 import type {
   CatalogCategoryOption,
   CatalogFiltersResponse,
@@ -40,6 +42,7 @@ import {
   TableHeadCell,
   TableRow,
 } from '../components/ui/Primitives.tsx';
+import { useAuth } from '../app/AuthContext.tsx';
 import { apiClient } from '../services/api.ts';
 
 const INT_FORMATTER = new Intl.NumberFormat('ru-RU');
@@ -213,10 +216,16 @@ function ProductThumb({
 function ProductDetailView({
   productId,
   onBack,
+  onNavigate,
 }: {
   productId: string;
   onBack: () => void;
+  onNavigate?: (path: string) => void;
 }) {
+  const { user } = useAuth();
+  const canCreateMissedDemand = Boolean(
+    user?.roles.some((r) => UNMET_DEMAND_WRITE_ROLES.includes(r.code)),
+  );
   const [detail, setDetail] = useState<CatalogProductDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -291,13 +300,29 @@ function ProductDetailView({
           <ArrowLeft className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
           <span>К списку товаров</span>
         </Button>
-        <Button size="sm" variant="ghost" disabled={loading} onClick={() => void loadDetail()}>
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
-            strokeWidth={ICON_STROKE}
-          />
-          <span>Обновить</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {detail && onNavigate && canCreateMissedDemand && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const qs = new URLSearchParams({ productId: detail.id });
+                if (detail.category?.id) qs.set('categoryId', detail.category.id);
+                onNavigate(`/missed-demand?${qs.toString()}`);
+              }}
+            >
+              <AlertCircle className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              <span>Зафиксировать упущенный спрос</span>
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" disabled={loading} onClick={() => void loadDetail()}>
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              strokeWidth={ICON_STROKE}
+            />
+            <span>Обновить</span>
+          </Button>
+        </div>
       </div>
 
       {loading && !detail && (
@@ -645,7 +670,20 @@ function readProductIdFromUrl(): string | null {
   }
 }
 
-export function ProductsPage() {
+function readCategoryIdFromUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('categoryId')?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+export function ProductsPage({
+  onNavigate,
+}: {
+  onNavigate?: (path: string) => void;
+} = {}) {
   const [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
     readProductIdFromUrl(),
   );
@@ -654,7 +692,7 @@ export function ProductsPage() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [status, setStatus] = useState<CatalogStatusFilter>('active');
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState<string>(() => readCategoryIdFromUrl());
   const [tagId, setTagId] = useState('');
   const [sortBy, setSortBy] = useState<CatalogSortBy>('name');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
@@ -667,10 +705,11 @@ export function ProductsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync browser Back/Forward for ?product=<id>
+  // Sync browser Back/Forward for ?product=<id> and ?categoryId=<id>
   useEffect(() => {
     const onPopState = () => {
       setSelectedProductId(readProductIdFromUrl());
+      setCategoryId(readCategoryIdFromUrl());
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -772,7 +811,13 @@ export function ProductsPage() {
   };
 
   if (selectedProductId) {
-    return <ProductDetailView productId={selectedProductId} onBack={closeProduct} />;
+    return (
+      <ProductDetailView
+        productId={selectedProductId}
+        onBack={closeProduct}
+        onNavigate={onNavigate}
+      />
+    );
   }
 
   const total = listData?.pagination.total ?? 0;

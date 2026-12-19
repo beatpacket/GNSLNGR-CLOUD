@@ -317,6 +317,7 @@ export async function getInventorySummaryData(): Promise<InventorySummaryRespons
 export interface ListInventoryBalancesRepoParams {
   q?: string;
   warehouseId?: string;
+  productId?: string;
   stockState: InventoryStockStateFilter;
   onlyWithDiscrepancies: boolean;
   sortBy: InventoryBalanceSortBy;
@@ -364,6 +365,10 @@ export async function listInventoryBalances(
 
   if (params.warehouseId) {
     conditions.push(sql`ib.warehouse_id = ${params.warehouseId}::uuid`);
+  }
+
+  if (params.productId) {
+    conditions.push(sql`ib.product_id = ${params.productId}::uuid`);
   }
 
   switch (params.stockState) {

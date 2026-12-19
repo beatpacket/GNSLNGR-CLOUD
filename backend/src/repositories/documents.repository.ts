@@ -34,6 +34,7 @@ export interface ListDocumentsParams {
   docType: DocumentType | 'all';
   status: DocumentStatus | 'all';
   warehouseId?: string;
+  productId?: string;
   dateFrom?: string;
   dateTo?: string;
   sortBy: DocumentSortBy;
@@ -242,6 +243,25 @@ export async function listDocumentsRegistry(
 
   if (params.warehouseId) {
     conditions.push(sql`v.warehouse_id = ${params.warehouseId}::uuid`);
+  }
+
+  if (params.productId) {
+    conditions.push(
+      sql`(
+        (v.doc_type = 'sale' AND EXISTS (
+          SELECT 1 FROM sale_items si WHERE si.sale_id = v.doc_id AND si.product_id = ${params.productId}::uuid
+        ))
+        OR (v.doc_type = 'purchase_receipt' AND EXISTS (
+          SELECT 1 FROM purchase_receipt_items pri WHERE pri.receipt_id = v.doc_id AND pri.product_id = ${params.productId}::uuid
+        ))
+        OR (v.doc_type = 'return' AND EXISTS (
+          SELECT 1 FROM return_items ri WHERE ri.return_id = v.doc_id AND ri.product_id = ${params.productId}::uuid
+        ))
+        OR (v.doc_type = 'stock_adjustment' AND EXISTS (
+          SELECT 1 FROM stock_adjustment_items sai WHERE sai.adjustment_id = v.doc_id AND sai.product_id = ${params.productId}::uuid
+        ))
+      )`,
+    );
   }
 
   if (params.dateFrom) {
