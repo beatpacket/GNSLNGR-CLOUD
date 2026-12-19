@@ -10,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -19,6 +20,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.ts';
 import { products } from './catalog.ts';
+import { customers } from './customers.ts';
 import { stockMovements, warehouses } from './inventory.ts';
 import { backgroundJobs } from './jobs.ts';
 
@@ -379,6 +381,68 @@ export const analyticsAssortmentSnapshots = pgTable(
     suggestedRoleReason: text('suggested_role_reason'),
     reliabilityStatus: text('reliability_status').notNull(),
     metricsBreakdown: jsonb('metrics_breakdown').notNull().default(sql`'{}'::jsonb`),
+    stockHealth: text('stock_health'),
+    healthReasonCode: text('health_reason_code'),
+    healthReasonDetails: jsonb('health_reason_details').notNull().default(sql`'{}'::jsonb`),
+    isNewArrivalProtected: boolean('is_new_arrival_protected').notNull().default(false),
+    currentPhysicalQty: numeric('current_physical_qty', { precision: 14, scale: 3 }),
+    currentReservedQty: numeric('current_reserved_qty', { precision: 14, scale: 3 }),
+    currentAvailableQty: numeric('current_available_qty', { precision: 14, scale: 3 }),
+    stockSyncStatus: text('stock_sync_status'),
+    inStockDays: integer('in_stock_days'),
+    oosDays: integer('oos_days'),
+    unknownStockDays: integer('unknown_stock_days'),
+    inStockRatio: numeric('in_stock_ratio', { precision: 6, scale: 4 }),
+    avgDailySalesOos: numeric('avg_daily_sales_oos', { precision: 14, scale: 4 }),
+    avgConfirmedStock: numeric('avg_confirmed_stock', { precision: 14, scale: 3 }),
+    daysOfStockLeft: numeric('days_of_stock_left', { precision: 10, scale: 2 }),
+    monthsOfStockCoverage: numeric('months_of_stock_coverage', { precision: 10, scale: 2 }),
+    turnoverDays: numeric('turnover_days', { precision: 10, scale: 2 }),
+    lastSaleDate: date('last_sale_date'),
+    lastMovementDate: date('last_movement_date'),
+    lastInflowDate: date('last_inflow_date'),
+    daysWithoutSales: integer('days_without_sales'),
+    daysWithoutMovements: integer('days_without_movements'),
+    daysSinceLastInflow: integer('days_since_last_inflow'),
+    sold180dQty: numeric('sold_180d_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+    stockValuePurchase: numeric('stock_value_purchase', { precision: 14, scale: 2 }),
+    stockValuePurchaseSource: text('stock_value_purchase_source'),
+    stockValueRetail: numeric('stock_value_retail', { precision: 14, scale: 2 }),
+    // Stage 2B.4.4 dual-contour margin & inventory economics columns
+    knownCostQty: numeric('known_cost_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+    qtyCostCoveragePct: numeric('qty_cost_coverage_pct', { precision: 5, scale: 2 })
+      .notNull()
+      .default('0'),
+    factualMarginPct: numeric('factual_margin_pct', { precision: 8, scale: 2 }),
+    factualMarkupPct: numeric('factual_markup_pct', { precision: 8, scale: 2 }),
+    factualMarginReliability: text('factual_margin_reliability'),
+    estimatedCoveredRevenue: numeric('estimated_covered_revenue', { precision: 14, scale: 2 })
+      .notNull()
+      .default('0'),
+    estimatedCoveredQty: numeric('estimated_covered_qty', { precision: 14, scale: 3 })
+      .notNull()
+      .default('0'),
+    estimatedCogsByPurchase: numeric('estimated_cogs_by_purchase', { precision: 14, scale: 2 }),
+    estimatedReturnsCogs: numeric('estimated_returns_cogs', { precision: 14, scale: 2 }),
+    estimatedGrossProfitByPurchase: numeric('estimated_gross_profit_by_purchase', {
+      precision: 14,
+      scale: 2,
+    }),
+    estimatedCostCoveragePct: numeric('estimated_cost_coverage_pct', { precision: 5, scale: 2 })
+      .notNull()
+      .default('0'),
+    estimatedQtyCostCoveragePct: numeric('estimated_qty_cost_coverage_pct', {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default('0'),
+    estimatedMarginPct: numeric('estimated_margin_pct', { precision: 8, scale: 2 }),
+    estimatedMarkupPct: numeric('estimated_markup_pct', { precision: 8, scale: 2 }),
+    estimatedMarginTag: text('estimated_margin_tag'),
+    estimatedMarginReliability: text('estimated_margin_reliability'),
+    gmroiFactual: numeric('gmroi_factual', { precision: 10, scale: 2 }),
+    gmroiEstimated: numeric('gmroi_estimated', { precision: 10, scale: 2 }),
   },
   (table) => [
     unique('uq_analytics_assortment_snapshots_run_key').on(
@@ -418,6 +482,14 @@ export const analyticsAssortmentSnapshots = pgTable(
       'chk_analytics_assortment_reliability',
       sql`${table.reliabilityStatus} IN ('reliable', 'partial_history', 'insufficient_data')`,
     ),
+    check(
+      'chk_analytics_assortment_stock_health',
+      sql`${table.stockHealth} IS NULL OR ${table.stockHealth} IN ('insufficient_data', 'deficit', 'low', 'optimal', 'excess', 'slow_moving', 'dead_stock')`,
+    ),
+    check(
+      'chk_analytics_assortment_stock_val_source',
+      sql`${table.stockValuePurchaseSource} IS NULL OR ${table.stockValuePurchaseSource} IN ('products.last_purchase_price', 'products.last_cost', 'missing')`,
+    ),
     index('idx_analytics_assortment_run_abc_xyz').on(
       table.calcRunId,
       table.abcRevenueClass,
@@ -426,6 +498,28 @@ export const analyticsAssortmentSnapshots = pgTable(
     index('idx_analytics_assortment_run_role').on(table.calcRunId, table.strategicRole),
     index('idx_analytics_assortment_run_pattern').on(table.calcRunId, table.demandPattern),
     index('idx_analytics_assortment_run_product').on(table.calcRunId, table.productId),
+    check(
+      'chk_analytics_assortment_factual_margin_rel',
+      sql`${table.factualMarginReliability} IS NULL OR ${table.factualMarginReliability} IN ('reliable', 'partial', 'insufficient_data')`,
+    ),
+    check(
+      'chk_analytics_assortment_estimated_margin_tag',
+      sql`${table.estimatedMarginTag} IS NULL OR ${table.estimatedMarginTag} = 'estimated_not_accounting'`,
+    ),
+    check(
+      'chk_analytics_assortment_estimated_margin_rel',
+      sql`${table.estimatedMarginReliability} IS NULL OR ${table.estimatedMarginReliability} IN ('estimated', 'insufficient_data')`,
+    ),
+    index('idx_analytics_assortment_run_stock_health').on(table.calcRunId, table.stockHealth),
+    index('idx_analytics_assortment_run_health_reason').on(table.calcRunId, table.healthReasonCode),
+    index('idx_analytics_assortment_run_factual_rel').on(
+      table.calcRunId,
+      table.factualMarginReliability,
+    ),
+    index('idx_analytics_assortment_run_est_rel').on(
+      table.calcRunId,
+      table.estimatedMarginReliability,
+    ),
   ],
 );
 
@@ -499,5 +593,54 @@ export const analyticsBasketPairs = pgTable(
       table.companionInStockNow,
       desc(table.lift),
     ),
+  ],
+);
+
+export const customerMetrics = pgTable(
+  'customer_metrics',
+  {
+    calcRunId: uuid('calc_run_id')
+      .notNull()
+      .references(() => analyticsCalcRuns.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    firstPurchaseAt: timestamp('first_purchase_at', { withTimezone: true }),
+    lastPurchaseAt: timestamp('last_purchase_at', { withTimezone: true }),
+    recencyDays: integer('recency_days'),
+    purchasesCount: integer('purchases_count').notNull().default(0),
+    grossSpent: numeric('gross_spent', { precision: 14, scale: 2 }).notNull().default('0'),
+    returnsCount: integer('returns_count').notNull().default(0),
+    returnsAmount: numeric('returns_amount', { precision: 14, scale: 2 }).notNull().default('0'),
+    netSpent: numeric('net_spent', { precision: 14, scale: 2 }).notNull().default('0'),
+    avgCheck: numeric('avg_check', { precision: 14, scale: 2 }),
+    rScore: smallint('r_score'),
+    fScore: smallint('f_score'),
+    mScore: smallint('m_score'),
+    rfmSegment: text('rfm_segment'),
+    reliabilityStatus: text('reliability_status').notNull(),
+    limitationsNote: text('limitations_note'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.calcRunId, table.customerId] }),
+    check(
+      'chk_customer_metrics_rfm_segment',
+      sql`${table.rfmSegment} IS NULL OR ${table.rfmSegment} IN ('valuable', 'loyal', 'new', 'one_time', 'inactive', 'lost')`,
+    ),
+    check(
+      'chk_customer_metrics_reliability',
+      sql`${table.reliabilityStatus} IN ('reliable', 'partial_history', 'insufficient_data')`,
+    ),
+    check(
+      'chk_customer_metrics_scores',
+      sql`(${table.rScore} IS NULL OR (${table.rScore} BETWEEN 1 AND 5)) AND (${table.fScore} IS NULL OR (${table.fScore} BETWEEN 1 AND 5)) AND (${table.mScore} IS NULL OR (${table.mScore} BETWEEN 1 AND 5))`,
+    ),
+    check(
+      'chk_customer_metrics_f0_nulls',
+      sql`${table.purchasesCount} > 0 OR (${table.rfmSegment} IS NULL AND ${table.avgCheck} IS NULL AND ${table.rScore} IS NULL AND ${table.fScore} IS NULL AND ${table.mScore} IS NULL)`,
+    ),
+    index('idx_customer_metrics_run_segment').on(table.calcRunId, table.rfmSegment),
+    index('idx_customer_metrics_run_net_spent').on(table.calcRunId, desc(table.netSpent)),
+    index('idx_customer_metrics_run_recency').on(table.calcRunId, table.recencyDays),
   ],
 );

@@ -19,6 +19,24 @@ import {
   type UpdateStrategicRoleResponse,
 } from '../../../shared/analytics-stage2b42.ts';
 import {
+  STOCK_HEALTH_DISCLAIMER,
+  type AnalyticsInventoryHealthQuery,
+  type AnalyticsInventoryHealthResponse,
+} from '../../../shared/analytics-stage2b43.ts';
+import {
+  INVENTORY_ECONOMICS_DISCLAIMER,
+  MARGIN_DISCLAIMER,
+  RFM_PARTIAL_HISTORY_DISCLAIMER,
+  type AnalyticsInventoryEconomicsResponse,
+  type AnalyticsMarginQuery,
+  type AnalyticsMarginResponse,
+  type AnalyticsRfmCustomersQuery,
+  type AnalyticsRfmCustomersResponse,
+  type AnalyticsRfmSummaryResponse,
+  type MarginOverlapValidationDto,
+} from '../../../shared/analytics-stage2b44.ts';
+import type { PermissionCode } from '../../../shared/rbac.ts';
+import {
   createQueuedFamilyCalcRunAndJob,
   getLatestPublishedCalcRun,
   getPreviousPeriodRange,
@@ -30,6 +48,17 @@ import {
   querySalesTotalsForRange,
   updateProductStrategicRoleTx,
 } from '../repositories/analytics-stage2b42.repository.ts';
+import {
+  loadStockHealthConfig,
+  queryInventoryHealthOverviewAndList,
+} from '../repositories/analytics-stage2b43.repository.ts';
+import {
+  loadMarginConfig,
+  queryInventoryEconomicsReport,
+  queryMarginReport,
+  queryRfmCustomersList,
+  queryRfmSummaryFromRun,
+} from '../repositories/analytics-stage2b44.repository.ts';
 import { writeAuditLog } from '../repositories/audit.repository.ts';
 import { AppError } from './auth.service.ts';
 
@@ -394,4 +423,234 @@ export async function getProductStrategicRoleHistory(
     throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Товар не найден');
   }
   return { items: result.items };
+}
+
+/**
+ * Strict Stage 2B.4.3 cost visibility check for inventory health valuation:
+ * requires explicit purchases.read or finance.read permission so purchase prices
+ * are never leaked to roles with analytics.read alone.
+ */
+export function canViewInventoryCostPrices(permissions: readonly PermissionCode[]): boolean {
+  return permissions.includes('purchases.read') || permissions.includes('finance.read');
+}
+
+export async function getAnalyticsInventoryHealth(
+  query: AnalyticsInventoryHealthQuery,
+  permissions: readonly PermissionCode[],
+): Promise<AnalyticsInventoryHealthResponse> {
+  const run = await getLatestPublishedCalcRun('abc_xyz');
+  if (!run) {
+    throw new AppError(
+      404,
+      'INVENTORY_HEALTH_RUN_NOT_FOUND',
+      'Опубликованный расчёт здоровья запасов (abc_xyz) ещё не готов. Запустите POST /api/analytics/assortment/recalculate.',
+    );
+  }
+
+  const costVisible = canViewInventoryCostPrices(permissions);
+  const { thresholds } = await loadStockHealthConfig();
+  const baselineDateRaw = run.paramsSnapshot['baselineDate'];
+  const baselineDate = typeof baselineDateRaw === 'string' ? baselineDateRaw : null;
+
+  const { summary, items, total } = await queryInventoryHealthOverviewAndList({
+    calcRunId: run.id,
+    query,
+    costVisible,
+    baselineDate,
+    thresholds,
+  });
+
+  return {
+    meta: buildMeta(run),
+    disclaimer: STOCK_HEALTH_DISCLAIMER,
+    thresholds,
+    costVisible,
+    summary,
+    items,
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / query.pageSize) : 0,
+    },
+    applied: {
+      stockHealth: query.stockHealth ?? null,
+      healthReasonCode: query.healthReasonCode ?? null,
+      strategicRole: query.strategicRole ?? null,
+      categoryId: query.categoryId ?? null,
+      warehouseId: query.warehouseId ?? null,
+      search: query.search ?? null,
+      onlyProtected: query.onlyProtected,
+      onlyNewArrivals: query.onlyNewArrivals,
+      onlyHighGapRisk: query.onlyHighGapRisk,
+      includeExcluded: query.includeExcluded,
+      includeArchived: query.includeArchived,
+      sortBy: query.sortBy,
+      sortDir: query.sortDir,
+    },
+  };
+}
+
+// --- Stage 2B.4.4: Dual-contour Margin, Inventory Economics & RFM ---
+
+export async function getAnalyticsMargin(
+  query: AnalyticsMarginQuery,
+  permissions: readonly PermissionCode[],
+): Promise<AnalyticsMarginResponse> {
+  const run = await getLatestPublishedCalcRun('abc_xyz');
+  if (!run) {
+    throw new AppError(
+      404,
+      'MARGIN_RUN_NOT_FOUND',
+      'Опубликованный расчёт маржинальности (abc_xyz) ещё не готов. Запустите POST /api/analytics/assortment/recalculate.',
+    );
+  }
+
+  const costVisible = canViewInventoryCostPrices(permissions);
+  const { thresholds } = await loadMarginConfig();
+  const rawOverlap = run.paramsSnapshot['overlapValidation'];
+  const overlapValidation =
+    rawOverlap && typeof rawOverlap === 'object'
+      ? (rawOverlap as MarginOverlapValidationDto)
+      : null;
+
+  const report = await queryMarginReport({
+    calcRunId: run.id,
+    query,
+    costVisible,
+    thresholds,
+    overlapValidation,
+  });
+
+  return {
+    meta: buildMeta(run),
+    disclaimer: MARGIN_DISCLAIMER,
+    ...report,
+    applied: {
+      categoryId: query.categoryId ?? null,
+      abcRevenueClass: query.abcRevenueClass ?? null,
+      factualReliability: query.factualReliability ?? null,
+      estimatedReliability: query.estimatedReliability ?? null,
+      search: query.search ?? null,
+      includeExcluded: query.includeExcluded,
+      includeArchived: query.includeArchived,
+      sortBy: query.sortBy,
+      sortDir: query.sortDir,
+    },
+  };
+}
+
+export async function getAnalyticsInventoryEconomics(
+  permissions: readonly PermissionCode[],
+): Promise<AnalyticsInventoryEconomicsResponse> {
+  const run = await getLatestPublishedCalcRun('abc_xyz');
+  if (!run) {
+    throw new AppError(
+      404,
+      'INVENTORY_ECONOMICS_RUN_NOT_FOUND',
+      'Опубликованный расчёт экономики запасов (abc_xyz) ещё не готов. Запустите POST /api/analytics/assortment/recalculate.',
+    );
+  }
+
+  const costVisible = canViewInventoryCostPrices(permissions);
+  const report = await queryInventoryEconomicsReport({
+    calcRunId: run.id,
+    costVisible,
+  });
+
+  return {
+    meta: buildMeta(run),
+    disclaimer: INVENTORY_ECONOMICS_DISCLAIMER,
+    ...report,
+  };
+}
+
+export async function getAnalyticsRfmSummary(): Promise<AnalyticsRfmSummaryResponse> {
+  const run = await getLatestPublishedCalcRun('customer_metrics');
+  if (!run) {
+    throw new AppError(
+      404,
+      'RFM_RUN_NOT_FOUND',
+      'Опубликованный RFM-расчёт (customer_metrics) ещё не готов. Запустите POST /api/analytics/rfm/recalculate.',
+    );
+  }
+
+  const summary = await queryRfmSummaryFromRun(run);
+  return {
+    meta: buildMeta(run),
+    disclaimer: RFM_PARTIAL_HISTORY_DISCLAIMER,
+    ...summary,
+  };
+}
+
+export async function getAnalyticsRfmCustomers(
+  query: AnalyticsRfmCustomersQuery,
+): Promise<AnalyticsRfmCustomersResponse> {
+  const run = await getLatestPublishedCalcRun('customer_metrics');
+  if (!run) {
+    throw new AppError(
+      404,
+      'RFM_RUN_NOT_FOUND',
+      'Опубликованный RFM-расчёт (customer_metrics) ещё не готов. Запустите POST /api/analytics/rfm/recalculate.',
+    );
+  }
+
+  const summary = await queryRfmSummaryFromRun(run);
+  const { items, total } = await queryRfmCustomersList({
+    calcRunId: run.id,
+    query,
+  });
+
+  return {
+    meta: buildMeta(run),
+    partialHistoryBanner: summary.partialHistoryBanner,
+    disclaimer: RFM_PARTIAL_HISTORY_DISCLAIMER,
+    items,
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / query.pageSize) : 0,
+    },
+    applied: {
+      segment: query.segment ?? null,
+      onlyZeroPurchases: query.onlyZeroPurchases,
+      search: query.search ?? null,
+      sortBy: query.sortBy,
+      sortDir: query.sortDir,
+    },
+  };
+}
+
+export async function requestRfmRecalculation(params: {
+  body: AnalyticsStage2b42RecalculateBody;
+  actorUserId: string;
+  requestId?: string;
+}): Promise<AnalyticsStage2b42RecalculateResponse> {
+  const result = await createQueuedFamilyCalcRunAndJob({
+    metricFamily: 'customer_metrics',
+    windowStart: null,
+    windowEnd: null,
+    requestedByUserId: params.actorUserId,
+    reason: params.body.reason,
+  });
+
+  await writeAuditLog({
+    actorUserId: params.actorUserId,
+    source: 'api',
+    action: result.deduplicated
+      ? 'analytics.rfm_recalculate_deduplicated'
+      : 'analytics.rfm_recalculate_requested',
+    entityType: 'analytics_calc_run',
+    entityId: result.run.id,
+    newValues: {
+      jobId: result.jobId,
+      deduplicated: result.deduplicated,
+      reason: params.body.reason ?? null,
+    },
+    result: 'success',
+    requestId: params.requestId,
+  });
+
+  return result;
 }

@@ -28,8 +28,34 @@ import {
   type XyzClass,
   type XyzReason,
 } from '../../../shared/analytics-stage2b42.ts';
+import type {
+  StockHealthReasonCode,
+  StockHealthStatus,
+} from '../../../shared/analytics-stage2b43.ts';
+import {
+  ANALYTICS_RFM_JOB_TYPE,
+  type MarginOverlapValidationDto,
+} from '../../../shared/analytics-stage2b44.ts';
+import {
+  aggregateMultiWarehouseBalances,
+  classifyStockHealth,
+  computeOosAndCoverageMetrics,
+  type WarehouseBalanceInput,
+} from '../services/stock-health-classifier.ts';
+import { computeDualContourMargin } from '../services/margin-rfm-calculator.ts';
 import { pool } from '../infrastructure/database/pool.ts';
 import { DEFAULT_STORE_TIMEZONE, getLatestPublishedCalcRun } from './analytics.repository.ts';
+import {
+  diffCalendarDays,
+  loadStockHealthConfig,
+  reconstructDailyStockMetrics,
+  type DayBoundarySlice,
+} from './analytics-stage2b43.repository.ts';
+import {
+  DEFAULT_RFM_FORMULA_VERSION,
+  loadDualMarginInputsForWindow,
+  loadMarginConfig,
+} from './analytics-stage2b44.repository.ts';
 
 export const DEFAULT_ASSORTMENT_FORMULA_VERSION = 'stage2b42_v1';
 export const DEFAULT_BASKET_FORMULA_VERSION = 'stage2b42_v1';
@@ -373,7 +399,7 @@ export async function loadAnalyticsBasketSettings(
 }
 
 export async function createQueuedFamilyCalcRunAndJob(params: {
-  metricFamily: 'abc_xyz' | 'product_relations';
+  metricFamily: 'abc_xyz' | 'product_relations' | 'customer_metrics';
   windowStart?: string | null;
   windowEnd?: string | null;
   requestedByUserId: string;
@@ -382,18 +408,28 @@ export async function createQueuedFamilyCalcRunAndJob(params: {
   maxAttempts?: number;
 }): Promise<{ run: AnalyticsCalcRunDto; jobId: string; deduplicated: boolean }> {
   const jobType =
-    params.metricFamily === 'abc_xyz' ? ANALYTICS_ASSORTMENT_JOB_TYPE : ANALYTICS_BASKET_JOB_TYPE;
+    params.metricFamily === 'abc_xyz'
+      ? ANALYTICS_ASSORTMENT_JOB_TYPE
+      : params.metricFamily === 'product_relations'
+        ? ANALYTICS_BASKET_JOB_TYPE
+        : ANALYTICS_RFM_JOB_TYPE;
   const dedupKey = `${jobType}:${params.windowStart ?? 'auto'}:${params.windowEnd ?? 'auto'}`;
   const formulaVersion =
     params.metricFamily === 'abc_xyz'
       ? DEFAULT_ASSORTMENT_FORMULA_VERSION
-      : DEFAULT_BASKET_FORMULA_VERSION;
+      : params.metricFamily === 'product_relations'
+        ? DEFAULT_BASKET_FORMULA_VERSION
+        : DEFAULT_RFM_FORMULA_VERSION;
   const sourceTables =
     params.metricFamily === 'abc_xyz'
       ? [
           'analytics_daily_product_metrics',
           'sales',
           'sale_items',
+          'returns',
+          'return_items',
+          'purchase_receipts',
+          'purchase_receipt_items',
           'products',
           'categories',
           'inventory_balances',
@@ -402,14 +438,24 @@ export async function createQueuedFamilyCalcRunAndJob(params: {
           'stock_snapshots',
           'analytics_excluded_documents',
         ]
-      : [
-          'sales',
-          'sale_items',
-          'products',
-          'categories',
-          'inventory_balances',
-          'analytics_excluded_documents',
-        ];
+      : params.metricFamily === 'product_relations'
+        ? [
+            'sales',
+            'sale_items',
+            'products',
+            'categories',
+            'inventory_balances',
+            'analytics_excluded_documents',
+          ]
+        : [
+            'customers',
+            'sales',
+            'sale_items',
+            'returns',
+            'return_items',
+            'stock_snapshots',
+            'analytics_excluded_documents',
+          ];
 
   const client = await pool.connect();
   try {
@@ -617,6 +663,8 @@ export async function rebuildAssortmentSnapshotForRun(params: {
     const dailyWindowEnd = toDateOnly(dailyRunRes.rows[0].window_end)!;
 
     const settings = await loadAnalyticsAssortmentSettings(client);
+    const stockHealthConfig = await loadStockHealthConfig(client);
+    const marginConfig = await loadMarginConfig(client);
     const tz = settings.storeTimezone;
 
     let windowStart: string;
@@ -635,17 +683,28 @@ export async function rebuildAssortmentSnapshotForRun(params: {
     const totalDaysInWindow = diffDaysInclusive(windowStart, windowEnd);
     const monthsCount = months.length;
 
-    // Fetch active baseline timestamp.
-    const baselineRes = await client.query<{ id: string; completed_at: Date | null }>(
+    // Fetch active baseline timestamp & timezone-local baseline date.
+    const baselineRes = await client.query<{
+      id: string;
+      completed_at: Date | null;
+      baseline_date_local: string | null;
+    }>(
       `
-        SELECT id, completed_at
+        SELECT
+          id,
+          completed_at,
+          (completed_at AT TIME ZONE $1)::date::text AS baseline_date_local
         FROM stock_snapshots
         WHERE is_active_baseline = true AND status = 'completed'
         ORDER BY completed_at DESC NULLS LAST
         LIMIT 1
       `,
+      [tz],
     );
     const baselineCompletedAt = baselineRes.rows[0]?.completed_at ?? null;
+    const baselineDate = baselineRes.rows[0]?.baseline_date_local ?? null;
+    // Deterministic as-of date for recency metrics (days without sales/movements/inflow, 180d/365d demand).
+    const asOfDate = baselineDate ?? dailyWindowEnd;
 
     // Fetch active exclusions snapshot (for stock movements & checks).
     const exclRes = await client.query<{
@@ -686,6 +745,19 @@ export async function rebuildAssortmentSnapshotForRun(params: {
         (e) =>
           e.exclusion_level === 'document_item' &&
           e.entity_type === 'sale_item' &&
+          e.document_item_id,
+      )
+      .map((e) => e.document_item_id as string);
+    const exclReturnDocIds = exclRes.rows
+      .filter(
+        (e) => e.exclusion_level === 'document' && e.entity_type === 'return' && e.document_id,
+      )
+      .map((e) => e.document_id as string);
+    const exclReturnItemIds = exclRes.rows
+      .filter(
+        (e) =>
+          e.exclusion_level === 'document_item' &&
+          e.entity_type === 'return_item' &&
           e.document_item_id,
       )
       .map((e) => e.document_item_id as string);
@@ -732,6 +804,9 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       is_deleted_externally: boolean;
       strategic_role: string;
       is_excluded: boolean;
+      last_purchase_price: string | null;
+      last_cost: string | null;
+      retail_price: string | null;
     }>(
       `
         SELECT
@@ -740,6 +815,9 @@ export async function rebuildAssortmentSnapshotForRun(params: {
           p.is_active,
           p.is_deleted_externally,
           p.strategic_role,
+          p.last_purchase_price::text,
+          p.last_cost::text,
+          p.retail_price::text,
           (
             p.id = ANY($1::uuid[])
             OR (p.category_id IS NOT NULL AND p.category_id = ANY($2::uuid[]))
@@ -860,30 +938,196 @@ export async function rebuildAssortmentSnapshotForRun(params: {
     );
     const totalCleanChecksWindow = Math.max(0, Number(totalChecksRes.rows[0]?.cnt ?? 0));
 
-    // Fetch current inventory balances for anchor reconstruction.
+    // Stage 2B.4.4: Strictly causal dual-contour margin inputs (received_at <= sold_at).
+    const dualMarginInputs = await loadDualMarginInputsForWindow({
+      client,
+      tz,
+      windowStart,
+      windowEnd,
+      exclSaleDocIds,
+      exclSaleItemIds,
+      exclReturnDocIds,
+      exclReturnItemIds,
+    });
+    const overlapValidation: MarginOverlapValidationDto = dualMarginInputs.overlapValidation;
+
+    const activeWarehouseIds = new Set(whRes.rows.map((w) => w.id));
+
+    // Fetch open physical_vs_ledger_mismatch discrepancies (per warehouse x product).
+    const mismatchRes = await client.query<{
+      warehouse_id: string;
+      product_id: string;
+    }>(
+      `
+        SELECT DISTINCT warehouse_id, product_id
+        FROM inventory_discrepancies
+        WHERE status = 'open'
+          AND probable_cause = 'physical_vs_ledger_mismatch'
+      `,
+    );
+    const mismatchPairSet = new Set(
+      mismatchRes.rows.map((m) => `${m.warehouse_id}:${m.product_id}`),
+    );
+
+    // Fetch current inventory balances for anchor reconstruction and multi-warehouse aggregation.
     const balancesRes = await client.query<{
       warehouse_id: string;
       product_id: string;
       physical_qty: string;
+      reserved_qty: string;
       external_sync_status: string;
       updated_at: Date;
     }>(
       `
-        SELECT warehouse_id, product_id, physical_qty::text, external_sync_status, updated_at
+        SELECT warehouse_id, product_id, physical_qty::text, reserved_qty::text, external_sync_status, updated_at
         FROM inventory_balances
       `,
     );
     const balanceByKey = new Map<
       string,
-      { qty: number; syncStatus: string; updatedAtMs: number }
+      { qty: number; reservedQty: number; syncStatus: string; updatedAtMs: number }
     >();
+    const balancesByProduct = new Map<string, WarehouseBalanceInput[]>();
     for (const b of balancesRes.rows) {
-      balanceByKey.set(`${b.warehouse_id}:${b.product_id}`, {
-        qty: Number(b.physical_qty),
+      const key = `${b.warehouse_id}:${b.product_id}`;
+      const qty = Number(b.physical_qty);
+      const reservedQty = Number(b.reserved_qty);
+      balanceByKey.set(key, {
+        qty,
+        reservedQty,
         syncStatus: b.external_sync_status,
         updatedAtMs: b.updated_at.getTime(),
       });
+      if (activeWarehouseIds.has(b.warehouse_id)) {
+        let list = balancesByProduct.get(b.product_id);
+        if (!list) {
+          list = [];
+          balancesByProduct.set(b.product_id, list);
+        }
+        list.push({
+          warehouseId: b.warehouse_id,
+          externalSyncStatus: b.external_sync_status,
+          physicalQty: qty,
+          reservedQty,
+          hasOpenPhysicalVsLedgerMismatch: mismatchPairSet.has(key),
+        });
+      }
     }
+
+    // Fetch daily net_qty from published daily_sales mart for exact per-day ADS_oos math.
+    const dailyNetQtyRes = await client.query<{
+      warehouse_id: string;
+      product_id: string;
+      metric_date: string | Date;
+      net_qty: string;
+    }>(
+      `
+        SELECT warehouse_id, product_id, metric_date, net_qty::text
+        FROM analytics_daily_product_metrics
+        WHERE calc_run_id = $1
+          AND metric_date BETWEEN $2::date AND $3::date
+          AND net_qty <> 0
+      `,
+      [dailyRunId, windowStart, windowEnd],
+    );
+    const dailyNetQtyByKey = new Map<string, Map<string, number>>();
+    for (const row of dailyNetQtyRes.rows) {
+      const key = `${row.warehouse_id}:${row.product_id}`;
+      const dStr = toDateOnly(row.metric_date);
+      if (!dStr) continue;
+      let dMap = dailyNetQtyByKey.get(key);
+      if (!dMap) {
+        dMap = new Map<string, number>();
+        dailyNetQtyByKey.set(key, dMap);
+      }
+      dMap.set(dStr, (dMap.get(dStr) ?? 0) + Number(row.net_qty));
+    }
+
+    // Fetch rolling 180d/365d sales and last_sale_date up to asOfDate from published daily_sales mart
+    // (automatically excludes #7274 and respects Variant A).
+    const salesRecencyRes = await client.query<{
+      product_id: string;
+      last_sale_date: string | Date | null;
+      sold_180d_qty: string;
+      sold_365d_qty: string;
+    }>(
+      `
+        SELECT
+          product_id,
+          MAX(metric_date) FILTER (WHERE qty_sold > 0 AND metric_date <= $2::date) AS last_sale_date,
+          COALESCE(SUM(net_qty) FILTER (WHERE metric_date > ($2::date - 180) AND metric_date <= $2::date), 0)::numeric(14, 3)::text AS sold_180d_qty,
+          COALESCE(SUM(net_qty) FILTER (WHERE metric_date > ($2::date - 365) AND metric_date <= $2::date), 0)::numeric(14, 3)::text AS sold_365d_qty
+        FROM analytics_daily_product_metrics
+        WHERE calc_run_id = $1
+          AND metric_date <= $2::date
+        GROUP BY product_id
+      `,
+      [dailyRunId, asOfDate],
+    );
+    const salesRecencyByProduct = new Map<
+      string,
+      { lastSaleDate: string | null; sold180dQty: number; sold365dQty: number }
+    >();
+    for (const r of salesRecencyRes.rows) {
+      salesRecencyByProduct.set(r.product_id, {
+        lastSaleDate: toDateOnly(r.last_sale_date),
+        sold180dQty: Number(r.sold_180d_qty),
+        sold365dQty: Number(r.sold_365d_qty),
+      });
+    }
+
+    // Fetch last_movement_date & last_inflow_date across ALL non-excluded stock movements up to asOfDate.
+    const moveRecencyRes = await client.query<{
+      product_id: string;
+      last_movement_date: string | null;
+      last_inflow_date: string | null;
+    }>(
+      `
+        SELECT
+          product_id,
+          MAX((occurred_at AT TIME ZONE $1)::date)::text AS last_movement_date,
+          MAX((occurred_at AT TIME ZONE $1)::date) FILTER (
+            WHERE movement_type IN ('purchase_receipt', 'transfer_in') AND qty_delta > 0
+          )::text AS last_inflow_date
+        FROM stock_movements
+        WHERE NOT (id = ANY($2::uuid[]))
+          AND (occurred_at AT TIME ZONE $1)::date <= $3::date
+        GROUP BY product_id
+      `,
+      [tz, exclStockMovementIds, asOfDate],
+    );
+    const moveRecencyByProduct = new Map<
+      string,
+      { lastMovementDate: string | null; lastInflowDate: string | null }
+    >();
+    for (const r of moveRecencyRes.rows) {
+      moveRecencyByProduct.set(r.product_id, {
+        lastMovementDate: r.last_movement_date,
+        lastInflowDate: r.last_inflow_date,
+      });
+    }
+
+    // Compute exact timezone-aware day boundaries for per-day OOS/in-stock reconstruction.
+    const dayBoundsRes = await client.query<{
+      day_date: string;
+      start_ts: Date;
+      end_ts_excl: Date;
+    }>(
+      `
+        SELECT
+          d::date::text AS day_date,
+          (d::date::timestamp AT TIME ZONE $1) AS start_ts,
+          ((d::date + 1)::timestamp AT TIME ZONE $1) AS end_ts_excl
+        FROM generate_series($2::date, $3::date, interval '1 day') AS d
+        ORDER BY d ASC
+      `,
+      [tz, windowStart, windowEnd],
+    );
+    const windowDaySlices: DayBoundarySlice[] = dayBoundsRes.rows.map((r) => ({
+      date: r.day_date,
+      startMs: r.start_ts.getTime(),
+      endMsExclusive: r.end_ts_excl.getTime(),
+    }));
 
     // Fetch open movement_chain_gap cutoffs using COALESCE(sm.occurred_at, d.detected_at).
     const gapsRes = await client.query<{
@@ -1114,6 +1358,53 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       suggestedRoleReason: string | null;
       reliabilityStatus: AnalyticsReliabilityStatus;
       metricsBreakdown: Record<string, unknown>;
+      // Stage 2B.4.3 stock health & turnover fields
+      stockHealth: StockHealthStatus;
+      healthReasonCode: StockHealthReasonCode;
+      healthReasonDetails: Record<string, unknown>;
+      isNewArrivalProtected: boolean;
+      currentPhysicalQty: number | null;
+      currentReservedQty: number | null;
+      currentAvailableQty: number | null;
+      stockSyncStatus: string;
+      inStockDays: number | null;
+      oosDays: number | null;
+      unknownStockDays: number;
+      inStockRatio: number | null;
+      avgDailySalesOos: number | null;
+      avgConfirmedStock: number | null;
+      daysOfStockLeft: number | null;
+      monthsOfStockCoverage: number | null;
+      turnoverDays: number | null;
+      lastSaleDate: string | null;
+      lastMovementDate: string | null;
+      lastInflowDate: string | null;
+      daysWithoutSales: number | null;
+      daysWithoutMovements: number | null;
+      daysSinceLastInflow: number | null;
+      sold180dQty: number;
+      stockValuePurchase: number | null;
+      stockValuePurchaseSource: string | null;
+      stockValueRetail: number | null;
+      // Stage 2B.4.4 dual-contour margin & GMROI fields
+      knownCostQty: number;
+      qtyCostCoveragePct: number;
+      factualMarginPct: number | null;
+      factualMarkupPct: number | null;
+      factualMarginReliability: 'reliable' | 'partial' | 'insufficient_data';
+      estimatedCoveredRevenue: number;
+      estimatedCoveredQty: number;
+      estimatedCogsByPurchase: number | null;
+      estimatedReturnsCogs: number | null;
+      estimatedGrossProfitByPurchase: number | null;
+      estimatedCostCoveragePct: number;
+      estimatedQtyCostCoveragePct: number;
+      estimatedMarginPct: number | null;
+      estimatedMarkupPct: number | null;
+      estimatedMarginTag: 'estimated_not_accounting' | null;
+      estimatedMarginReliability: 'estimated' | 'insufficient_data';
+      gmroiFactual: number | null;
+      gmroiEstimated: number | null;
     };
 
     const drafts: SnapshotDraft[] = [];
@@ -1284,6 +1575,156 @@ export async function rebuildAssortmentSnapshotForRun(params: {
           ? 'partial_history'
           : 'reliable';
 
+      // --- Stage 2B.4.3: Stock health, OOS, ADS_oos, DOC/MOS, turnover, valuation ---
+      const pm = productMeta.get(agg.productId);
+      const whBalances = balancesByProduct.get(agg.productId) ?? [];
+      const aggregatedBalance = aggregateMultiWarehouseBalances(whBalances);
+      const hasMovementChainGap = gapCutoffByKey.has(key);
+
+      // Reconstruct exact per-day stock stats over the canonical 12-month window.
+      const singleBalance = balanceByKey.get(key);
+      const movesDesc = movementsByKey.get(key) ?? [];
+      const dailyRecon = reconstructDailyStockMetrics({
+        stockSyncStatus: aggregatedBalance.stockSyncStatus,
+        anchorQty:
+          aggregatedBalance.stockSyncStatus === 'ok' && singleBalance
+            ? singleBalance.qty
+            : aggregatedBalance.physicalQty,
+        anchorUpdatedAtMs: singleBalance?.updatedAtMs ?? null,
+        baselineMs,
+        gapCutoffMs,
+        movesDesc,
+        days: windowDaySlices,
+        dailyNetQtyByDate: dailyNetQtyByKey.get(key),
+      });
+
+      const coverage = computeOosAndCoverageMetrics({
+        stockSyncStatus: aggregatedBalance.stockSyncStatus,
+        availableQty: aggregatedBalance.availableQty,
+        inStockDays: dailyRecon.inStockDays,
+        oosDays: dailyRecon.oosDays,
+        unknownStockDays: dailyRecon.unknownStockDays,
+        netQtyInConfirmedInStockDays: dailyRecon.netQtyInConfirmedInStockDays,
+        sumConfirmedStockQtyDays: dailyRecon.sumConfirmedStockQtyDays,
+        minInStockDaysForAds: stockHealthConfig.thresholds.minInStockDaysForAds,
+      });
+
+      const salesRecency = salesRecencyByProduct.get(agg.productId);
+      const moveRecency = moveRecencyByProduct.get(agg.productId);
+      const lastSaleDate = salesRecency?.lastSaleDate ?? null;
+      const lastMovementDate = moveRecency?.lastMovementDate ?? null;
+      const lastInflowDate = moveRecency?.lastInflowDate ?? null;
+      const sold180dQty = salesRecency?.sold180dQty ?? 0;
+      const sold365dQty = salesRecency?.sold365dQty ?? 0;
+
+      const daysWithoutSales = diffCalendarDays(asOfDate, lastSaleDate);
+      const daysWithoutMovements = diffCalendarDays(asOfDate, lastMovementDate);
+      const daysSinceLastInflow = diffCalendarDays(asOfDate, lastInflowDate);
+
+      const lastPurchasePriceRaw =
+        pm?.last_purchase_price !== null && pm?.last_purchase_price !== undefined
+          ? Number(pm.last_purchase_price)
+          : null;
+      const lastCostRaw =
+        pm?.last_cost !== null && pm?.last_cost !== undefined ? Number(pm.last_cost) : null;
+      const retailPriceRaw =
+        pm?.retail_price !== null && pm?.retail_price !== undefined
+          ? Number(pm.retail_price)
+          : null;
+
+      const unitPurchasePrice =
+        lastPurchasePriceRaw !== null && Number.isFinite(lastPurchasePriceRaw) && lastPurchasePriceRaw > 0
+          ? lastPurchasePriceRaw
+          : lastCostRaw !== null && Number.isFinite(lastCostRaw) && lastCostRaw > 0
+            ? lastCostRaw
+            : null;
+      const unitPurchaseSource =
+        lastPurchasePriceRaw !== null && Number.isFinite(lastPurchasePriceRaw) && lastPurchasePriceRaw > 0
+          ? 'products.last_purchase_price'
+          : lastCostRaw !== null && Number.isFinite(lastCostRaw) && lastCostRaw > 0
+            ? 'products.last_cost'
+            : null;
+      const unitRetailPrice =
+        retailPriceRaw !== null && Number.isFinite(retailPriceRaw) && retailPriceRaw > 0
+          ? retailPriceRaw
+          : null;
+
+      const stockQtyReliableForValuation =
+        (aggregatedBalance.stockSyncStatus === 'ok' ||
+          aggregatedBalance.stockSyncStatus === 'partial_gap') &&
+        aggregatedBalance.physicalQty !== null &&
+        aggregatedBalance.physicalQty > 0;
+
+      const stockValuePurchase =
+        stockQtyReliableForValuation && unitPurchasePrice !== null
+          ? round(aggregatedBalance.physicalQty! * unitPurchasePrice, 2)
+          : null;
+      const stockValuePurchaseSource = stockQtyReliableForValuation
+        ? unitPurchaseSource ?? 'missing'
+        : null;
+      const stockValueRetail =
+        stockQtyReliableForValuation && unitRetailPrice !== null
+          ? round(aggregatedBalance.physicalQty! * unitRetailPrice, 2)
+          : null;
+
+      const isProtectedRole = protectedRoleSet.has(agg.strategicRole);
+
+      const healthResult = classifyStockHealth({
+        stockSyncStatus: aggregatedBalance.stockSyncStatus,
+        physicalQty: aggregatedBalance.physicalQty,
+        availableQty: aggregatedBalance.availableQty,
+        sold180dQty,
+        sold365dQty,
+        activeMonths12m: activeMonthsCount,
+        adsOos: coverage.adsOos,
+        doc: coverage.daysOfStockLeft,
+        mos: coverage.monthsOfStockCoverage,
+        daysWithoutSales,
+        daysWithoutMovements,
+        daysSinceLastInflow,
+        strategicRole: agg.strategicRole,
+        isProtectedRole,
+        hasMovementChainGap,
+        unitPurchasePrice,
+        unitRetailPrice,
+        thresholds: stockHealthConfig.thresholds,
+      });
+
+      const effectiveSyncStatus =
+        aggregatedBalance.stockSyncStatus === 'ok' && hasMovementChainGap
+          ? 'partial_gap'
+          : aggregatedBalance.stockSyncStatus;
+
+      const enrichedReasonDetails: Record<string, unknown> = {
+        ...healthResult.details,
+        asOfDate,
+        baselineDate,
+        warehousesCount: aggregatedBalance.warehousesCount,
+        problematicWarehousesCount: aggregatedBalance.problematicWarehousesCount,
+        preBaselineCaveat:
+          baselineDate && windowStart < baselineDate
+            ? `Окно анализа (${windowStart}..${windowEnd}) предшествует опорному снимку baseline (${baselineDate}); исторический остаток реконструирован обратно от baseline.`
+            : null,
+      };
+
+      const dm = dualMarginInputs.byKey.get(key);
+      const dualMargin = computeDualContourMargin({
+        grossRevenue: dm?.grossRevenueRaw ?? agg.grossRevenue,
+        grossQty: dm?.grossQtySold ?? agg.qtySold,
+        factualCoveredRevenue: dm?.factualCoveredRevenue ?? agg.knownCostRevenue,
+        factualCoveredQty: dm?.factualCoveredQty ?? 0,
+        factualCogs: dm?.factualCogs ?? agg.knownCogs,
+        hasAnyFactualCost: dm?.hasAnyFactualCost ?? agg.hasAnyKnownCost,
+        estimatedGrossCoveredRevenue: dm?.estimatedGrossCoveredRevenue ?? 0,
+        estimatedGrossCoveredQty: dm?.estimatedGrossCoveredQty ?? 0,
+        estimatedGrossCogs: dm?.estimatedGrossCogs ?? 0,
+        estimatedReturnsCoveredAmount: dm?.estimatedReturnsCoveredAmount ?? 0,
+        estimatedReturnsCogs: dm?.estimatedReturnsCogs ?? 0,
+        hasAnyEstimatedCost: dm?.hasAnyEstimatedCost ?? false,
+        stockValuePurchase,
+        thresholds: marginConfig.thresholds,
+      });
+
       drafts.push({
         agg,
         revenueSharePct: 0,
@@ -1310,7 +1751,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
         multiItemChecksCount: checkStats.multi,
         multiItemChecksShare,
         totalChecksSharePct,
-        isProtectedRole: protectedRoleSet.has(agg.strategicRole),
+        isProtectedRole,
         suggestedStrategicRole: null,
         suggestedRoleReason: null,
         reliabilityStatus,
@@ -1324,6 +1765,51 @@ export async function rebuildAssortmentSnapshotForRun(params: {
             inStockRatio: monthInStockRatios[i],
           })),
         },
+        stockHealth: healthResult.stockHealth,
+        healthReasonCode: healthResult.reasonCode,
+        healthReasonDetails: enrichedReasonDetails,
+        isNewArrivalProtected: healthResult.isNewArrivalProtected,
+        currentPhysicalQty: aggregatedBalance.physicalQty,
+        currentReservedQty: aggregatedBalance.reservedQty,
+        currentAvailableQty: aggregatedBalance.availableQty,
+        stockSyncStatus: effectiveSyncStatus,
+        inStockDays: dailyRecon.inStockDays,
+        oosDays: dailyRecon.oosDays,
+        unknownStockDays: dailyRecon.unknownStockDays,
+        inStockRatio: coverage.inStockRatio,
+        avgDailySalesOos: coverage.adsOos,
+        avgConfirmedStock: coverage.avgConfirmedStock,
+        daysOfStockLeft: coverage.daysOfStockLeft,
+        monthsOfStockCoverage: coverage.monthsOfStockCoverage,
+        turnoverDays: coverage.turnoverDays,
+        lastSaleDate,
+        lastMovementDate,
+        lastInflowDate,
+        daysWithoutSales,
+        daysWithoutMovements,
+        daysSinceLastInflow,
+        sold180dQty: round(sold180dQty, 3),
+        stockValuePurchase,
+        stockValuePurchaseSource,
+        stockValueRetail,
+        knownCostQty: round(dm?.factualCoveredQty ?? 0, 3),
+        qtyCostCoveragePct: dualMargin.factualQtyCoveragePct,
+        factualMarginPct: dualMargin.factualMarginPct,
+        factualMarkupPct: dualMargin.factualMarkupPct,
+        factualMarginReliability: dualMargin.factualReliability,
+        estimatedCoveredRevenue: dualMargin.estimatedCoveredRevenue,
+        estimatedCoveredQty: dualMargin.estimatedCoveredQty,
+        estimatedCogsByPurchase: dualMargin.estimatedCogsNet,
+        estimatedReturnsCogs: dualMargin.estimatedReturnsCogs,
+        estimatedGrossProfitByPurchase: dualMargin.estimatedGrossProfit,
+        estimatedCostCoveragePct: dualMargin.estimatedCostCoveragePct,
+        estimatedQtyCostCoveragePct: dualMargin.estimatedQtyCoveragePct,
+        estimatedMarginPct: dualMargin.estimatedMarginPct,
+        estimatedMarkupPct: dualMargin.estimatedMarkupPct,
+        estimatedMarginTag: dualMargin.estimatedTag,
+        estimatedMarginReliability: dualMargin.estimatedReliability,
+        gmroiFactual: dualMargin.gmroiFactual,
+        gmroiEstimated: dualMargin.gmroiEstimated,
       });
     }
 
@@ -1402,8 +1888,8 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       params.calcRunId,
     ]);
 
-    // Batch insert snapshots (chunks of 250 rows).
-    const chunkSize = 250;
+    // Batch insert snapshots (chunks of 150 rows x 90 columns = 13,500 params).
+    const chunkSize = 150;
     for (let offset = 0; offset < drafts.length; offset += chunkSize) {
       const chunk = drafts.slice(offset, offset + chunkSize);
       const values: unknown[] = [];
@@ -1411,7 +1897,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       let idx = 1;
       for (const d of chunk) {
         placeholders.push(
-          `($${idx++}, $${idx++}::date, $${idx++}::date, $${idx++}::date, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}::jsonb)`,
+          `($${idx++}, $${idx++}::date, $${idx++}::date, $${idx++}::date, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}::jsonb, $${idx++}, $${idx++}, $${idx++}::jsonb, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}::date, $${idx++}::date, $${idx++}::date, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++})`,
         );
         values.push(
           params.calcRunId,
@@ -1459,6 +1945,53 @@ export async function rebuildAssortmentSnapshotForRun(params: {
           d.suggestedRoleReason,
           d.reliabilityStatus,
           JSON.stringify(d.metricsBreakdown),
+          // 27 Stage 2B.4.3 columns
+          d.stockHealth,
+          d.healthReasonCode,
+          JSON.stringify(d.healthReasonDetails),
+          d.isNewArrivalProtected,
+          d.currentPhysicalQty !== null ? d.currentPhysicalQty.toFixed(3) : null,
+          d.currentReservedQty !== null ? d.currentReservedQty.toFixed(3) : null,
+          d.currentAvailableQty !== null ? d.currentAvailableQty.toFixed(3) : null,
+          d.stockSyncStatus,
+          d.inStockDays,
+          d.oosDays,
+          d.unknownStockDays,
+          d.inStockRatio !== null ? d.inStockRatio.toFixed(4) : null,
+          d.avgDailySalesOos !== null ? d.avgDailySalesOos.toFixed(4) : null,
+          d.avgConfirmedStock !== null ? d.avgConfirmedStock.toFixed(3) : null,
+          d.daysOfStockLeft !== null ? d.daysOfStockLeft.toFixed(2) : null,
+          d.monthsOfStockCoverage !== null ? d.monthsOfStockCoverage.toFixed(2) : null,
+          d.turnoverDays !== null ? d.turnoverDays.toFixed(2) : null,
+          d.lastSaleDate,
+          d.lastMovementDate,
+          d.lastInflowDate,
+          d.daysWithoutSales,
+          d.daysWithoutMovements,
+          d.daysSinceLastInflow,
+          d.sold180dQty.toFixed(3),
+          d.stockValuePurchase !== null ? d.stockValuePurchase.toFixed(2) : null,
+          d.stockValuePurchaseSource,
+          d.stockValueRetail !== null ? d.stockValueRetail.toFixed(2) : null,
+          // 18 Stage 2B.4.4 columns
+          d.knownCostQty.toFixed(3),
+          d.qtyCostCoveragePct.toFixed(2),
+          d.factualMarginPct !== null ? d.factualMarginPct.toFixed(2) : null,
+          d.factualMarkupPct !== null ? d.factualMarkupPct.toFixed(2) : null,
+          d.factualMarginReliability,
+          d.estimatedCoveredRevenue.toFixed(2),
+          d.estimatedCoveredQty.toFixed(3),
+          d.estimatedCogsByPurchase !== null ? d.estimatedCogsByPurchase.toFixed(2) : null,
+          d.estimatedReturnsCogs !== null ? d.estimatedReturnsCogs.toFixed(2) : null,
+          d.estimatedGrossProfitByPurchase !== null ? d.estimatedGrossProfitByPurchase.toFixed(2) : null,
+          d.estimatedCostCoveragePct.toFixed(2),
+          d.estimatedQtyCostCoveragePct.toFixed(2),
+          d.estimatedMarginPct !== null ? d.estimatedMarginPct.toFixed(2) : null,
+          d.estimatedMarkupPct !== null ? d.estimatedMarkupPct.toFixed(2) : null,
+          d.estimatedMarginTag,
+          d.estimatedMarginReliability,
+          d.gmroiFactual !== null ? d.gmroiFactual.toFixed(2) : null,
+          d.gmroiEstimated !== null ? d.gmroiEstimated.toFixed(2) : null,
         );
       }
 
@@ -1476,7 +2009,20 @@ export async function rebuildAssortmentSnapshotForRun(params: {
             in_stock_days_in_window, total_days_in_window,
             total_checks_count, multi_item_checks_count, multi_item_checks_share, total_checks_share_pct,
             strategic_role, is_protected_role, suggested_strategic_role, suggested_role_reason,
-            reliability_status, metrics_breakdown
+            reliability_status, metrics_breakdown,
+            stock_health, health_reason_code, health_reason_details, is_new_arrival_protected,
+            current_physical_qty, current_reserved_qty, current_available_qty, stock_sync_status,
+            in_stock_days, oos_days, unknown_stock_days, in_stock_ratio,
+            avg_daily_sales_oos, avg_confirmed_stock,
+            days_of_stock_left, months_of_stock_coverage, turnover_days,
+            last_sale_date, last_movement_date, last_inflow_date,
+            days_without_sales, days_without_movements, days_since_last_inflow,
+            sold_180d_qty, stock_value_purchase, stock_value_purchase_source, stock_value_retail,
+            known_cost_qty, qty_cost_coverage_pct, factual_margin_pct, factual_markup_pct, factual_margin_reliability,
+            estimated_covered_revenue, estimated_covered_qty, estimated_cogs_by_purchase, estimated_returns_cogs,
+            estimated_gross_profit_by_purchase, estimated_cost_coverage_pct, estimated_qty_cost_coverage_pct,
+            estimated_margin_pct, estimated_markup_pct, estimated_margin_tag, estimated_margin_reliability,
+            gmroi_factual, gmroi_estimated
           )
           VALUES ${placeholders.join(',\n')}
         `,
@@ -1580,6 +2126,15 @@ export async function rebuildAssortmentSnapshotForRun(params: {
           eligibleProducts,
           excludedProducts,
           totalCleanChecksWindow,
+          baselineDate,
+          asOfDate,
+          stockHealthFormulaVersion: stockHealthConfig.formulaVersion,
+          stockHealthProfile: stockHealthConfig.thresholds.profile,
+          newArrivalProtectedCount: drafts.filter((d) => d.agg.isActive && d.isNewArrivalProtected)
+            .length,
+          marginFormulaVersion: marginConfig.formulaVersion,
+          marginThresholds: marginConfig.thresholds,
+          overlapValidation,
         }),
         JSON.stringify(exclusionsApplied),
         totalDaysInWindow,

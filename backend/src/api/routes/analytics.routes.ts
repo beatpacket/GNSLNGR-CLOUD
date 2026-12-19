@@ -14,6 +14,11 @@ import {
   analyticsSalesTimeseriesQuerySchema,
   analyticsStage2b42RecalculateBodySchema,
 } from '../../../../shared/analytics-stage2b42.ts';
+import { analyticsInventoryHealthQuerySchema } from '../../../../shared/analytics-stage2b43.ts';
+import {
+  analyticsMarginQuerySchema,
+  analyticsRfmCustomersQuerySchema,
+} from '../../../../shared/analytics-stage2b44.ts';
 import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import {
   createAnalyticsExclusion,
@@ -26,10 +31,16 @@ import {
   getAnalyticsAssortment,
   getAnalyticsBasketPairs,
   getAnalyticsBasketSummary,
+  getAnalyticsInventoryEconomics,
+  getAnalyticsInventoryHealth,
+  getAnalyticsMargin,
+  getAnalyticsRfmCustomers,
+  getAnalyticsRfmSummary,
   getAnalyticsSalesSummary,
   getAnalyticsSalesTimeseries,
   requestAssortmentRecalculation,
   requestBasketRecalculation,
+  requestRfmRecalculation,
 } from '../../services/analytics-stage2b42.service.ts';
 import { AppError } from '../../services/auth.service.ts';
 import {
@@ -239,6 +250,78 @@ analyticsRouter.post(
       throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
     }
     const result = await requestBasketRecalculation({
+      body,
+      actorUserId: user.id,
+      requestId: req.requestId,
+    });
+    res.status(202).json(result);
+  }),
+);
+
+// --- Stage 2B.4.3: Stock Health, OOS, Inventory Turnover API ---
+analyticsRouter.get(
+  '/inventory-health',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsInventoryHealthQuerySchema.parse(req.query);
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsInventoryHealth(query, permissions);
+    res.json(result);
+  }),
+);
+
+// --- Stage 2B.4.4: Dual-contour Margin, Inventory Economics & RFM APIs ---
+analyticsRouter.get(
+  '/margin',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsMarginQuerySchema.parse(req.query);
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsMargin(query, permissions);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/inventory-economics',
+  requirePermission('analytics.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const permissions = req.authUser?.permissions ?? [];
+    const result = await getAnalyticsInventoryEconomics(permissions);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/rfm/summary',
+  requirePermission('analytics.read'),
+  asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+    const result = await getAnalyticsRfmSummary();
+    res.json(result);
+  }),
+);
+
+analyticsRouter.get(
+  '/rfm/customers',
+  requirePermission('analytics.read'),
+  requirePermission('customers.read'),
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const query = analyticsRfmCustomersQuerySchema.parse(req.query);
+    const result = await getAnalyticsRfmCustomers(query);
+    res.json(result);
+  }),
+);
+
+analyticsRouter.post(
+  '/rfm/recalculate',
+  requireOwnerOrAdmin,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = analyticsStage2b42RecalculateBodySchema.parse(req.body ?? {});
+    const user = req.authUser;
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему');
+    }
+    const result = await requestRfmRecalculation({
       body,
       actorUserId: user.id,
       requestId: req.requestId,

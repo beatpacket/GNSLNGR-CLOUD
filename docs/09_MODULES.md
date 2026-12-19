@@ -1,7 +1,7 @@
 # 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
 
 **Проект:** GUNSLINGER CLOUD ERP  
-**Версия:** 1.2 (по факту завершения Stage 1, Stage 2A.1–2A.5, **Stage 2B.4.1** и **Stage 2B.4.2**)  
+**Версия:** 1.4 (по факту завершения Stage 1, Stage 2A.1–2A.5, **Stage 2B.4.1**, **Stage 2B.4.2**, **Stage 2B.4.3** и **Stage 2B.4.4**)  
 **Дата создания:** 2026-12-18  
 **Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
 **Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
@@ -155,8 +155,19 @@
 | `cloudshop.normalize.reconcile_ledger` | `cloudshop/document-normalizer.service.ts` | Транзакционная сверка цепочек движений и балансов под advisory lock `'reconcile_ledger'` | Выполнена (`1`, Gate 1A) |
 | `system.noop` | `worker.ts` | Диагностическая проверка прохождения очереди | Доступна по `POST /api/system/jobs/test` |
 | `analytics.rebuild_daily` | `services/analytics-worker-jobs.ts` | Транзакционная пересборка версионированных дневных витрин (`calc_run_id`, `Europe/Samara`, исключения, атомарная публикация) | Активна (Stage 2B.4.1, `2` полных прогона `PASS`) |
-| `analytics.rebuild_assortment` | `services/analytics-worker-jobs.ts` | Пересборка снимков ABC/XYZ/Syntetos–Boylan с интервальной OOS-реконструкцией за 12 полных календарных месяцев (`metric_family = 'abc_xyz'`) | Активна (Stage 2B.4.2, `4 008` SKU, `PASS`) |
+| `analytics.rebuild_assortment` | `services/analytics-worker-jobs.ts` | Пересборка снимков ABC/XYZ/Syntetos–Boylan (Stage 2B.4.2), полного контура `stock_health`/OOS/`ADS_oos`/`DOC`/`MOS`/`turnover_days`/оценки склада (Stage 2B.4.3) и двухконтурной маржи/GMROI (Stage 2B.4.4) (`metric_family = 'abc_xyz'`, 90 колонок) | Активна (Stage 2B.4.2–2B.4.4, `4 008` SKU / `3 886` активных, `PASS`) |
 | `analytics.rebuild_basket` | `services/analytics-worker-jobs.ts` | Расчёт направленных пар совместных покупок `stat_bought_together` без `#7274` и услуг (`metric_family = 'product_relations'`) | Активна (Stage 2B.4.2, `11 754` пар, `PASS`) |
+| `analytics.rebuild_rfm` | `services/analytics-worker-jobs.ts` | Версионированный расчёт RFM-метрик по идентифицированным необъединённым покупателям (`customer_metrics`, Профиль A, D-06, режим `partial_history`) | Активна (Stage 2B.4.4, `824` профиля, `PASS`) |
+
+### Контур Stage 2B.4.3 (`stock_health`, OOS, оборачиваемость)
+- **Файлы:** `shared/analytics-stage2b43.ts`, `backend/src/services/stock-health-classifier.ts` (чистые функции без БД: `aggregateMultiWarehouseBalances`, `computeOosAndCoverageMetrics`, `classifyStockHealth` по каноническому 8-шаговому порядку и 7 статусам BR-066), `backend/src/repositories/analytics-stage2b43.repository.ts` (`loadStockHealthConfig`, `reconstructDailyStockMetrics`, `sanitizeHealthReasonDetails`, `queryInventoryHealthOverviewAndList`).
+- **HTTP API:** `GET /api/analytics/inventory-health` (`requireAuth`, `requirePermission('analytics.read')`).
+- **Строгое маскирование закупочных цен:** `canViewInventoryCostPrices(permissions)` требует `purchases.read` или `finance.read` (одного `analytics.read` недостаточно). При отсутствии права скрываются `stockValuePurchase`, `stockValuePurchaseSource`, `totalKnownPurchaseValue`, значения закупки по статусам и `unitPurchasePrice` внутри `healthReasonDetails`; сортировка по `stockValuePurchase` переключается на `stockValueRetail`.
+
+### Контур Stage 2B.4.4 (двухконтурная маржа, экономика запасов/GMROI, RFM)
+- **Файлы:** `shared/analytics-stage2b44.ts`, `backend/src/services/margin-rfm-calculator.ts` (чистые функции `computeDualContourMargin` и `classifyRfmCustomer`), `backend/src/repositories/analytics-stage2b44.repository.ts` (`loadMarginConfig`, `loadRfmConfig`, `loadDualMarginInputsForWindow`, `rebuildRfmMetricsForRun`, `queryMarginReport`, `queryInventoryEconomicsReport`, `queryRfmSummaryFromRun`, `queryRfmCustomersList`), `backend/src/services/analytics-stage2b42.service.ts` (`getAnalyticsMargin`, `getAnalyticsInventoryEconomics`, `getAnalyticsRfmSummary`, `getAnalyticsRfmCustomers`, `requestRfmRecalculation`).
+- **HTTP API (5 маршрутов):** `GET /api/analytics/margin` (`analytics.read`), `GET /api/analytics/inventory-economics` (`analytics.read`), `GET /api/analytics/rfm/summary` (`analytics.read`, без ПДн), `GET /api/analytics/rfm/customers` (`analytics.read` **+** `customers.read`), `POST /api/analytics/rfm/recalculate` (`owner`/`admin`, CSRF, `audit_logs`, worker `analytics.rebuild_rfm`).
+- **RBAC и ограничения:** все поля себестоимости, COGS, валовой прибыли, маржи, наценки, GMROI, `overlapValidation` и закупочной оценки склада строго маскируются при отсутствии `purchases.read` или `finance.read`. Оба контура маржи (`factual` и `estimated_not_accounting`) строго разделены и содержат явный дисклеймер; RFM всегда отдаёт баннер `partial_history` с фактической долей идентифицированной выручки (`4,20%` gross / `4,31%` net) и сверкой `diffGrossRub = 0,00 ₽`.
 
 ---
 
@@ -164,7 +175,7 @@
 
 Следующие модули спроектированы в `01–07`, но **отсутствуют** в коде и в UI отображаются через `ModulePlaceholderPage` (или не подключены):
 
-1. **Stage 2B.4.3–2B.4.7 — Аналитические модели и UI (`/analytics`, `/missed-demand`):** фундамент расчётов и дневные витрины (`Stage 2B.4.1`), а также API продаж, ABC/XYZ/`strategic_role` и совместные покупки (`Stage 2B.4.2`) **реализованы**; далее остаются здоровье запасов (`2B.4.3`), маржа и RFM (`2B.4.4`), прогнозирование/ROP (`2B.4.5`), упущенный спрос (`2B.4.6`), UI «Методика и достоверность» и сквозной drill-down (`2B.4.7`).
+1. **Stage 2B.4.5–2B.4.7 — Аналитические модели и UI (`/analytics`, `/missed-demand`):** фундамент расчётов (`2B.4.1`), API продаж, ABC/XYZ/`strategic_role` и совместные покупки (`2B.4.2`), здоровье запасов, OOS, `ADS_oos`, `DOC`/`MOS`, `turnover_days` (`2B.4.3`), а также двухконтурная маржа, экономика запасов/GMROI и RFM (`2B.4.4`) **реализованы**; далее остаются прогнозирование/ROP (`2B.4.5`), упущенный спрос (`2B.4.6`), UI «Методика и достоверность» и сквозной drill-down (`2B.4.7`).
 2. **Stage 3 — Интернет-магазин и операционная синхронизация (`/online-orders`, `/api/v1/storefront/*`):** витринный слой `product_storefront`, онлайн-заказы и атомарные резервы, планировщик периодического CloudShop polling (`cloudshop_sync_enabled` остаётся `false`), обработчик зеркалирования фотографий в S3/локальное хранилище (`cloudshop_mirror_images_enabled` остаётся `false`).
 3. **Stage 4 — Собственный операционный write-контур и Финансы (`/finance`):** создание/редактирование/проведение собственных документов закупок, продаж, возвратов, корректировок и инвентаризаций; финансовый учёт (счета, платежи, обязательства, P&L, налоги).
 4. **Cutover и Stage 5 — Переключение учёта и Касса:** процедура `transition_cutover`, собственный кассовый модуль, расширенная аналитика спроса и совместимости.
