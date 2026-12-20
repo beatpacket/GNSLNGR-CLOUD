@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.4  
-**Статус:** Доработанный проект для согласования  
-**Основание:** `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.3), `03_FUNCTIONAL_MAP.md` (v0.2), `04_ARCHITECTURE.md` (v0.2)  
-**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с разбивкой по этапам внедрения.
+**Версия:** 0.5 (`2026-12-20` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.1 и фактическим состоянием живой PostgreSQL: чёткое разделение развёрнутых таблиц `0001`–`0008` и целевых таблиц `Stage 3A`–`5`; добавлены архитектура вариантов товаров, бренды, партионное FIFO-ядро с провизорной очередью минуса, фикс индекса сторно `stock_movements`, промышленная касса POS и процедура Дня X без повторного наката исторических движений)  
+**Статус:** Согласованная целевая архитектура БД (`0001`–`0008` развёрнуты в PostgreSQL; `0009+` планируются поэтапно в `Stage 3A`–`5`)  
+**Основание:** `00_MASTER_PLAN.md` (v2.1), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.3), `04_ARCHITECTURE.md` (v0.3), `06_BUSINESS_RULES.md` (v0.4), `07_ANALYTICS.md` (v2.5)  
+**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0008`) и **целевых** таблиц (`0009+`).
 
 ---
 
@@ -135,7 +135,10 @@ erDiagram
 
 ---
 
-# 3. Полный каталог таблиц
+# 3. Полный каталог таблиц *(разграничение: факт `0001`–`0008` vs цель `0009+`)*
+
+> **Фактически развёрнуто в PostgreSQL на `2026-12-20` (подтверждено READ-ONLY SQL):** применены 8 миграций (`0001`–`0008`), существуют **55 доменных/аналитических таблиц** (`45` таблиц Stage 1 + `10` аналитических таблиц Stage 2B.4, плюс служебная `schema_migrations` = **56 базовых таблиц** в схеме `public`), **1 представление** (`v_documents_registry`) и **3 пользовательских триггера** (`trg_stock_snapshots_protect_finalized`, `trg_stock_snapshot_warehouses_protect_finalized`, `trg_stock_snapshot_items_protect_finalized`; в `information_schema.triggers` — `9` событийных строк).  
+> Все таблицы с пометкой `Stage 3A`–`Stage 5` ниже (`brands`, `product_attributes*`, `stock_transfers*`, `inventory_counts*`, `inventory_cost_layers*`, `purchase_orders*`, `product_suppliers`, `cash_*`, `pos_payment_transactions`, `fiscal_*`, `financial_*`, `payments*`, `online_orders*`, `reservations*`, `product_storefront`, `product_relations` и др.) являются **целевой архитектурой (`0009+`)** и в текущей БД ещё **НЕ созданы** (точный список по этапам — в Разделе 9).
 
 | # | Таблица | Контур | Назначение | Этап |
 |---|---|---|---|---|
@@ -320,26 +323,32 @@ erDiagram
 - **`product_tag_links`**: `product_id UUID FK -> products(id) ON DELETE CASCADE`, `tag_id UUID FK -> product_tags(id) ON DELETE CASCADE`, `PK (product_id, tag_id)`.
 - **Индексы:** `INDEX product_tag_links(tag_id)` — фильтрация каталога по тегу.
 
-### `products` (Этап 1)
-Внутренняя учётная карточка товара. Простая модель без избыточных вариантов/комплектов (сырые поля `variation`/`components` CloudShop при наличии сохраняются в `external_meta jsonb` и `cloudshop_raw_records`).
+### `products` (Этап 1 — развёрнута; Stage 3B — расширение брендами, вариантами и `erp_managed_fields`)
+Единая учётная карточка SKU. На Этапе 1 развёрнута плоская модель (`6 574` записей). **На Stage 3B без ломки плоских SKU и без дублирования учётных таблиц** добавляется обязательная поддержка родительских карточек и модификаций/вариантов, справочника брендов и защиты ERP-управляемых полей.
 
 | Поле | Тип | Ограничения | Описание |
 |---|---|---|---|
-| `id` | `UUID` | `PK` | Единый внутренний ID товара ERP |
+| `id` | `UUID` | `PK` | Единый внутренний ID товара/варианта ERP |
 | `category_id` | `UUID` | `NULL, FK -> categories(id) ON DELETE SET NULL` | Основная категория |
+| `brand_id` *(Stage 3B)* | `UUID` | `NULL, FK -> brands(id) ON DELETE SET NULL` | Бренд/производитель |
+| `product_kind` *(Stage 3B)* | `TEXT` | `NOT NULL DEFAULT 'simple', CHECK (product_kind IN ('simple', 'parent_template', 'variant'))` | Тип карточки: `simple` (обычный SKU — все `6 574` текущих записей по умолчанию), `parent_template` (родительская группирующая карточка без собственных остатков/движений), `variant` (конкретная модификация-SKU со своими остатками, ценой, штрихкодом и FIFO-слоями) |
+| `parent_product_id` *(Stage 3B)* | `UUID` | `NULL, FK -> products(id) ON DELETE RESTRICT` | Ссылка на родительский `parent_template` (заполнена строго и только для `product_kind = 'variant'`; многоуровневая вложенность запрещена) |
+| `variant_attributes` *(Stage 3B)* | `JSONB` | `NULL` | Оси модификации варианта (например `{"caliber": "6.35", "barrel_length_mm": 550, "stock_material": "walnut"}`) |
+| `erp_managed_fields` *(Stage 3B)* | `JSONB` | `NOT NULL DEFAULT '[]'::jsonb` | Список полей карточки (напр. `["name", "retail_price", "category_id"]`), изменённых в ERP и защищённых от перезаписи в День X по Матрице владения данными |
 | `name` | `TEXT` | `NOT NULL` | Учётное наименование |
 | `description` | `TEXT` | `NULL` | Учётное описание |
 | `sku` | `TEXT` | `NULL` | Артикул (`sku` в CloudShop; не считается гарантированно уникальным; если отсутствует, интерфейс отображает `external_code`) |
 | `primary_barcode` | `TEXT` | `NULL` | Основной штрихкод (не считается гарантированно уникальным) |
-| `external_code` | `TEXT` | `NULL` | Внешний код товара (`code` в CloudShop; отображается в интерфейсе при отсутствии `sku`; `internal_code` для хранения `CloudShop.code` не используется) |
+| `external_code` | `TEXT` | `NULL` | Внешний код товара (`code` в CloudShop; отображается в интерфейсе при отсутствии `sku`) |
 | `plu_code` | `TEXT` | `NULL` | PLU-код (`plu_code` в CloudShop) |
 | `unit` | `TEXT` | `NOT NULL DEFAULT 'pcs'` | Единица измерения |
 | `weight_kg` | `NUMERIC(10, 4)` | `NULL` | Вес (кг) |
 | `dimensions_cm` | `JSONB` | `NULL` | Габариты `{length, width, height}` |
-| `retail_price` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Текущая розничная цена |
+| `retail_price` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Актуальная розничная цена (владелец после запуска — исключительно ERP, `BR-011`) |
 | `retail_discount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Текущая скидка из карточки |
 | `last_purchase_price` | `NUMERIC(14, 2)` | `NULL` | Последняя известная закупочная цена (из поступлений) |
-| `last_cost` | `NUMERIC(14, 2)` | `NULL` | Последняя известная себестоимость (из движений/расчёта) |
+| `last_cost` | `NUMERIC(14, 2)` | `NULL` | Последняя известная/справочная себестоимость (не подменяет партионный FIFO) |
+| `strategic_role` *(Stage 2B.4.2)* | `TEXT` | `NOT NULL DEFAULT 'standard'` | Стратегическая роль (`core`/`strategic`/`long_tail`/`complementary`/`seasonal`/`experimental`/`standard`) |
 | `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Активен ли товар в ERP |
 | `is_deleted_externally` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Помечен удалённым в CloudShop (`/product/deleted`), история в ERP сохраняется |
 | `source` | `TEXT` | `NOT NULL` | `cloudshop` \| `erp` |
@@ -350,12 +359,20 @@ erDiagram
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Создано |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Обновлено |
 
-- **Индексы:**
+- **Дополнительные инварианты вариантов (Stage 3B):**
+  - `CHECK ((product_kind = 'variant' AND parent_product_id IS NOT NULL AND parent_product_id <> id) OR (product_kind IN ('simple', 'parent_template') AND parent_product_id IS NULL))`;
+  - триггер/серверная проверка: `parent_product_id` обязан ссылаться на запись с `product_kind = 'parent_template'` (исключает 2+ уровней вложенности);
+  - серверный инвариант в движке склада/документов: `parent_template` не допускается в строки `stock_movements`, `inventory_balances`, `sale_items`, `purchase_receipt_items` и `inventory_cost_layers` — все количественные и стоимостные операции ведутся строго на `simple` или `variant` (благодаря чему **все существующие таблицы ERP и аналитики работают с вариантами нативно без дублирования**).
+- **Таблица `brands` (Stage 3B):** `id UUID PK`, `name TEXT NOT NULL`, `slug TEXT NULL UNIQUE`, `country TEXT NULL`, `description TEXT NULL`, `is_active BOOLEAN NOT NULL DEFAULT TRUE`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`; `UNIQUE (lower(name))`.
+- **Индексы `products`:**
   - `INDEX (category_id, is_active)` — фильтрация каталога по категориям;
+  - `INDEX (brand_id, is_active) WHERE brand_id IS NOT NULL` *(Stage 3B)*;
+  - `INDEX (parent_product_id) WHERE parent_product_id IS NOT NULL` *(Stage 3B)* — быстрая выборка всех вариантов родительского товара;
+  - `INDEX (product_kind, is_active)` *(Stage 3B)*;
   - `INDEX (lower(sku)) WHERE sku IS NOT NULL` — быстрый поиск по артикулу;
   - `INDEX (lower(external_code)) WHERE external_code IS NOT NULL` — быстрый поиск по внешнему коду товара (`code` в CloudShop);
   - `INDEX (primary_barcode) WHERE primary_barcode IS NOT NULL` — быстрый поиск по сканеру штрихкода;
-  - `GIN (name gin_trgm_ops)` (расширение `pg_trgm`) — быстрый нечёткий/подстрочный поиск по названию по 4 000+ SKU;
+  - `GIN (name gin_trgm_ops)` (расширение `pg_trgm`) — быстрый нечёткий/подстрочный поиск по названию;
   - `INDEX (is_active, is_deleted_externally)` — отбор актуальных позиций.
 
 ### `product_barcodes` (Этап 1)
@@ -620,14 +637,28 @@ erDiagram
 | `external_qty_before` | `NUMERIC(14, 3)` | `NULL` | `qty_before` из CloudShop (для автосверки) |
 | `external_qty_after` | `NUMERIC(14, 3)` | `NULL` | `qty_after` из CloudShop (для автосверки) |
 | `created_by_user_id` | `UUID` | `NULL, FK -> users(id)` | Автор операции |
+| `is_reversal` *(Stage 3A)* | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Признак компенсирующего/сторнирующего движения (`BR-075`) |
+| `reversal_of_movement_id` *(Stage 3A)* | `UUID` | `NULL, FK -> stock_movements(id) ON DELETE RESTRICT` | Ссылка на исходное сторнируемое движение (уникальна для исключения двойного сторно) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Время записи в БД |
 
 - **Ограничения и индексы:**
-  - `UNIQUE (source, external_id) WHERE external_id IS NOT NULL` — защита от дублей при повторном импорте CloudShop;
-  - `UNIQUE (document_type, document_id, document_item_id, movement_type) WHERE source = 'erp' AND document_item_id IS NOT NULL` — защита от повторного проведения документа ERP;
-  - `INDEX (product_id, warehouse_id, occurred_at ASC, created_at ASC, id ASC)` — хронологическая история движений товара и пересчёт контрольной последовательности `qty_before -> qty_after` при поступлении движений задним числом;
+  - `UNIQUE (source, external_id) WHERE external_id IS NOT NULL` — защита от дублей при импорте CloudShop;
+  - *(Stage 1 — текущий индекс)* `uq_stock_movements_erp_doc_item`: `UNIQUE (source, document_type, document_id, document_item_id, movement_type) WHERE source = 'erp' AND document_item_id IS NOT NULL` — **на Stage 3A обязательно пересоздаётся с добавлением `is_reversal`** (`UNIQUE (source, document_type, document_id, document_item_id, movement_type, is_reversal) WHERE source = 'erp' AND document_item_id IS NOT NULL`), плюс `UNIQUE (reversal_of_movement_id) WHERE reversal_of_movement_id IS NOT NULL` и `CHECK ((is_reversal = TRUE AND reversal_of_movement_id IS NOT NULL) OR (is_reversal = FALSE AND reversal_of_movement_id IS NULL))`, чтобы отмена/сторно проведённого документа не конфликтовала с исходным движением и не допускала повторного сторно;
+  - `INDEX (product_id, warehouse_id, occurred_at ASC, created_at ASC, id ASC)` — хронологическая история движений товара;
   - `INDEX (document_type, document_id)` — движения по документу;
   - `INDEX (occurred_at DESC, movement_type)` — отчёты за период.
+
+### Служебные поля жизненного цикла документов и нумерация (Stage 3A — расширение `purchase_receipts`, `sales`, `returns`, `stock_adjustments` + новые документные таблицы)
+Для реализации единого `DocumentPostingEngine` (`BR-073`–`BR-077`) в миграции Stage 3A на всех документных таблицах унифицируются колонки:
+- `posted_by_user_id UUID NULL FK -> users(id)`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `cancelled_at TIMESTAMPTZ NULL`, `cancelled_by_user_id UUID NULL FK -> users(id)`, `cancel_reason TEXT NULL`, `copied_from_id UUID NULL`, `idempotency_key TEXT NULL` (`UNIQUE WHERE idempotency_key IS NOT NULL`), `version INTEGER NOT NULL DEFAULT 1` (оптимистическая блокировка черновиков), `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE` (дополнительный явный маркер пре-cutover тестов вместе с `source = 'erp'`).
+- **`document_sequences` (Stage 3A):** `id UUID PK`, `doc_type TEXT NOT NULL`, `year INTEGER NOT NULL`, `prefix TEXT NOT NULL`, `last_value INTEGER NOT NULL DEFAULT 0`, `UNIQUE (doc_type, year)` — потокобезопасная генерация номеров документов ERP.
+
+### Партионное FIFO-ядро себестоимости и урегулирование отрицательных остатков (Stage 3C — `BR-028`, `BR-029`, `BR-022`)
+Реализует настоящий слойный учёт FIFO (НЕ аппроксимацию):
+- **`inventory_cost_layers`:** партионные слои прихода (`id UUID PK`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `product_id UUID NOT NULL FK -> products(id)`, `layer_type TEXT NOT NULL CHECK (layer_type IN ('purchase_receipt', 'opening_cutover', 'customer_return', 'transfer_in', 'surplus_adjustment'))`, `source_movement_id UUID NULL FK -> stock_movements(id)`, `source_document_type TEXT NOT NULL`, `source_document_id UUID NOT NULL`, `received_at TIMESTAMPTZ NOT NULL`, `qty_initial NUMERIC(14, 3) NOT NULL CHECK (qty_initial > 0)`, `qty_remaining NUMERIC(14, 3) NOT NULL CHECK (qty_remaining >= 0 AND qty_remaining <= qty_initial)`, `unit_base_cost NUMERIC(14, 2) NULL`, `unit_extra_cost NUMERIC(14, 2) NOT NULL DEFAULT 0`, `unit_total_cost NUMERIC(14, 2) NULL`, `cost_status TEXT NOT NULL CHECK (cost_status IN ('actual', 'estimated_opening', 'unknown'))`, `is_closed BOOLEAN NOT NULL DEFAULT FALSE`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`). Индекс отбора FIFO: `INDEX (warehouse_id, product_id, received_at ASC, id ASC) WHERE NOT is_closed AND qty_remaining > 0`.
+- **`inventory_cost_layer_allocations`:** списание и восстановление слоёв по каждому расходному/возвратному движению (`id UUID PK`, `outflow_movement_id UUID NOT NULL FK -> stock_movements(id)`, `cost_layer_id UUID NOT NULL FK -> inventory_cost_layers(id)`, `qty_allocated NUMERIC(14, 3) NOT NULL CHECK (qty_allocated > 0)`, `unit_cost NUMERIC(14, 2) NULL`, `total_cost NUMERIC(14, 2) NULL`, `is_reversal BOOLEAN NOT NULL DEFAULT FALSE`, `reversal_of_allocation_id UUID NULL FK -> inventory_cost_layer_allocations(id)`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`).
+- **`inventory_negative_cost_queue`:** очередь непокрытого количества при продаже в отрицательный остаток (`BR-022`), когда открытых слоёв FIFO не хватило (`id UUID PK`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `product_id UUID NOT NULL FK -> products(id)`, `outflow_movement_id UUID NOT NULL FK -> stock_movements(id)`, `qty_uncovered NUMERIC(14, 3) NOT NULL CHECK (qty_uncovered > 0)`, `qty_remaining_uncovered NUMERIC(14, 3) NOT NULL CHECK (qty_remaining_uncovered >= 0)`, `provisional_unit_cost NUMERIC(14, 2) NULL`, `provisional_source TEXT NOT NULL CHECK (provisional_source IN ('last_purchase_price', 'unknown'))`, `status TEXT NOT NULL CHECK (status IN ('open', 'partially_settled', 'settled'))`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `settled_at TIMESTAMPTZ NULL`).
+- **`inventory_cost_settlements`:** прозрачное урегулирование провизорного минуса при последующем поступлении **без переписи проведённой продажи** (`id UUID PK`, `negative_queue_id UUID NOT NULL FK -> inventory_negative_cost_queue(id)`, `inflow_movement_id UUID NOT NULL FK -> stock_movements(id)`, `cost_layer_id UUID NULL FK -> inventory_cost_layers(id)`, `qty_settled NUMERIC(14, 3) NOT NULL CHECK (qty_settled > 0)`, `provisional_unit_cost NUMERIC(14, 2) NULL`, `actual_unit_cost NUMERIC(14, 2) NULL`, `cost_variance_total NUMERIC(14, 2) NULL`, `settled_at TIMESTAMPTZ NOT NULL DEFAULT now()`). При наличии финансового контура (Stage 4C) разница `cost_variance_total` порождает управленческую корректирующую запись в `financial_entries`.
 
 ### `stock_adjustments` и `stock_adjustment_items` (Этап 1 для импорта `/documents/changes`, Этап 4 для создания в ERP)
 - **`stock_adjustments`**: `id UUID PK`, `document_number TEXT NOT NULL`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `adjustment_kind TEXT NOT NULL` (`write_off`, `surplus`, `correction`, `cloudshop_change`), `status TEXT NOT NULL` (`draft`, `pending_review`, `posted`, `cancelled`), `reason TEXT NULL`, `occurred_at TIMESTAMPTZ NOT NULL`, `posted_at TIMESTAMPTZ NULL`, `source TEXT NOT NULL`, `external_id TEXT NULL`, `raw_payload_id UUID NULL FK -> cloudshop_raw_records(id)`, `created_by_user_id UUID NULL FK -> users(id)`, `posted_by_user_id UUID NULL FK -> users(id)`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
@@ -1028,15 +1059,22 @@ Server-to-server авторизация интернет-магазина (от�
 
 ---
 
-## Контур М. Кассовый контур (Этап 5) и Единый реестр документов (`VIEW`)
+## Контур М. Промышленный кассовый контур (Stage 4B) и Единый реестр документов (`VIEW`)
 
-- **`cash_registers`**: `id UUID PK`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `name TEXT NOT NULL`, `fiscal_device_meta JSONB NULL`, `is_active BOOLEAN NOT NULL DEFAULT TRUE`.
-- **`cash_shifts`**: `id UUID PK`, `cash_register_id UUID NOT NULL FK -> cash_registers(id)`, `opened_by_user_id UUID NOT NULL FK -> users(id)`, `closed_by_user_id UUID NULL FK -> users(id)`, `opened_at TIMESTAMPTZ NOT NULL`, `closed_at TIMESTAMPTZ NULL`, `opening_cash NUMERIC(14, 2) NOT NULL DEFAULT 0`, `expected_cash NUMERIC(14, 2) NULL`, `actual_cash NUMERIC(14, 2) NULL`, `status TEXT NOT NULL` (`open`, `closed`).
-- **`cash_shift_operations`**: `id UUID PK`, `cash_shift_id UUID NOT NULL FK -> cash_shifts(id)`, `operation_type TEXT NOT NULL` (`cash_in`, `cash_out`), `amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0)`, `reason TEXT NULL`, `payment_id UUID NULL FK -> payments(id)`, `actor_user_id UUID NOT NULL FK -> users(id)`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`.
-- **Представление `v_documents_registry`** (SQL `VIEW`): единая проекция `(doc_type, doc_id, doc_number, doc_date, status, warehouse_id, counterparty_type, counterparty_id, total_amount, source, created_by_user_id)` поверх профильных документных таблиц, расширяемая поэтапно через `CREATE OR REPLACE VIEW` по мере создания таблиц следующих этапов:
-  - **Этап 1 (реализовано в `0002_stage1_catalog_inventory_sync.sql`):** объединяет 4 существующие документные таблицы — `purchase_receipts` (`doc_type = 'purchase_receipt'`), `sales` (`doc_type = 'sale'`), `returns` (`doc_type = 'return'`), `stock_adjustments` (`doc_type = 'stock_adjustment'`). Таблицы будущих этапов на Этапе 1 намеренно не создаются;
-  - **Этап 3 (плановое расширение `VIEW`):** добавляется `online_orders` (`doc_type = 'online_order'`);
-  - **Этап 4 (плановое расширение `VIEW`):** добавляются `purchase_orders` (`doc_type = 'purchase_order'`), `inventory_counts` (`doc_type = 'inventory_count'`), `stock_transfers` (`doc_type = 'stock_transfer'`), `payments` (`doc_type = 'payment'`).
+- **`cash_registers` (Stage 4B):** `id UUID PK`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `code TEXT NOT NULL UNIQUE`, `name TEXT NOT NULL`, `default_cash_account_id UUID NULL`, `hardware_profile JSONB NULL`, `fiscal_device_meta JSONB NULL`, `is_active BOOLEAN NOT NULL DEFAULT TRUE`, `created_at TIMESTAMPTZ`.
+- **`cash_shifts` (Stage 4B):** `id UUID PK`, `cash_register_id UUID NOT NULL FK -> cash_registers(id)`, `shift_number INTEGER NOT NULL`, `opened_by_user_id UUID NOT NULL FK -> users(id)`, `closed_by_user_id UUID NULL FK -> users(id)`, `opened_at TIMESTAMPTZ NOT NULL`, `closed_at TIMESTAMPTZ NULL`, `opening_cash NUMERIC(14, 2) NOT NULL DEFAULT 0`, `expected_cash NUMERIC(14, 2) NULL`, `actual_cash NUMERIC(14, 2) NULL`, `cash_diff NUMERIC(14, 2) NULL`, `status TEXT NOT NULL CHECK (status IN ('open', 'closed'))`, `closing_note TEXT NULL`. Частичный `UNIQUE (cash_register_id) WHERE status = 'open'` — на одной кассе не более одной открытой смены.
+- **`cash_shift_operations` (Stage 4B):** `id UUID PK`, `cash_shift_id UUID NOT NULL FK -> cash_shifts(id)`, `operation_type TEXT NOT NULL CHECK (operation_type IN ('cash_in', 'cash_out'))`, `amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0)`, `reason TEXT NOT NULL`, `payment_id UUID NULL`, `actor_user_id UUID NOT NULL FK -> users(id)`, `idempotency_key TEXT NOT NULL UNIQUE`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`.
+- **`pos_payment_transactions` (Stage 4B):** разделяет факт продажи и факт оплаты (`id UUID PK`, `cash_shift_id UUID NOT NULL FK -> cash_shifts(id)`, `document_type TEXT NOT NULL CHECK (document_type IN ('sale', 'return'))`, `document_id UUID NOT NULL`, `payment_method TEXT NOT NULL CHECK (payment_method IN ('cash', 'card', 'sbp'))`, `amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0)`, `status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'failed', 'refunded'))`, `terminal_provider TEXT NULL`, `external_tx_id TEXT NULL`, `idempotency_key TEXT NOT NULL UNIQUE`, `meta JSONB NULL`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`).
+- **`fiscal_receipts` и `fiscal_jobs` (Stage 4B):** модульная готовность к реальной фискализации (конкретная модель ККТ/ОФД не выдумывается заранее и подключается через `FiscalAdapter`):
+  - `fiscal_receipts`: `id UUID PK`, `document_type TEXT NOT NULL` (`sale` | `return`), `document_id UUID NOT NULL`, `cash_shift_id UUID NULL FK -> cash_shifts(id)`, `receipt_kind TEXT NOT NULL` (`sell` | `sell_refund` | `non_fiscal_slip`), `fiscal_status TEXT NOT NULL` (`not_required` | `pending` | `fiscalized` | `failed`), `fn_number TEXT NULL`, `fd_number TEXT NULL`, `fpd_code TEXT NULL`, `ofd_url TEXT NULL`, `fiscalized_at TIMESTAMPTZ NULL`, `raw_response JSONB NULL`, `created_at TIMESTAMPTZ`.
+  - `fiscal_jobs`: `id UUID PK`, `fiscal_receipt_id UUID NOT NULL FK -> fiscal_receipts(id)`, `status TEXT NOT NULL` (`pending` | `processing` | `completed` | `failed`), `attempts SMALLINT NOT NULL DEFAULT 0`, `last_error TEXT NULL`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
+- **Системные флаги POS (`system_settings`, Stage 4B):** `pos_web_enabled` (`true`/`false`), `pos_windows_enabled` (`true`/`false`), `pos_fiscal_mode` (`disabled_dev` | `adapter_active`).
+- **Представление `v_documents_registry`** (SQL `VIEW`): единая проекция `(doc_type, doc_id, doc_number, doc_date, status, warehouse_id, counterparty_type, counterparty_id, total_amount, source, created_by_user_id)` поверх профильных документных таблиц, расширяемая через `CREATE OR REPLACE VIEW` по этапам `00_MASTER_PLAN.md v2.1`:
+  - **Этап 1 (развёрнуто в `0002`):** `purchase_receipts`, `sales`, `returns`, `stock_adjustments`;
+  - **Stage 3C:** добавляются `stock_transfers`, `inventory_counts`;
+  - **Stage 3D:** добавляется `purchase_orders`;
+  - **Stage 4C:** добавляется `payments`;
+  - **Stage 5:** добавляется `online_orders`.
 
 ---
 
@@ -1134,16 +1172,18 @@ Server-to-server авторизация интернет-магазина (от�
    - **Режим `erp_accounting_mode = 'cloudshop_transition'`:** единственной активной базовой точкой (`is_active_baseline = TRUE`) является завершённый полный снимок `snapshot_type = 'initial_cloudshop'`. Контрольный расчёт `ledger_qty` опирается на его строки с `capture_status = 'ok'` в `stock_snapshot_items` + `SUM(stock_movements.qty_delta)` после границы `completed_at` (для позиций со `stock_unknown` базовый физический остаток считается неподтверждённым до получения достоверного значения). Пока действующая базовая точка не зафиксирована, расхождения `physical_qty <> ledger_qty` помечаются как неподтверждённые базой.
    - **Режим `erp_accounting_mode = 'erp_master'` (после cutover):** единственной активной базовой точкой (`is_active_baseline = TRUE`) является завершённый полный снимок `snapshot_type = 'transition_cutover'` (с обязательным `unknown_stock_items_count = 0`); исходный `initial_cloudshop` при этом сохранён неизменяемым в истории с `is_active_baseline = FALSE`. Расчёт и сверка `ledger_qty` (и `physical_qty`) опираются исключительно на `transition_cutover` + `SUM(stock_movements.qty_delta)` после его `completed_at`.
    - Приложение при каждом расчёте/сверке дополнительно проверяет инвариант соответствия: активная базовая точка `is_active_baseline = TRUE` имеет `snapshot_type = 'initial_cloudshop'` при `cloudshop_transition` и `snapshot_type = 'transition_cutover'` при `erp_master`.
-3. **Атомарная процедура переключения (`transition_cutover`):**
-   - **Шаг А (подготовка и фиксация снимка перехода):** перед переключением формируется снимок `snapshot_type = 'transition_cutover'`, `source = 'erp'` по всем активным складам (`stock_snapshot_warehouses`) и товарам (`expected_items_count` = точное число пар `(активный склад × товар)`), подтверждается `source_pagination_completed = TRUE`, **`unknown_stock_items_count = 0`**, `missing_items_count = 0`, `error_items_count = 0`, и снимок фиксируется в `status = 'completed'`, `is_complete = TRUE`, но пока с **`is_active_baseline = FALSE`** (проверенный и запечатанный кандидат на переключение).
-   - **Шаг Б (атомарная транзакция cutover в PostgreSQL):**
-     1. `BEGIN`; блокируется строка `system_settings` (`key = 'erp_accounting_mode'`) через `SELECT ... FOR UPDATE`, проверяется, что текущий режим — `'cloudshop_transition'`.
-     2. В детерминированном порядке `ORDER BY id FOR UPDATE` блокируются строка текущего активного `initial_cloudshop` (`is_active_baseline = TRUE`) и строка подготовленного `transition_cutover` (`status = 'completed'`, `is_complete = TRUE`, `unknown_stock_items_count = 0`, `is_active_baseline = FALSE`).
-     3. Проверяются обязательные предусловия cutover: по всем складам `pending_external_outflow_qty = 0`, отсутствуют неразобранные блокирующие расхождения в `inventory_discrepancies`, `transition_cutover` охватывает все активные склады и не содержит позиций со `stock_unknown`.
-     4. Деактивируется прежняя база: `UPDATE stock_snapshots SET is_active_baseline = FALSE, updated_at = now() WHERE id = $initial_snapshot_id AND is_active_baseline = TRUE` (освобождает глобальный уникальный индекс; разрешено триггером `trg_stock_snapshots_protect_finalized`, так как меняются только `is_active_baseline` и `updated_at`).
-     5. Активируется новая база: `UPDATE stock_snapshots SET is_active_baseline = TRUE, updated_at = now() WHERE id = $cutover_snapshot_id` (разрешено тем же триггером).
-     6. Выравниваются `inventory_balances` (`physical_qty = ledger_qty`, `pending_external_outflow_qty = 0`), обновляется `system_settings` (`erp_accounting_mode = 'erp_master'`), и в `audit_logs` записывается событие cutover с идентификаторами прежнего и нового базовых снимков.
-     7. `COMMIT`. При любой ошибке на любом шаге выполняется полный `ROLLBACK`: активной базовой точкой остаётся `initial_cloudshop`, а режимом — `'cloudshop_transition'`.
+3. **Одноразовая процедура Дня X: пре-cutover очистка, инкрементальная догрузка и атомарное переключение (`transition_cutover`, `BR-018`/`BR-023`):**
+   - **Шаг 0 (безопасная пре-cutover очистка тестовых ERP-данных):** если до Дня X в БД создавались тестовые ERP-документы/карточки, выполняется dry-run отбор строго по `source = 'erp'` + маркерам принадлежности (никогда только по дате), владелец проверяет список затронутых записей, затем в одной транзакции в порядке FK удаляются тестовые оплаты/FIFO-слои/движения/строки/документы/тестовые SKU (`source = 'erp'`). **Ни одна запись `source = 'cloudshop'` и `cloudshop_raw_records` не затрагивается; `audit_logs` не очищается и фиксирует факт очистки.**
+   - **Шаг А (одноразовая строго `GET`-only инкрементальная догрузка `17.12.2026 → День X`):** догружаются обновления каталога/контрагентов по Матрице владения данными (без перезаписи `erp_managed_fields`, брендов, характеристик, вариантов, настроек и структуры БД) и недостающие документы за период `17.12.2026 → День X` с дедупликацией (`UNIQUE (source, external_id)` и `composite_fingerprint`).
+   - **Шаг Б (фиксация снимка перехода `transition_cutover`):** формируется единый снимок `snapshot_type = 'transition_cutover'` по актуальным остаткам всех активных складов и товаров (`source_pagination_completed = TRUE`, **`unknown_stock_items_count = 0`**, `missing_items_count = 0`, `error_items_count = 0`), закрывается в `status = 'completed'`, `is_complete = TRUE`, `is_active_baseline = FALSE`.
+   - **Шаг В (атомарная транзакция Дня X в PostgreSQL — ЗАПРЕТ ДВОЙНОГО УЧЁТА):**
+     1. `BEGIN`; блокируется `system_settings` (`key = 'erp_accounting_mode'`) через `FOR UPDATE` (проверка `'cloudshop_transition'`), а также в порядке `ORDER BY id FOR UPDATE` строки активного `initial_cloudshop` и кандидата `transition_cutover`.
+     2. Проверяются предусловия: `0` тестовых ERP-документов, `unknown_stock_items_count = 0`, `pending_external_outflow_qty = 0`, подтверждена полнота догрузки периода.
+     3. Деактивируется прежняя база (`initial_cloudshop.is_active_baseline = FALSE`) и активируется новая (`transition_cutover.is_active_baseline = TRUE`) — разрешено триггером `trg_stock_snapshots_protect_finalized`.
+     4. **Сброс стартовой точки без наката исторических движений (`BR-018`):** `inventory_balances.physical_qty` и `inventory_balances.ledger_qty` устанавливаются равными `transition_cutover.qty` (`pending_external_outflow_qty = 0`). Исторические `stock_movements` CloudShop (до `cutover_completed_at`) сохраняются для истории и аналитики, но **поверх снимка Дня X не применяются**.
+     5. **Формирование стартовых слоёв FIFO (`inventory_cost_layers`, `layer_type = 'opening_cutover'`):** для каждой позиции с `qty > 0` создаётся стартовый слой с честным `cost_status` (`'actual'` / `'estimated_opening'` / `'unknown'` при `unit_base_cost = NULL`, без выдумывания цен).
+     6. Обновляется `system_settings` (`erp_accounting_mode = 'erp_master'`, `cutover_completed_at`, `cutover_snapshot_id`, `cloudshop_sync_enabled = false`), сохраняется Отчёт о переходе Дня X и выполняется строгая запись в `audit_logs`.
+     7. `COMMIT`. При любой ошибке — полный `ROLLBACK`.
 
 ---
 
@@ -1165,56 +1205,58 @@ Server-to-server авторизация интернет-магазина (от�
 
 | Категория данных | Политика удаления | Хранение истории |
 |---|---|---|
-| Проведённые документы (`sales`, `purchase_receipts`, `returns`, `stock_adjustments`, `inventory_counts`, `payments`), `stock_movements`, `financial_entries`, `audit_logs`, `cloudshop_raw_records`, `product_price_history`, `stock_snapshots`, `stock_snapshot_warehouses`, `stock_snapshot_items` | **Физическое удаление ЗАПРЕЩЕНО** (на уровне бизнес-логики, `ON DELETE RESTRICT` и триггеров неизменяемости PostgreSQL для снимков остатков) | Полная неизменяемая история; неуспешные/отменённые попытки снимков сохраняются для аудита с `is_active_baseline = FALSE`; исправления только корректирующими/компенсирующими документами |
+| Проведённые документы (`sales`, `purchase_receipts`, `returns`, `stock_adjustments`, `inventory_counts`, `stock_transfers`, `payments`), `stock_movements`, `inventory_cost_layers`, `financial_entries`, `audit_logs`, `cloudshop_raw_records`, `product_price_history`, `stock_snapshots`, `stock_snapshot_warehouses`, `stock_snapshot_items` | **В боевой эксплуатации физическое удаление ЗАПРЕЩЕНО** (бизнес-логика, `ON DELETE RESTRICT` и триггеры снимков) | Полная неизменяемая история; исправления только через сторно (`is_reversal`) или корректирующие документы |
+| Пре-cutover тестовые ERP-записи (`source = 'erp'` / `is_pre_cutover_test = TRUE`), созданные в dev/test до Дня X | **Одноразовая регламентная пре-cutover очистка** строго до `erp_master` (owner + dry-run preview + атомарное удаление в порядке FK) | **Никогда** не трогает `source = 'cloudshop'`, `cloudshop_raw_records` и `audit_logs`; сам факт очистки и список ID фиксируются в `audit_logs` |
 | Черновики документов (`status = 'draft'`) без связанных движений | Допустимо физическое удаление по отдельному праву `documents.delete_draft` | Факт удаления фиксируется в `audit_logs` |
-| Справочники (`products`, `categories`, `suppliers`, `customers`, `warehouses`, `users`, `financial_accounts`) | **Только архивация** (`is_active = FALSE`, `archived_at`), при удалении товара в CloudShop — `is_deleted_externally = TRUE` | История продаж, закупок и цен ссылается на запись без нарушения ссылочной целостности |
+| Справочники (`products`, `brands`, `categories`, `suppliers`, `customers`, `warehouses`, `users`, `financial_accounts`) | **Только архивация** (`is_active = FALSE`, `archived_at`), при удалении товара в CloudShop — `is_deleted_externally = TRUE` | История продаж, закупок и цен ссылается на запись без нарушения ссылочной целостности |
 | Витринные данные и связи (`product_tag_links`, `product_attribute_values`) | Допустимо обновление/удаление связей | Критические изменения логируются в `audit_logs` |
 | Технические временные записи (`user_sessions` истёкшие, завершённые `background_jobs` старше N дней) | Допустима регламентная очистка воркером | Журналы `sync_runs` и `cloudshop_import_results` хранятся по политике ретеншна |
 
 ---
 
-# 9. Разделение таблиц по этапам реализации
+# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0008`) vs ПЛАН (`0009+`, синхронизировано с `00_MASTER_PLAN.md v2.1`)
 
-Очерёдность Этапа 2 и Этапа 3 может меняться в зависимости от даты запуска интернет-магазина.
-
-- **Этап 1 — Фундамент, каталог, импорт CloudShop, склад, аудит, очередь и базовая аналитика (45 таблиц):**
+### А. Фактически развёрнуто в живой PostgreSQL (`0001`–`0008` — 55 доменных/аналитических таблиц + `schema_migrations` = 56 таблиц, 1 `VIEW`, 3 пользовательских триггера)
+- **Этап 1 (`0001`–`0002`, 45 таблиц + `v_documents_registry` + 3 триггера):**
   - Доступ и настройки (8): `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions`, `audit_logs`, `system_settings`.
   - Каталог и файлы (10): `categories`, `product_tags`, `product_tag_links`, `products`, `product_barcodes`, `product_external_links`, `product_price_history`, `media_files`, `product_images`, `document_attachments`.
   - Склад и импортированные операции (18): `warehouses`, `inventory_balances`, `stock_snapshots`, `stock_snapshot_warehouses`, `stock_snapshot_items`, `stock_movements`, `stock_adjustments`, `stock_adjustment_items`, `inventory_discrepancies`, `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`.
-  - Импорт CloudShop, воркер и базовая аналитика (9): `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `analytics_calc_runs`, `analytics_daily_product_metrics`, `internal_notes` + начальная версия `v_documents_registry` (`purchase_receipts`, `sales`, `returns`, `stock_adjustments`).
-- **Этап 2 — Расширенная аналитика и контроль качества данных (+3 таблицы):**
-  - `analytics_assortment_snapshots`, `customer_metrics`, `unmet_demand_entries`.
-- **Этап 3 — Интернет-магазин, онлайн-заказы и резервы (+9 таблиц):**
-  - `product_storefront`, `product_attributes`, `product_attribute_values`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry` (`online_orders`).
-- **Этап 4 — Собственные закупки, складские документы, продажи и финансы (+14 таблиц):**
-  - `product_suppliers`, `purchase_orders`, `purchase_order_items`, `inventory_counts`, `inventory_count_items`, `stock_transfers`, `stock_transfer_items`, `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries`, `tax_rules` + расширение `v_documents_registry` (`purchase_orders`, `inventory_counts`, `stock_transfers`, `payments`).
-- **Этап 5 — Касса и расширенная аналитика связей (+4 таблицы):**
-  - `cash_registers`, `cash_shifts`, `cash_shift_operations`, `product_relations`.
+  - Импорт CloudShop, воркер и базовая аналитика (9): `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `analytics_calc_runs`, `analytics_daily_product_metrics`, `internal_notes` + `v_documents_registry` (`purchase_receipts`, `sales`, `returns`, `stock_adjustments`).
+- **Stage 2B.4 (`0003`–`0008`, +10 аналитических таблиц + колонка `products.strategic_role`):**
+  - `analytics_daily_sales_metrics`, `analytics_excluded_documents` (`0003`); `product_strategic_role_history`, `analytics_assortment_snapshots`, `analytics_basket_pairs` (`0004`, расширена в `0005`/`0006`); `customer_metrics` (`0006`); `analytics_demand_forecasts`, `analytics_forecast_model_overrides`, `analytics_recommendation_feedback` (`0007`); `unmet_demand_entries` (`0008`).
 
-*Техническое примечание по миграциям:* необязательные внешние ключи из таблиц Этапа 1 на таблицы более поздних этапов (`sales.online_order_id`, `inventory_discrepancies.related_order_id` / `related_reservation_id` → Этап 3; `purchase_receipts.purchase_order_id`, `purchase_receipt_items.purchase_order_item_id` → Этап 4; `sales.cash_shift_id` → Этап 5) и расширение `v_documents_registry` добавляются миграциями соответствующих этапов, чтобы Этап 1 не требовал создания пустых таблиц будущих модулей. Физическая структура `0002_stage1_catalog_inventory_sync.sql` полностью соответствует этому поэтапному плану.
+### Б. Целевые миграции операционной ERP (`0009+`, НЕ созданы в БД на `2026-12-20`)
+- **Stage 3A (Операционный фундамент, документы и сторно):** `document_sequences` + расширение `stock_movements` (`is_reversal`, `reversal_of_movement_id`, обновление `uq_stock_movements_erp_doc_item`) + унификация служебных полей документов (`posted_by_user_id`, `cancelled_at`, `cancelled_by_user_id`, `cancel_reason`, `copied_from_id`, `idempotency_key`, `version`, `updated_at`, `is_pre_cutover_test`) + расширение `permissions`.
+- **Stage 3B (Каталог, бренды, характеристики, варианты и цены):** `brands`, `product_attributes`, `product_attribute_values` + расширение `products` (`brand_id`, `product_kind`, `parent_product_id`, `variant_attributes`, `erp_managed_fields`).
+- **Stage 3C (Складские операции и FIFO-ядро):** `stock_transfers`, `stock_transfer_items`, `inventory_counts`, `inventory_count_items`, **`inventory_cost_layers`, `inventory_cost_layer_allocations`, `inventory_negative_cost_queue`, `inventory_cost_settlements`** + расширение `v_documents_registry`.
+- **Stage 3D (Закупки и поставщики):** `product_suppliers`, `purchase_orders`, `purchase_order_items` + FK `purchase_receipts.purchase_order_id` + расширение `v_documents_registry`.
+- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3C` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
+- **Stage 4B (Промышленная касса POS):** `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs` + FK `sales.cash_shift_id`.
+- **Stage 4C (Финансовый контур `/finance`):** `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries`, `tax_rules` + расширение `v_documents_registry`.
+- **Stage 5 (Расширенная аналитика и действующий сайт):** `product_relations`, `product_storefront`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry`.
 
 ---
 
 # 10. Открытые вопросы, допущения и проверка противоречий с Документами 01–04
 
 ### 10.1. Результаты проверки реального аккаунта CloudShop до написания миграций Этапа 1 *(проверено — см. `docs/08-cloudshop-api.md`)*
-1. **Глубина истории документов CloudShop API — [проверено, `08-cloudshop-api.md` разд. 6]:** `/documents/sales` доступны с **2019-07-28**, `/documents/purchases` — с **2019-10-22**, `/documents/return` и `/documents/changes` — на глубину ≥ 4+ лет. Первичный исторический backfill планируется с максимально доступной глубины фоновыми чанками ≤ 30 дней без блокировки актуального синка.
-2. **Способы оплаты в `/documents/sales` — [проверено, `08-cloudshop-api.md` разд. 3.4]:** данные оплаты находятся в массиве `orders[]` (`cash: true/false/null`, `_store`), а не в `payment_terms`. В ~7% записей `cash = null`; при невозможности однозначно определить способ оплаты в `sales.payment_method_summary` сохраняется `'unknown'` с предупреждением.
-3. **Структура `source`/`destination` в `/documents/purchases` — [проверено, `08-cloudshop-api.md` разд. 3.5]:** отдельного `GET /suppliers` нет; `source` содержит `{id, name, kind: "suppliers"}`, при этом за последние 30 дней поступления оформлялись на общего поставщика `5d29ab510bd70c0fae06f8ec` (`"Поставщик"`). Таблица `suppliers` наполняется идемпотентно из `purchases[].source` по всей истории backfill.
-4. **Полнота `inventory_movements[].cost`, ID движений и привязка к `line_items` — [проверено, `08-cloudshop-api.md` разд. 3.4, 3.5, 9.1]:** `include_inventory_movements=1` работает только в `/documents/sales` (присутствует ~в 43% чеков / ~47% строк, не содержит `product_id`, в ~3% `cost = 0`) и игнорируется в `purchases`/`return`/`changes`. Универсальным ключом идемпотентности для всех 4 типов документов принят `external_key_kind = 'composite_fingerprint'`; при неоднозначном сопоставлении `inventory_movements[]` себестоимость не назначается наугад (`unit_cost = NULL`, `cost_source = 'unknown'`, предупреждение).
-5. **Поведение `/product/updated`, `/product/deleted`, объекта `stock` и rate limits — [проверено, `08-cloudshop-api.md` разд. 3.3, 4, 8, 9.2]:** реальный лимит `60 req/min` (рабочий бюджет ERP `≤ 45 req/min`); булевы query-параметры строго `1`/`0`; `/product/updated` и `/product/deleted` не поддерживают `limit`/`offset`; у 41 товара приходит `"stock": []` (выполняется точечный `GET /product/{id}`; при отсутствии остатка и в подробном ответе фиксируется `stock_unknown`, `qty = NULL`, без подмены на `0` — решение Б-1), отрицательные остатки сохраняются как факт с предупреждением (доступность `GREATEST(0, ...)`).
-6. **Фактический итог исторической миграции Stage 1.8–1.9 — [завершено, `00_MASTER_PLAN.md` разд. 3–5]:** загружено `34 480` raw-документов, нормализовано `33 686` документов и `72 490` движений `stock_movements` (`0` дублей, `0` сирот); каталог содержит `3 886` активных и `2 688` архивных удалённых товаров, `26` поставщиков; активный baseline `initial_cloudshop` (`3 886` позиций, `41` `stock_unknown`, `8` отрицательных, `sum_physical_qty = 13 345.000`) нетронут, а `3` движения после baseline (`-3.000`) корректно применены к `ledger_qty` (`13 342.000`, `0` расхождений); все 5 курсоров нормализации завершены; `cloudshop_sync_enabled = false`. Известные ограничения (включая `1` ненормализованную продажу из-за товара типа `set`, неполноту себестоимости, `341` документ вне allowlist и пару аномальных корректировок от `23.07.2019`) зафиксированы в `docs/00_MASTER_PLAN.md` без искусственной правки исторических данных.
+1. **Глубина истории документов CloudShop API — [проверено, `08-cloudshop-api.md` разд. 6]:** `/documents/sales` доступны с **2019-07-28**, `/documents/purchases` — с **2019-10-22**, `/documents/return` и `/documents/changes` — на глубину ≥ 4+ лет.
+2. **Способы оплаты в `/documents/sales` — [проверено, `08-cloudshop-api.md` разд. 3.4]:** данные оплаты находятся в массиве `orders[]` (`cash: true/false/null`, `_store`), а не в `payment_terms`.
+3. **Структура `source`/`destination` в `/documents/purchases` — [проверено, `08-cloudshop-api.md` разд. 3.5]:** отдельного `GET /suppliers` нет; таблица `suppliers` наполнена (`26` поставщиков) из `purchases[].source` и `return_purchases[].destination`.
+4. **Полнота `inventory_movements[].cost`, ID движений и привязка к `line_items` — [проверено, `08-cloudshop-api.md` разд. 3.4, 3.5, 9.1]:** универсальным ключом идемпотентности принят `composite_fingerprint`; неизвестная себестоимость не назначается наугад (`NULL`/`unknown`).
+5. **Поведение `/product/updated`, `/product/deleted`, объекта `stock` и rate limits — [проверено, `08-cloudshop-api.md` разд. 3.3, 4, 8, 9.2]:** `60 req/min` (бюджет `≤ 45 req/min`); булевы `1`/`0`; у `41` товара `"stock": []` → `stock_unknown` (`qty = NULL`, решение Б-1), `8` отрицательных остатков сохранены как факт.
+6. **Фактический итог исторической миграции и сверки живой PostgreSQL (`2026-12-20`, `00_MASTER_PLAN.md` разд. 1, 4):** загружено `34 480` raw-документов, нормализовано `33 686` документов (`0` `source = 'erp'`) и `72 490` движений (`0` `source = 'erp'`); `6 574` товаров (`3 886` активных + `2 688` архивных, `0` `source = 'erp'`); активный baseline `initial_cloudshop` (`3 886` позиций, `41` `stock_unknown`, `8` отрицательных, `sum_physical_qty = 13 345.000`, `sum_ledger_qty = 13 342.000`); `1 161` открытая запись в `inventory_discrepancies` (`1 158` строк `movement_chain_gap` по `506` уникальным SKU = `401` активному + `105` архивным, плюс `3` `physical_vs_ledger_mismatch`); `cloudshop_sync_enabled = false`.
 
-### 10.2. Бизнес-решения, которые нужно утвердить до реализации соответствующих этапов
-1. **Метод оценки себестоимости в целевой модели (Этап 4):** если будет выбран **партионный учёт (FIFO)**, на Этапе 4 потребуется добавить таблицу партий (`inventory_cost_layers`); если **скользящая средневзвешенная** — достаточно поля средней себестоимости на `inventory_balances` + `stock_movements.unit_cost`. Текущая схема совместима с обоими вариантами.
-2. **Точный API-контракт интернет-магазина и регламент закрытия онлайн-заказов в переходный период (Этап 3):** формат передачи характеристик, порядок синхронизации цен (`inherit_retail` vs `manual_override`), механизм доставки статусов заказа на сайт, а также порядок сопоставления фискального чека CloudShop с уже реализованным онлайн-заказом ERP (перевод `sales.external_reflection_status` из `pending_cloudshop` в `confirmed_in_cloudshop` без двойного списания и без задвоения выручки в аналитике).
-3. **Политика порогов для резервов (Этап 3):** значения по умолчанию `reservation_ttl_minutes`, `stock_freshness_threshold_minutes` и правило поведения при устаревшем/неподтверждённом остатке (`external_sync_status <> 'ok'`).
-4. **Критерии групп покупателей и пороги достаточности истории аналитики (Этап 2):** конкретные пороги групп для `customers.customer_group_code`, а также минимальная глубина истории (в днях/периодах), при которой `reliability_status` переходит из `insufficient_data` в `partial_history` и `reliable` для сезонности, динамики спроса, ABC/XYZ и прогноза остатков.
+### 10.2. Зафиксированные решения (`2026-12-20`) и оставшиеся прикладные решения
+1. **Метод оценки себестоимости (`BR-028`) — ЗАФИКСИРОВАНО (`2026-12-20`):** партионный **FIFO** (`inventory_cost_layers` + `inventory_cost_layer_allocations` + `inventory_negative_cost_queue` + `inventory_cost_settlements`), реализуется в `Stage 3C`.
+2. **Отрицательные остатки (`BR-022`) — ЗАФИКСИРОВАНО (`2026-12-20`):** предупреждать без блокировки, сохранять минус, писать в аудит, показывать в аналитике, закрывать приходом с явным урегулированием провизорной себестоимости.
+3. **Варианты товаров и бренды (`BR-009`) — ЗАФИКСИРОВАНО (`2026-12-20`):** `products.product_kind` / `parent_product_id` / `variant_attributes` + `brands` в `Stage 3B`.
+4. **Оставшиеся прикладные параметры (не блокируют `Stage 3A`–`3C`):** база распределения доп. расходов по умолчанию (`BR-029` к `3D`), налоговый режим (`BR-057`) и конкретная ККТ/ОФД (`POS-1` к `4B`), политика оценки `unknown` стартовых остатков в День X (`BR-023`/`BR-028`), контракт и правила действующего сайта (`Stage 5`).
 
-### 10.3. Выявленные несоответствия / уточнения относительно Документов 01–04 (зафиксированы явно)
-1. **Заказы поставщикам vs упрощённые закупки (`03_FUNCTIONAL_MAP.md` п. 6.2 vs требования к простоте закупок):** в Документе 03 предусмотрены «Заказы поставщикам», при этом требуется не переусложнять procurement. В модели сохранена простая таблица `purchase_orders` (Этап 4, без многоступенчатых согласований), а `purchase_receipts.purchase_order_id` сделан опциональным — поступления можно оформлять как по заказу, так и напрямую.
-2. **Уникальность артикулов и штрихкодов (`02_BUSINESS_PROCESSES.md` п. 2.3):** поскольку артикулы и штрихкоды не гарантированно уникальны в CloudShop, в `products` и `product_barcodes` намеренно **не ставится** глобальный `UNIQUE` на `sku` и `barcode` (только обычные индексы для быстрого поиска), а единственным жёстким ключом импорта выступает `product_external_links(source, external_id)`.
-3. **Разделение `physical_qty` и `ledger_qty` и контролируемая процедура переключения CloudShop → ERP (`02_BUSINESS_PROCESSES.md` п. 1.2, 3.1–3.3 и `04_ARCHITECTURE.md` п. 6.3):** в переходный период CloudShop является мастером физических остатков, но ERP параллельно строит собственный `Stock Ledger`. Чтобы эти требования не конфликтовали, в `inventory_balances` разведены `physical_qty`, `ledger_qty` и `pending_external_outflow_qty`. Переключение источника истины (`system_settings.erp_accounting_mode`: `'cloudshop_transition' -> 'erp_master'`) **не привязано к номеру этапа разработки** и не происходит автоматически: оно выполняется **отдельной контролируемой атомарной процедурой cutover** (подготовка завершённого полного снимка `stock_snapshots` + `stock_snapshot_warehouses` + `stock_snapshot_items` с `snapshot_type = 'transition_cutover'`, затем в одной транзакции деактивация прежней базы `initial_cloudshop`, активация `transition_cutover` в качестве единственной глобальной `is_active_baseline = TRUE`, выравнивание `inventory_balances`, смена `erp_accounting_mode` и запись в `audit_logs`) только после полной сверки физических остатков, проверки полноты складского журнала, устранения или явного документирования всех открытых расхождений, обнуления `pending_external_outflow_qty` и подтверждения готовности ERP вести складской учёт самостоятельно.
+### 10.3. Синхронизация ключевых архитектурных решений (`01–06`)
+1. **Упрощённые закупки (`purchase_orders` опционально):** поступления можно оформлять как по заказу, так и напрямую (`BR-024`, `BR-025`).
+2. **Неуникальность артикулов и штрихкодов (`BR-008`):** глобальный `UNIQUE` на `sku` и `barcode` намеренно не ставится; ключ импорта CloudShop — `product_external_links(source, external_id)`.
+3. **Полная независимость от CloudShop и одноразовый День X (`BR-001`, `BR-018`, `BR-023`):** постоянный polling CloudShop отменён; до Дня X БД служит рабочей dev/test средой с обязательной безопасной очисткой `source = 'erp'` тестов перед Днём X; в День X выполняется одноразовая инкрементальная догрузка после `17.12.2026` и атомарная активация `transition_cutover` (`unknown_stock_items_count = 0`) как стартового остатка ERP **без повторного наката исторических движений**; после Дня X ERP работает полностью автономно в `erp_master`.
 
 ---
 

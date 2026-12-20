@@ -1,8 +1,8 @@
 # 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
 
 **Проект:** GUNSLINGER CLOUD ERP  
-**Версия:** 1.8 (по факту завершения Stage 1, Stage 2A.1–2A.5, **Stage 2B.4.1–2B.4.7** и финальной ремедиации/стабилизации `2026-12-19`)  
-**Дата создания:** 2026-12-18 (актуализировано `2026-12-19`)  
+**Версия:** 1.9 (актуализировано `2026-12-20` по факту живой сверки PostgreSQL и согласования архитектуры Stage 3+, `docs/00_MASTER_PLAN.md v2.1`)  
+**Дата создания:** 2026-12-18 (актуализировано `2026-12-20`)  
 **Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
 **Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
 
@@ -40,23 +40,25 @@
 
 ## 3. Владение таблицами PostgreSQL и доступ к данным
 
-В БД развёрнуты **45 таблиц** Stage 1 (`drizzle/0001`–`0002`) и представление `v_documents_registry`. Ниже указано фактическое распределение владения (кто пишет в рамках Stage 1 / системных операций) и чтения (Stage 2A):
+В живой БД PostgreSQL по факту применённых миграций **`0001`–`0008`** развёрнуты **`55` доменных и аналитических таблиц** (`45` Stage 1 + `10` Stage 2B.4) + служебная `schema_migrations` = **`56` базовых таблиц**, **`1` представление (`v_documents_registry`)** и **`3` пользовательских триггера защиты снимков** (`trg_stock_snapshots_protect_finalized`, `trg_stock_snapshot_warehouses_protect_finalized`, `trg_stock_snapshot_items_protect_finalized`; в `information_schema.triggers` они представлены `9` строками по событиям `UPDATE`/`DELETE`/`TRUNCATE`). Ниже указано фактическое распределение владения и чтения:
 
 | Модуль | Таблицы во владении (Read/Write по домену) | Таблицы только на чтение (Read-Only JOIN / агрегаты) |
 |---|---|---|
 | **Auth & RBAC** | `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions` | — |
 | **System, Settings & Audit** | `system_settings`, `audit_logs` | Агрегатные `COUNT`/`SUM` по каталогу, складу, документам, `sync_runs`, `sync_cursors`, `cloudshop_*`, `product_images`, `media_files`, `background_jobs`, `worker_heartbeats` |
-| **Catalog (Products)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`)* | `products`, `categories`, `product_tags`, `product_tag_links`, `product_barcodes`, `product_external_links`, `product_images`, `product_price_history` |
-| **Inventory** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `StockNormalizer` и `reconcileLedgerAndMovements`)* | `warehouses`, `stock_balances`, `stock_movements`, `stock_snapshots`, `stock_snapshot_items`, `inventory_discrepancies`, `products`, `v_documents_registry` |
-| **Documents Registry** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`)* | `v_documents_registry`, `sales`, `sale_items`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `stock_adjustments`, `stock_adjustment_items`, `stock_movements`, `inventory_discrepancies`, `warehouses`, `customers`, `suppliers`, `products` |
-| **Counterparties (Customers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`)* | `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`, `warehouses`, `products` |
-| **Counterparties (Suppliers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`)* | `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `warehouses` |
+| **Catalog (Products)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`; операционный write-контур в `Stage 3B`)* | `products`, `categories`, `product_tags`, `product_tag_links`, `product_barcodes`, `product_external_links`, `product_images`, `product_price_history` |
+| **Inventory** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `StockNormalizer` и `reconcileLedgerAndMovements`; операционный write-контур в `Stage 3A`/`3C`)* | `warehouses`, `inventory_balances`, `stock_movements`, `stock_snapshots`, `stock_snapshot_warehouses`, `stock_snapshot_items`, `inventory_discrepancies`, `products`, `v_documents_registry` |
+| **Documents Registry** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`; операционный write-контур в `Stage 3A`/`3C`/`3D`/`4A`)* | `v_documents_registry`, `sales`, `sale_items`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `stock_adjustments`, `stock_adjustment_items`, `stock_movements`, `inventory_discrepancies`, `warehouses`, `customers`, `suppliers`, `products` |
+| **Counterparties (Customers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`; операционный write-контур в `Stage 3B`)* | `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`, `warehouses`, `products` |
+| **Counterparties (Suppliers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`; операционный write-контур в `Stage 3B`/`3D`)* | `suppliers`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `warehouses` |
 | **Integrations & Data Quality** | *(Строго чтение)* | `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `product_images`, `media_files`, `system_settings`, `inventory_discrepancies`, `sales`, `purchase_receipts`, `suppliers` |
 | **Worker & Queue** | `background_jobs`, `worker_heartbeats` | `system_settings` |
 | **Analytics (2B.4.1–2B.4.5)** | `analytics_calc_runs`, `analytics_daily_product_metrics`, `analytics_daily_sales_metrics`, `analytics_excluded_documents`, `analytics_assortment_snapshots`, `analytics_basket_pairs`, `customer_metrics`, `analytics_demand_forecasts`, `analytics_forecast_model_overrides`, `analytics_recommendation_feedback`, `product_strategic_role_history`, `products.strategic_role` | `sales`, `sale_items`, `returns`, `return_items`, `stock_movements`, `inventory_balances`, `inventory_discrepancies`, `stock_snapshots`, `products`, `categories`, `product_tag_links`, `customers`, `system_settings`, `warehouses`, `users` |
 | **Missed Demand (2B.4.6)** | `unmet_demand_entries`, `audit_logs` | `products`, `categories`, `warehouses`, `users`, `inventory_balances` |
 
-> **Примечание о таблицах Stage 1 с отложенным наполнением:** таблицы `media_files`, `online_orders`, `stock_reservations`, `purchase_orders`, `product_storefront` и др., созданные в базовом наборе миграций, ещё не имеют write-сценариев и будут активированы на Этапах 2B–4.
+> **Фактический статус таблиц в миграциях `0001`–`0008` (проверено в живой PostgreSQL `2026-12-20`):**
+> - Таблица `media_files` создана в миграциях, но имеет `0` строк (`cloudshop_mirror_images_enabled = false`, `3 908` ссылок в `product_images` со статусом `'pending'`).
+> - Таблицы целевых операционных контуров (`document_sequences`, `inventory_cost_layers`, `inventory_cost_layer_allocations`, `inventory_negative_cost_queue`, `inventory_cost_settlements`, `brands`, `product_attributes`, `product_attribute_values`, `stock_transfers*`, `inventory_counts*`, `purchase_orders*`, `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `financial_accounts`, `financial_transactions`, `counterparty_settlements`, `online_orders`, `reservations`, `product_storefront`) **ЕЩЁ НЕ СОЗДАНЫ в миграциях** и будут добавляться поэтапно миграциями `0009+` (см. `docs/05-database.md` разд. 9).
 
 ---
 
@@ -198,10 +200,17 @@
 
 ---
 
-## 7. Что ещё НЕ реализовано (граница текущего состояния)
+## 7. Что ещё НЕ реализовано (граница текущего состояния, синхронизировано с `docs/00_MASTER_PLAN.md v2.1`)
 
-Следующие модули спроектированы в `01–07`, но **отсутствуют** в коде и в UI отображаются через `ModulePlaceholderPage` (или не подключены):
+По состоянию на `2026-12-20` в UI на заглушке `ModulePlaceholderPage` остаётся **только раздел `/finance`**; все остальные разделы Stage 2A–2B.4 работают в read-only режиме (кроме аналитических мутаций и фиксации упущенного спроса). Регулярный polling CloudShop **отменён** (`cloudshop_sync_enabled = false`).
 
-1. **Stage 3 — Интернет-магазин и операционная синхронизация (`/online-orders`, `/api/v1/storefront/*`):** витринный слой `product_storefront`, онлайн-заказы и атомарные резервы, планировщик периодического CloudShop polling (`cloudshop_sync_enabled` остаётся `false`), обработчик зеркалирования фотографий в S3/локальное хранилище (`cloudshop_mirror_images_enabled` остаётся `false`).
-2. **Stage 4 — Собственный операционный write-контур и Финансы (`/finance`):** создание/редактирование/проведение собственных документов закупок, продаж, возвратов, корректировок и инвентаризаций; финансовый учёт (счета, платежи, обязательства, P&L, налоги).
-3. **Cutover и Stage 5 — Переключение учёта и Касса:** процедура `transition_cutover`, собственный кассовый модуль, расширенная аналитика спроса и совместимости.
+Операционные модули, запланированные к последовательной реализации (миграции `0009+`):
+
+1. **Stage 3A — Операционное ядро:** единый жизненный цикл и нумерация документов (`document_sequences`), строго транзакционный `writeAuditLogStrict`, сторно-фикс `stock_movements` (`is_reversal`/`reversal_of_movement_id`), движок партионного FIFO (`inventory_cost_layers*`, `BR-028`), предупредительная политика отрицательных остатков (`BR-022`), механизм безопасной предпереходной очистки тестовых ERP-данных, CI/ESLint-контроль запрета Outbound CloudShop (`BR-084`).
+2. **Stage 3B — Операционный каталог, цены и контрагенты:** CRUD/копирование/архив товаров, `brands`, типизированные характеристики, родительские карточки и модификации (`product_kind`/`parent_product_id`), управление розничными ценами и `product_price_history`, защита `erp_managed_fields`, CRUD поставщиков и покупателей.
+3. **Stage 3C — Операционный склад:** собственные документы поступлений, перемещений, списаний, корректировок и инвентаризаций; стартовые FIFO-слои; аналитика отрицательных остатков.
+4. **Stage 3D — Закупки и поставщики:** заказы поставщикам (`purchase_orders*`), частичные поставки, распределение доп. затрат на FIFO-слои (`BR-029`), возвраты поставщикам.
+5. **Stage 4A — Продажи, возвраты и производственная касса POS-1:** собственные продажи и возвраты, единый `/api/v1/pos/*` (Web POS + готовность Windows POS), `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `PaymentTerminalAdapter` и `FiscalAdapter`.
+6. **Stage 4B — Операционные финансы (`/finance`):** денежные счета, платежи, ДДС, взаиморасчёты с контрагентами, управленческий P&L, налоговые параметры.
+7. **Stage 4C + День X — RBAC/Администрирование и однократный финальный переход:** управление ролями и правами, предпереходная очистка тестовых ERP-данных с `dry-run`, однократная инкрементальная догрузка CloudShop `17.12.2026 → День X`, финальный снимок `transition_cutover` (без повторного наложения исторических движений), отчёт сверки, переключение в `erp_accounting_mode = 'erp_master'` и отключение CloudShop.
+8. **Stage 5 — Интернет-магазин (`/api/v1/storefront/*`) и расширенная аналитика:** витринный слой `product_storefront`, онлайн-заказы (`online_orders`), атомарные онлайн-резервы (`reservations`), обработчик зеркалирования фото (`product_images` → `media_files`), расширенная аналитика и прогнозирование.

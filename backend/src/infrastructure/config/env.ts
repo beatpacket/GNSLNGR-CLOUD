@@ -28,6 +28,7 @@ export interface AppConfig {
     password: string | undefined;
     adminUser: string | undefined;
     adminPassword: string | undefined;
+    poolMax: number;
     ssl: {
       mode: PostgresSslMode;
       caCert: string | undefined;
@@ -114,6 +115,15 @@ export function isLocalDbHost(host: string): boolean {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = parseNodeEnv(env['NODE_ENV']);
   const storageDriver = parseStorageDriver(env['STORAGE_DRIVER']);
+  const defaultPoolMax = nodeEnv === 'production' ? 10 : 4;
+  const rawDbName = env['SQL_DB_NAME']?.trim() || undefined;
+  // Owner-approved workaround while AI Studio's managed Cloud SQL instance holds
+  // `cloud_sql_development_database` locked at `datconnlimit = 0`.
+  const resolvedDbName =
+    env['SQL_DB_NAME_OVERRIDE']?.trim() ||
+    (nodeEnv === 'development' && rawDbName === 'cloud_sql_development_database'
+      ? 'cloud_sql_production_database'
+      : rawDbName);
 
   return {
     nodeEnv,
@@ -123,11 +133,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     db: {
       host: env['SQL_HOST']?.trim() || undefined,
       port: parseOptionalInt(env['SQL_PORT']),
-      database: env['SQL_DB_NAME']?.trim() || undefined,
+      database: resolvedDbName,
       user: env['SQL_USER']?.trim() || undefined,
       password: env['SQL_PASSWORD'] || undefined,
       adminUser: env['SQL_ADMIN_USER']?.trim() || undefined,
       adminPassword: env['SQL_ADMIN_PASSWORD'] || undefined,
+      poolMax: Math.min(50, parsePositiveInt(env['SQL_POOL_MAX'], defaultPoolMax)),
       ssl: {
         mode: parsePostgresSslMode(env['SQL_SSL_MODE']),
         caCert: env['SQL_SSL_CA_CERT'] || undefined,

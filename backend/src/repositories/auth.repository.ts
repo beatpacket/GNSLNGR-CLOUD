@@ -12,6 +12,7 @@ import {
 import {
   DatabaseError,
   db,
+  isTransientDatabaseConnectionError,
   withTransientDbRetry,
   type DbExecutor,
 } from '../infrastructure/database/pool.ts';
@@ -19,9 +20,13 @@ import { logger } from '../infrastructure/logging/logger.ts';
 
 export async function countUsers(executor: DbExecutor = db): Promise<number> {
   try {
-    const res = await executor.select({ total: count() }).from(users);
+    const query = () => executor.select({ total: count() }).from(users);
+    const res = executor === db ? await withTransientDbRetry(query) : await query();
     return Number(res[0]?.total ?? 0);
   } catch (error) {
+    if (isTransientDatabaseConnectionError(error)) {
+      throw error;
+    }
     logger.error('Failed to count users', { error });
     throw new DatabaseError('Не удалось проверить наличие пользователей', error);
   }
@@ -67,21 +72,18 @@ export async function loadAuthUserById(
       .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
       .where(eq(userRoles.userId, userId));
 
-  let user: Awaited<ReturnType<typeof findUserById>>;
-  let userRoleRows: Awaited<ReturnType<typeof loadRoles>>;
-  let permRows: Awaited<ReturnType<typeof loadPermissions>>;
+  const runSequential = async () => {
+    const foundUser = await findUserById(userId, executor);
+    if (!foundUser) return null;
+    const foundRoles = await loadRoles();
+    const foundPerms = await loadPermissions();
+    return { user: foundUser, userRoleRows: foundRoles, permRows: foundPerms };
+  };
 
-  if (executor === db) {
-    [user, userRoleRows, permRows] = await withTransientDbRetry(() =>
-      Promise.all([findUserById(userId, executor), loadRoles(), loadPermissions()]),
-    );
-    if (!user) return null;
-  } else {
-    user = await findUserById(userId, executor);
-    if (!user) return null;
-    userRoleRows = await loadRoles();
-    permRows = await loadPermissions();
-  }
+  const loaded =
+    executor === db ? await withTransientDbRetry(runSequential) : await runSequential();
+  if (!loaded) return null;
+  const { user, userRoleRows, permRows } = loaded;
 
   return {
     id: user.id,

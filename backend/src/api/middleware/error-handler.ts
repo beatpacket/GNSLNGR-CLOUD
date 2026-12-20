@@ -58,23 +58,6 @@ export function errorHandlerMiddleware(
     return;
   }
 
-  if (err instanceof DatabaseError) {
-    logger.error('Sanitized database error returned to client', {
-      requestId,
-      code: err.code,
-      error: err,
-    });
-    const body: ApiErrorEnvelope = {
-      error: {
-        code: err.code,
-        message: err.message,
-        requestId,
-      },
-    };
-    res.status(503).json(body);
-    return;
-  }
-
   if (isTransientDatabaseConnectionError(err)) {
     logger.warn('Transient database connection error returned as 503', {
       requestId,
@@ -87,6 +70,23 @@ export function errorHandlerMiddleware(
       error: {
         code: 'DATABASE_UNAVAILABLE',
         message: 'База данных временно недоступна при восстановлении соединения. Повторите попытку через пару секунд.',
+        requestId,
+      },
+    };
+    res.status(503).json(body);
+    return;
+  }
+
+  if (err instanceof DatabaseError) {
+    logger.error('Sanitized database error returned to client', {
+      requestId,
+      code: err.code,
+      error: err,
+    });
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: err.code,
+        message: err.message,
         requestId,
       },
     };

@@ -57,9 +57,9 @@ const TRANSIENT_CONNECTION_ERROR_CODES = new Set([
 ]);
 
 const TRANSIENT_CONNECTION_ERROR_PATTERN =
-  /connection terminated unexpectedly|connection terminated due to connection timeout|timeout exceeded when trying to connect|connection reset|server closed the connection unexpectedly|terminating connection due to administrator command|the database system is starting up|sorry, too many clients already|remaining connection slots are reserved/i;
+  /connection terminated unexpectedly|connection terminated due to connection timeout|timeout exceeded when trying to connect|connection reset|server closed the connection unexpectedly|terminating connection due to administrator command|the database system is starting up|sorry, too many clients already|too many connections|remaining connection slots are reserved/i;
 
-function extractErrorChain(error: unknown, maxDepth = 4): unknown[] {
+function extractErrorChain(error: unknown, maxDepth = 6): unknown[] {
   const chain: unknown[] = [];
   let current: unknown = error;
   for (let i = 0; i < maxDepth && current && typeof current === 'object'; i += 1) {
@@ -96,7 +96,7 @@ export async function withTransientDbRetry<T>(
   options: { maxRetries?: number; retryDelayMs?: number } = {},
 ): Promise<T> {
   const maxRetries = options.maxRetries ?? 1;
-  const retryDelayMs = options.retryDelayMs ?? 250;
+  const retryDelayMs = options.retryDelayMs ?? 500;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -116,7 +116,7 @@ export async function withTransientDbRetry<T>(
 
 export function createPool(): Pool {
   if (!global._gunslingerPostgresPool) {
-    const { host, port, user, password, database, ssl } = appConfig.db;
+    const { host, port, user, password, database, poolMax, ssl } = appConfig.db;
     const sslOption = buildPostgresSslOption(ssl);
 
     global._gunslingerPostgresPool = new Pool({
@@ -126,9 +126,10 @@ export function createPool(): Pool {
       password,
       database,
       ssl: sslOption,
-      max: 15,
-      idleTimeoutMillis: 30000,
+      max: poolMax,
+      idleTimeoutMillis: 10000,
       connectionTimeoutMillis: 30000,
+      allowExitOnIdle: true,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000,
     });
