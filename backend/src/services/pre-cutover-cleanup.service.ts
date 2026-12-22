@@ -15,6 +15,11 @@ export interface PreCutoverCleanupCounts {
   returns: number;
   sales: number;
   purchaseReceipts: number;
+  purchaseOrders: number;
+  purchaseReceiptExpenses: number;
+  productSuppliers: number;
+  productPriceHistory: number;
+  suppliers: number;
   stockAdjustments: number;
   stockTransfers: number;
   inventoryCounts: number;
@@ -81,6 +86,11 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
       (SELECT count(*)::int FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS returns_cnt,
       (SELECT count(*)::int FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS sales_cnt,
       (SELECT count(*)::int FROM purchase_receipts WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS receipts_cnt,
+      (SELECT count(*)::int FROM purchase_orders WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS orders_cnt,
+      (SELECT count(*)::int FROM purchase_receipt_expenses WHERE is_pre_cutover_test = TRUE) AS receipt_expenses_cnt,
+      (SELECT count(*)::int FROM product_suppliers WHERE is_pre_cutover_test = TRUE) AS product_suppliers_cnt,
+      (SELECT count(*)::int FROM product_price_history WHERE is_pre_cutover_test = TRUE) AS price_history_cnt,
+      (SELECT count(*)::int FROM suppliers WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS suppliers_cnt,
       (SELECT count(*)::int FROM stock_adjustments WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS adjustments_cnt,
       (SELECT count(*)::int FROM stock_transfers WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS transfers_cnt,
       (SELECT count(*)::int FROM inventory_counts WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS counts_cnt,
@@ -105,6 +115,11 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     returns_cnt: number;
     sales_cnt: number;
     receipts_cnt: number;
+    orders_cnt?: number;
+    receipt_expenses_cnt?: number;
+    product_suppliers_cnt?: number;
+    price_history_cnt?: number;
+    suppliers_cnt?: number;
     adjustments_cnt: number;
     transfers_cnt?: number;
     counts_cnt?: number;
@@ -121,6 +136,11 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     returns: Number(row?.returns_cnt ?? 0),
     sales: Number(row?.sales_cnt ?? 0),
     purchaseReceipts: Number(row?.receipts_cnt ?? 0),
+    purchaseOrders: Number(row?.orders_cnt ?? 0),
+    purchaseReceiptExpenses: Number(row?.receipt_expenses_cnt ?? 0),
+    productSuppliers: Number(row?.product_suppliers_cnt ?? 0),
+    productPriceHistory: Number(row?.price_history_cnt ?? 0),
+    suppliers: Number(row?.suppliers_cnt ?? 0),
     stockAdjustments: Number(row?.adjustments_cnt ?? 0),
     stockTransfers: Number(row?.transfers_cnt ?? 0),
     inventoryCounts: Number(row?.counts_cnt ?? 0),
@@ -266,6 +286,8 @@ export async function cleanupPreCutoverTestDataInTx(
   `);
 
   // Delete ERP pre-cutover documents (clear self-referencing copied_from_id first)
+  await tx.execute(sql`DELETE FROM product_price_history WHERE is_pre_cutover_test = TRUE`);
+  await tx.execute(sql`DELETE FROM purchase_receipt_expenses WHERE is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
   await tx.execute(
@@ -274,6 +296,14 @@ export async function cleanupPreCutoverTestDataInTx(
   await tx.execute(
     sql`DELETE FROM purchase_receipts WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
   );
+  await tx.execute(
+    sql`UPDATE purchase_orders SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(
+    sql`DELETE FROM purchase_orders WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(sql`DELETE FROM product_suppliers WHERE is_pre_cutover_test = TRUE`);
+  await tx.execute(sql`DELETE FROM suppliers WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
   await tx.execute(
     sql`UPDATE stock_adjustments SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
   );

@@ -141,6 +141,7 @@ test('documents query contracts validate defaults, bounds, and date order', () =
 test('resolveAllowedDocTypes respects RBAC permissions and route scopes', () => {
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.owner, 'all'), [
     'sale',
+    'purchase_order',
     'purchase_receipt',
     'return',
     'stock_adjustment',
@@ -155,6 +156,7 @@ test('resolveAllowedDocTypes respects RBAC permissions and route scopes', () => 
     'inventory_count',
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.warehouse, 'all'), [
+    'purchase_order',
     'purchase_receipt',
     'return',
     'stock_adjustment',
@@ -163,6 +165,7 @@ test('resolveAllowedDocTypes respects RBAC permissions and route scopes', () => 
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.finance, 'all'), [
     'sale',
+    'purchase_order',
     'purchase_receipt',
     'return',
   ]);
@@ -171,6 +174,7 @@ test('resolveAllowedDocTypes respects RBAC permissions and route scopes', () => 
     'return',
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.owner, 'purchases'), [
+    'purchase_order',
     'purchase_receipt',
     'return',
   ]);

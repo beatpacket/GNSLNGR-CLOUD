@@ -90,7 +90,11 @@ function toDocumentStatus(value: unknown): DocumentStatus {
     value === 'draft' ||
     value === 'pending_review' ||
     value === 'posted' ||
-    value === 'cancelled'
+    value === 'cancelled' ||
+    value === 'open' ||
+    value === 'partial' ||
+    value === 'completed' ||
+    value === 'closed_short'
   ) {
     return value;
   }
@@ -113,6 +117,7 @@ function buildAccessCondition(access: DocumentAccessFilter): SQL | null {
 
   if (access.scope === 'all' || access.scope === 'purchases') {
     if (access.allowPurchases) {
+      branches.push(sql`v.doc_type = 'purchase_order'`);
       branches.push(sql`v.doc_type = 'purchase_receipt'`);
       branches.push(sql`(v.doc_type = 'return' AND r.return_type = 'supplier_return')`);
     }
@@ -253,6 +258,9 @@ export async function listDocumentsRegistry(
         (v.doc_type = 'sale' AND EXISTS (
           SELECT 1 FROM sale_items si WHERE si.sale_id = v.doc_id AND si.product_id = ${params.productId}::uuid
         ))
+        OR (v.doc_type = 'purchase_order' AND EXISTS (
+          SELECT 1 FROM purchase_order_items poi WHERE poi.purchase_order_id = v.doc_id AND poi.product_id = ${params.productId}::uuid
+        ))
         OR (v.doc_type = 'purchase_receipt' AND EXISTS (
           SELECT 1 FROM purchase_receipt_items pri WHERE pri.receipt_id = v.doc_id AND pri.product_id = ${params.productId}::uuid
         ))
@@ -364,6 +372,7 @@ export async function listDocumentsRegistry(
 
   // Batch-enrich current page only (O(pageSize)) with line counts and type-specific attributes
   const saleIds: string[] = [];
+  const purchaseOrderIds: string[] = [];
   const purchaseIds: string[] = [];
   const returnIds: string[] = [];
   const adjustmentIds: string[] = [];
@@ -375,6 +384,7 @@ export async function listDocumentsRegistry(
     const docType = String(r['doc_type']) as DocumentType;
     const docId = String(r['doc_id']);
     if (docType === 'sale') saleIds.push(docId);
+    else if (docType === 'purchase_order') purchaseOrderIds.push(docId);
     else if (docType === 'purchase_receipt') purchaseIds.push(docId);
     else if (docType === 'return') returnIds.push(docId);
     else if (docType === 'stock_adjustment') adjustmentIds.push(docId);
@@ -386,6 +396,7 @@ export async function listDocumentsRegistry(
     string,
     { channel: string; paymentMethodSummary: string | null; costCompleteness: string; itemsCount: number }
   >();
+  const purchaseOrderCountMap = new Map<string, number>();
   const purchaseCountMap = new Map<string, number>();
   const returnCountMap = new Map<string, number>();
   const adjustmentMetaMap = new Map<string, { adjustmentKind: string; itemsCount: number }>();
@@ -422,6 +433,30 @@ export async function listDocumentsRegistry(
               costCompleteness: String(r['cost_completeness']),
               itemsCount: toInt(r['items_count']),
             });
+          }
+        }),
+    );
+  }
+
+  if (purchaseOrderIds.length > 0) {
+    const idsSql = sql.join(
+      purchaseOrderIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    enrichTasks.push(
+      db
+        .execute(sql`
+          SELECT
+            poi.purchase_order_id AS id,
+            COUNT(*)::int AS items_count
+          FROM purchase_order_items poi
+          WHERE poi.purchase_order_id IN (${idsSql})
+          GROUP BY poi.purchase_order_id
+        `)
+        .then((res) => {
+          for (const raw of res.rows) {
+            const r = raw as Record<string, unknown>;
+            purchaseOrderCountMap.set(String(r['id']), toInt(r['items_count']));
           }
         }),
     );
@@ -570,6 +605,8 @@ export async function listDocumentsRegistry(
       const cc = meta?.costCompleteness;
       costCompleteness = cc === 'full' || cc === 'partial' || cc === 'missing' ? cc : null;
       itemsCount = meta?.itemsCount ?? 0;
+    } else if (docType === 'purchase_order') {
+      itemsCount = purchaseOrderCountMap.get(docId) ?? 0;
     } else if (docType === 'purchase_receipt') {
       itemsCount = purchaseCountMap.get(docId) ?? 0;
     } else if (docType === 'return') {
@@ -873,6 +910,141 @@ export async function getDocumentDetailRaw(
         items,
         movements: stockData.movements,
         discrepancies: stockData.discrepancies,
+        limitations: [],
+        costVisible: true,
+        movementsVisible: true,
+        customerContactsVisible: true,
+      },
+    };
+  }
+
+  if (docType === 'purchase_order') {
+    const [headRes, itemsRes] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          po.id,
+          po.order_number,
+          po.status,
+          po.order_date,
+          po.opened_at,
+          po.total_amount,
+          po.comment,
+          po.source,
+          w.id AS warehouse_id,
+          w.code AS warehouse_code,
+          w.name AS warehouse_name,
+          sup.id AS supplier_id,
+          sup.name AS supplier_name,
+          sup.phone AS supplier_phone,
+          sup.email AS supplier_email,
+          sup.inn AS supplier_inn
+        FROM purchase_orders po
+        LEFT JOIN warehouses w ON w.id = po.warehouse_id
+        LEFT JOIN suppliers sup ON sup.id = po.supplier_id
+        WHERE po.id = ${docId}::uuid
+        LIMIT 1
+      `),
+      db.execute(sql`
+        SELECT
+          poi.id,
+          poi.product_id,
+          p.name AS product_name,
+          p.sku,
+          p.external_code,
+          p.unit,
+          p.is_active AS product_is_active,
+          poi.ordered_qty,
+          poi.received_qty,
+          poi.unit_price,
+          poi.line_total,
+          poi.supplier_sku,
+          poi.note
+        FROM purchase_order_items poi
+        INNER JOIN products p ON p.id = poi.product_id
+        WHERE poi.purchase_order_id = ${docId}::uuid
+        ORDER BY poi.id ASC
+      `),
+    ]);
+
+    const h = headRes.rows[0] as Record<string, unknown> | undefined;
+    if (!h) return null;
+
+    const items: DocumentDetailItemLine[] = itemsRes.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r['id']),
+        productId: String(r['product_id']),
+        productName: String(r['product_name']),
+        sku: toNullableString(r['sku']),
+        externalCode: toNullableString(r['external_code']),
+        unit: toNullableString(r['unit']),
+        productIsActive:
+          typeof r['product_is_active'] === 'boolean' ? r['product_is_active'] : null,
+        qty: String(r['ordered_qty']),
+        unitPrice: toNumericString(r['unit_price']),
+        discountAmount: null,
+        allocatedExtraCost: null,
+        lineTotal: toNumericString(r['line_total']),
+        unitCost: null,
+        costSource: null,
+        supplierSku: toNullableString(r['supplier_sku']),
+        itemCondition: null,
+        restockDecision: null,
+        note: toNullableString(r['note']) ?? `Принято: ${String(r['received_qty'])}`,
+      };
+    });
+
+    return {
+      returnType: null,
+      detail: {
+        docType: 'purchase_order',
+        docId: String(h['id']),
+        docNumber: String(h['order_number']),
+        docDate: toIso(h['order_date']),
+        postedAt: toNullableIso(h['opened_at']),
+        status: toDocumentStatus(h['status']),
+        source: toSource(h['source']),
+        warehouse: h['warehouse_id']
+          ? {
+              id: String(h['warehouse_id']),
+              code: String(h['warehouse_code']),
+              name: String(h['warehouse_name']),
+            }
+          : null,
+        counterparty: h['supplier_id']
+          ? {
+              type: 'supplier',
+              id: String(h['supplier_id']),
+              name: String(h['supplier_name']),
+              phone: toNullableString(h['supplier_phone']),
+              email: toNullableString(h['supplier_email']),
+              inn: toNullableString(h['supplier_inn']),
+            }
+          : null,
+        amounts: {
+          subtotalAmount: toNumericString(h['total_amount']),
+          discountAmount: null,
+          extraCostsAmount: null,
+          totalAmount: toNumericString(h['total_amount']),
+          totalCost: null,
+          grossMargin: null,
+        },
+        details: {
+          channel: null,
+          paymentMethodSummary: null,
+          costCompleteness: null,
+          externalFinancialStatus: null,
+          externalReflectionStatus: null,
+          returnType: null,
+          reasonCode: null,
+          reasonNote: null,
+          adjustmentKind: null,
+          note: toNullableString(h['comment']),
+          linkedDocument: null,
+        },
+        items,
+        movements: [],
+        discrepancies: [],
         limitations: [],
         costVisible: true,
         movementsVisible: true,

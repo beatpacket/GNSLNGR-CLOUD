@@ -138,6 +138,27 @@ import type {
   WarehouseDocumentDetailDto,
   WarehouseDocumentListItemDto,
   WarehouseFifoOverviewDto,
+  CancelPurchaseOrderInput,
+  CancelPurchaseReceiptInput,
+  CloseShortPurchaseOrderInput,
+  CreatePurchaseOrderInput,
+  CreatePurchaseReceiptInput,
+  CreateSupplierInput,
+  ExpenseAllocationPreviewDto,
+  PostPurchaseReceiptInput,
+  PreviewExpenseAllocationInput,
+  PurchaseOrderDetailDto,
+  PurchaseOrderListItemDto,
+  PurchaseOrderStatus,
+  PurchaseReceiptDetailDto,
+  PurchaseReceiptListItemDto,
+  PurchasingAnalyticsOverviewDto,
+  SupplierOperationalDetailDto,
+  SupplierProductLinkDto,
+  UpdatePurchaseOrderInput,
+  UpdatePurchaseReceiptInput,
+  UpdateSupplierInput,
+  UpsertProductSupplierInput,
   WarehouseOperationKind,
   WarehouseProductSearchItemDto,
   WarehouseRecordDto,
@@ -1487,6 +1508,191 @@ export const apiClient = {
       `/api/warehouse/discrepancies/${encodeURIComponent(id)}`,
       {
         method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  // --- Stage 3D: Operational Purchasing Contour (/api/purchases/*) ---
+
+  getPurchasingAnalyticsOverview: () =>
+    request<PurchasingAnalyticsOverviewDto>('/api/purchases/analytics/overview'),
+
+  previewPurchaseExpenseAllocation: (body: PreviewExpenseAllocationInput) =>
+    request<ExpenseAllocationPreviewDto>('/api/purchases/expenses/preview', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getSupplierOperationalDetail: (id: string) =>
+    request<SupplierOperationalDetailDto>(`/api/purchases/suppliers/${encodeURIComponent(id)}`),
+
+  createSupplier: (body: CreateSupplierInput) =>
+    request<SupplierOperationalDetailDto>('/api/purchases/suppliers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateSupplier: (id: string, body: UpdateSupplierInput) =>
+    request<SupplierOperationalDetailDto>(`/api/purchases/suppliers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveSupplier: (id: string) =>
+    request<SupplierOperationalDetailDto>(
+      `/api/purchases/suppliers/${encodeURIComponent(id)}/archive`,
+      { method: 'POST' },
+    ),
+
+  restoreSupplier: (id: string) =>
+    request<SupplierOperationalDetailDto>(
+      `/api/purchases/suppliers/${encodeURIComponent(id)}/restore`,
+      { method: 'POST' },
+    ),
+
+  upsertSupplierProductLink: (supplierId: string, body: UpsertProductSupplierInput) =>
+    request<SupplierProductLinkDto>(
+      `/api/purchases/suppliers/${encodeURIComponent(supplierId)}/products`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  deleteSupplierProductLink: (supplierId: string, productId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/purchases/suppliers/${encodeURIComponent(supplierId)}/products/${encodeURIComponent(productId)}`,
+      { method: 'DELETE' },
+    ),
+
+  listPurchaseOrders: (params: {
+    q?: string;
+    supplierId?: string;
+    warehouseId?: string;
+    status?: PurchaseOrderStatus | 'all';
+    page?: number;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.supplierId) search.set('supplierId', params.supplierId);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.status) search.set('status', params.status);
+    if (params.page) search.set('page', String(params.page));
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{
+      items: PurchaseOrderListItemDto[];
+      total: number;
+      page: number;
+      limit: number;
+      costVisible: boolean;
+    }>(`/api/purchases/orders${qs ? `?${qs}` : ''}`);
+  },
+
+  getPurchaseOrderDetail: (id: string) =>
+    request<PurchaseOrderDetailDto>(`/api/purchases/orders/${encodeURIComponent(id)}`),
+
+  createPurchaseOrder: (body: CreatePurchaseOrderInput) =>
+    request<PurchaseOrderDetailDto>('/api/purchases/orders', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updatePurchaseOrder: (id: string, body: UpdatePurchaseOrderInput) =>
+    request<PurchaseOrderDetailDto>(`/api/purchases/orders/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  copyPurchaseOrder: (id: string) =>
+    request<PurchaseOrderDetailDto>(`/api/purchases/orders/${encodeURIComponent(id)}/copy`, {
+      method: 'POST',
+    }),
+
+  openPurchaseOrder: (id: string) =>
+    request<PurchaseOrderDetailDto>(`/api/purchases/orders/${encodeURIComponent(id)}/open`, {
+      method: 'POST',
+    }),
+
+  closeShortPurchaseOrder: (id: string, body: CloseShortPurchaseOrderInput) =>
+    request<PurchaseOrderDetailDto>(
+      `/api/purchases/orders/${encodeURIComponent(id)}/close-short`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  cancelPurchaseOrder: (id: string, body: CancelPurchaseOrderInput) =>
+    request<PurchaseOrderDetailDto>(`/api/purchases/orders/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listPurchaseReceipts: (params: {
+    q?: string;
+    supplierId?: string;
+    purchaseOrderId?: string;
+    warehouseId?: string;
+    status?: 'all' | 'draft' | 'pending_review' | 'posted' | 'cancelled';
+    source?: 'all' | 'erp' | 'cloudshop';
+    page?: number;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.supplierId) search.set('supplierId', params.supplierId);
+    if (params.purchaseOrderId) search.set('purchaseOrderId', params.purchaseOrderId);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.status) search.set('status', params.status);
+    if (params.source) search.set('source', params.source);
+    if (params.page) search.set('page', String(params.page));
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{
+      items: PurchaseReceiptListItemDto[];
+      total: number;
+      page: number;
+      limit: number;
+      costVisible: boolean;
+    }>(`/api/purchases/receipts${qs ? `?${qs}` : ''}`);
+  },
+
+  getPurchaseReceiptDetail: (id: string) =>
+    request<PurchaseReceiptDetailDto>(`/api/purchases/receipts/${encodeURIComponent(id)}`),
+
+  createPurchaseReceipt: (body: CreatePurchaseReceiptInput) =>
+    request<PurchaseReceiptDetailDto>('/api/purchases/receipts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updatePurchaseReceipt: (id: string, body: UpdatePurchaseReceiptInput) =>
+    request<PurchaseReceiptDetailDto>(`/api/purchases/receipts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  copyPurchaseReceipt: (id: string) =>
+    request<PurchaseReceiptDetailDto>(`/api/purchases/receipts/${encodeURIComponent(id)}/copy`, {
+      method: 'POST',
+    }),
+
+  postPurchaseReceipt: (id: string, body: Partial<PostPurchaseReceiptInput> = {}) =>
+    request<{ document: PurchaseReceiptDetailDto; idempotentReplay: boolean }>(
+      `/api/purchases/receipts/${encodeURIComponent(id)}/post`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  cancelPurchaseReceipt: (id: string, body: CancelPurchaseReceiptInput) =>
+    request<PurchaseReceiptDetailDto>(
+      `/api/purchases/receipts/${encodeURIComponent(id)}/cancel`,
+      {
+        method: 'POST',
         body: JSON.stringify(body),
       },
     ),

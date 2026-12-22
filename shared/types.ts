@@ -721,6 +721,7 @@ export interface InventoryBalanceDetailResponse {
 export const SUPPORTED_DOCUMENT_TYPES = [
   'sale',
   'purchase_receipt',
+  'purchase_order',
   'return',
   'stock_adjustment',
   'stock_transfer',
@@ -729,7 +730,15 @@ export const SUPPORTED_DOCUMENT_TYPES = [
 
 export type DocumentType = (typeof SUPPORTED_DOCUMENT_TYPES)[number];
 
-export type DocumentStatus = 'draft' | 'pending_review' | 'posted' | 'cancelled';
+export type DocumentStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'posted'
+  | 'cancelled'
+  | 'open'
+  | 'partial'
+  | 'completed'
+  | 'closed_short';
 
 export type DocumentSortBy = 'doc_date' | 'doc_number' | 'total_amount';
 

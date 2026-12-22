@@ -17,6 +17,7 @@ import { integrationsRouter } from './api/routes/integrations.routes.ts';
 import { inventoryRouter } from './api/routes/inventory.routes.ts';
 import { missedDemandRouter } from './api/routes/missed-demand.routes.ts';
 import { productsRouter } from './api/routes/products.routes.ts';
+import { purchasingRouter } from './api/routes/purchasing.routes.ts';
 import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
 import { warehouseRouter } from './api/routes/warehouse.routes.ts';
@@ -54,6 +55,7 @@ export async function createApp() {
   app.use('/api/documents', documentsRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/suppliers', suppliersRouter);
+  app.use('/api/purchases', purchasingRouter);
   app.use('/api/integrations', integrationsRouter);
   app.use('/api/analytics', analyticsRouter);
   app.use('/api/missed-demand', missedDemandRouter);

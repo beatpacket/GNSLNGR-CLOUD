@@ -115,6 +115,8 @@ export interface CreateCostLayerInput {
   receivedAt: Date;
   qty: string;
   unitCost: string | null;
+  baseUnitCost?: string | null;
+  extraUnitCost?: string | null;
   costSource?: CostSourceType;
   sourceCostLayerId?: string | null;
   sourceAllocationId?: string | null;
@@ -188,6 +190,17 @@ export async function createCostLayerAndSettleDeficitsInTx(
 
   const originalQtyStr = formatScaledDecimal(originalQtyMilli, 3);
   const unitCostStr = unitCostCents !== null ? formatScaledDecimal(unitCostCents, 2) : null;
+  const baseUnitCostCents =
+    input.baseUnitCost !== undefined && input.baseUnitCost !== null
+      ? parseScaledDecimal(input.baseUnitCost, 2, 'baseUnitCost')
+      : unitCostCents;
+  const extraUnitCostCents =
+    input.extraUnitCost !== undefined && input.extraUnitCost !== null
+      ? parseScaledDecimal(input.extraUnitCost, 2, 'extraUnitCost')
+      : 0n;
+  const baseUnitCostStr =
+    baseUnitCostCents !== null ? formatScaledDecimal(baseUnitCostCents, 2) : null;
+  const extraUnitCostStr = formatScaledDecimal(extraUnitCostCents, 2);
   const effectiveCostSource: CostSourceType =
     unitCostStr === null ? 'unknown' : (input.costSource ?? 'purchase_doc');
   const receivedAtIso = input.receivedAt.toISOString();
@@ -205,6 +218,8 @@ export async function createCostLayerAndSettleDeficitsInTx(
       original_qty,
       remaining_qty,
       unit_cost,
+      base_unit_cost,
+      extra_unit_cost,
       cost_source,
       source_cost_layer_id,
       source_allocation_id,
@@ -223,6 +238,8 @@ export async function createCostLayerAndSettleDeficitsInTx(
       ${originalQtyStr}::numeric(14,3),
       ${originalQtyStr}::numeric(14,3),
       ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
+      ${baseUnitCostStr !== null ? sql`${baseUnitCostStr}::numeric(14,2)` : sql`NULL`},
+      ${extraUnitCostStr}::numeric(14,2),
       ${effectiveCostSource},
       ${input.sourceCostLayerId ? sql`${input.sourceCostLayerId}::uuid` : sql`NULL`},
       ${input.sourceAllocationId ? sql`${input.sourceAllocationId}::uuid` : sql`NULL`},

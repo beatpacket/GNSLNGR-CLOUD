@@ -174,13 +174,26 @@ export const documentsRegistryQuerySchema = z
         'all',
         'sale',
         'purchase_receipt',
+        'purchase_order',
         'return',
         'stock_adjustment',
         'stock_transfer',
         'inventory_count',
       ])
       .default('all'),
-    status: z.enum(['all', 'draft', 'pending_review', 'posted', 'cancelled']).default('all'),
+    status: z
+      .enum([
+        'all',
+        'draft',
+        'pending_review',
+        'posted',
+        'cancelled',
+        'open',
+        'partial',
+        'completed',
+        'closed_short',
+      ])
+      .default('all'),
     warehouseId: optionalUuidField('Некорректный идентификатор склада'),
     productId: optionalUuidField('Некорректный идентификатор товара'),
     dateFrom: optionalIsoDateField('Некорректная дата начала периода (ожидается ГГГГ-ММ-ДД)'),

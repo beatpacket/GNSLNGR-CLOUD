@@ -125,6 +125,7 @@ export function buildDocumentUrl(
 
 function docTypeLabel(docType: DocumentType, subtype?: string | null): string {
   if (docType === 'sale') return 'Продажа';
+  if (docType === 'purchase_order') return 'Заказ поставщику';
   if (docType === 'purchase_receipt') return 'Поступление';
   if (docType === 'stock_adjustment') return 'Корректировка';
   if (docType === 'stock_transfer') return 'Перемещение';
@@ -141,6 +142,8 @@ function docTypePluralLabel(docType: DocumentType): string {
   switch (docType) {
     case 'sale':
       return 'Продажи';
+    case 'purchase_order':
+      return 'Заказы поставщикам';
     case 'purchase_receipt':
       return 'Поступления';
     case 'return':
@@ -161,6 +164,14 @@ function statusInfo(status: DocumentStatus): {
   switch (status) {
     case 'posted':
       return { label: 'Проведён', tone: 'ok' };
+    case 'completed':
+      return { label: 'Выполнен', tone: 'ok' };
+    case 'open':
+      return { label: 'Открыт', tone: 'neutral' };
+    case 'partial':
+      return { label: 'Частично принят', tone: 'warn' };
+    case 'closed_short':
+      return { label: 'Закрыт с недопоставкой', tone: 'warn' };
     case 'pending_review':
       return { label: 'На проверке', tone: 'warn' };
     case 'draft':

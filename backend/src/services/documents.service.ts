@@ -38,7 +38,7 @@ export function resolveAllowedDocTypes(
     allowed.push('sale');
   }
   if ((scope === 'all' || scope === 'purchases') && allowPurchases) {
-    allowed.push('purchase_receipt');
+    allowed.push('purchase_order', 'purchase_receipt');
   }
   if (
     (scope === 'all' && (allowSales || allowPurchases)) ||
@@ -73,7 +73,7 @@ function assertDocumentType(rawType: string): DocumentType {
   throw new AppError(
     400,
     'INVALID_DOCUMENT_TYPE',
-    'Неподдерживаемый тип документа (допустимы: sale, purchase_receipt, return, stock_adjustment, stock_transfer, inventory_count)',
+    'Неподдерживаемый тип документа (допустимы: sale, purchase_order, purchase_receipt, return, stock_adjustment, stock_transfer, inventory_count)',
   );
 }
 
@@ -98,6 +98,10 @@ function buildLimitations(
     if (!detail.details.paymentMethodSummary) {
       notes.push('Способ оплаты в источнике не указан.');
     }
+  } else if (detail.docType === 'purchase_order') {
+    notes.push(
+      'Заказ поставщику не создаёт складских движений и FIFO-слоёв — остатки изменяются только проведёнными документами поступления.',
+    );
   } else if (detail.docType === 'purchase_receipt') {
     if (!detail.counterparty) {
       notes.push('Поставщик в документе не указан.');
@@ -129,7 +133,7 @@ function buildLimitations(
     );
   }
 
-  if (movementsVisible && detail.movements.length === 0) {
+  if (movementsVisible && detail.movements.length === 0 && detail.docType !== 'purchase_order') {
     notes.push(
       'Складские движения по этому документу отсутствуют в регистре ERP (возможен документ по складу вне allowlist или операция без изменения остатка).',
     );
@@ -262,7 +266,10 @@ export async function getDocumentDetail(
   if (docType === 'sale' && !permissions.includes('sales.read')) {
     throw new AppError(403, 'FORBIDDEN', 'Недостаточно прав для просмотра продаж');
   }
-  if (docType === 'purchase_receipt' && !permissions.includes('purchases.read')) {
+  if (
+    (docType === 'purchase_receipt' || docType === 'purchase_order') &&
+    !permissions.includes('purchases.read')
+  ) {
     throw new AppError(403, 'FORBIDDEN', 'Недостаточно прав для просмотра поступлений и закупок');
   }
   if (

@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.6 (`2026-12-22` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.4 и фактическим состоянием живой Neon PostgreSQL 18.7: применены миграции `0001`–`0012`, развёрнуты `66` доменных/аналитических таблиц + `schema_migrations` = `67` базовых таблиц, расширено представление `v_documents_registry` типами `stock_transfer` и `inventory_count`; закрыты `Stage 3A`, `Stage 3B` и `Stage 3C`)  
-**Статус:** Согласованная целевая архитектура БД (`0001`–`0012` развёрнуты на живой Neon PostgreSQL 18.7; `0013+` планируются поэтапно в `Stage 3D`–`5`)  
-**Основание:** `00_MASTER_PLAN.md` (v2.4), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.4), `04_ARCHITECTURE.md` (v0.4), `06_BUSINESS_RULES.md` (v0.5), `07_ANALYTICS.md` (v2.5)  
-**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0012`) и **целевых** таблиц (`0013+`).
+**Версия:** 0.7 (`2026-12-22` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.5 и фактическим состоянием живой Neon PostgreSQL 18.7: применены миграции `0001`–`0013`, развёрнуты `70` доменных/аналитических таблиц + `schema_migrations` = `71` базовая таблица, расширено представление `v_documents_registry` типом `purchase_order`; закрыты `Stage 3A`, `Stage 3B`, `Stage 3C` и `Stage 3D`)  
+**Статус:** Согласованная целевая архитектура БД (`0001`–`0013` развёрнуты на живой Neon PostgreSQL 18.7; `0014+` планируются поэтапно в `Stage 4A`–`5`)  
+**Основание:** `00_MASTER_PLAN.md` (v2.5), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.5), `04_ARCHITECTURE.md` (v0.5), `06_BUSINESS_RULES.md` (v0.6), `07_ANALYTICS.md` (v2.5)  
+**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0013`) и **целевых** таблиц (`0014+`).
 
 ---
 
@@ -135,10 +135,10 @@ erDiagram
 
 ---
 
-# 3. Полный каталог таблиц *(разграничение: факт `0001`–`0012` vs цель `0013+`)*
+# 3. Полный каталог таблиц *(разграничение: факт `0001`–`0013` vs цель `0014+`)*
 
-> **Фактически развёрнуто в живой Neon PostgreSQL 18.7 на `2026-12-22`:** применены **12 миграций (`0001`–`0012`)**, существуют **66 доменных/аналитических таблиц** (`45` Stage 1 + `10` Stage 2B.4 + `4` Stage 3A `document_sequences`/`inventory_cost_layers`/`inventory_cost_allocations`/`inventory_negative_stock_queue` + `3` Stage 3B `brands`/`product_attributes`/`product_attribute_values` + `4` Stage 3C `stock_transfers`/`stock_transfer_items`/`inventory_counts`/`inventory_count_items`, плюс служебная `schema_migrations` = **67 базовых таблиц** в схеме `public`), **1 представление** (`v_documents_registry`, включая `stock_transfer` и `inventory_count`) и **4 пользовательских триггера** (`3` защиты `stock_snapshots*` + `trg_stock_movements_protect_immutable`).  
-> Таблицы последующих этапов (`Stage 3D`–`Stage 5`: `purchase_orders*`, `product_suppliers`, `cash_*`, `pos_payment_transactions`, `fiscal_*`, `financial_*`, `payments*`, `online_orders*`, `reservations*`, `product_storefront`, `product_relations` и др.) являются **целевой архитектурой (`0013+`)** и в текущей БД ещё **НЕ созданы** (точный список по этапам — в Разделе 9).
+> **Фактически развёрнуто в живой Neon PostgreSQL 18.7 на `2026-12-22`:** применены **13 миграций (`0001`–`0013`)**, существуют **70 доменных/аналитических таблиц** (`45` Stage 1 + `10` Stage 2B.4 + `4` Stage 3A + `3` Stage 3B + `4` Stage 3C + `4` Stage 3D: `product_suppliers`, `purchase_orders`, `purchase_order_items`, `purchase_receipt_expenses`, плюс служебная `schema_migrations` = **71 базовая таблица** в схеме `public`), **1 представление** (`v_documents_registry`, включая `stock_transfer`, `inventory_count` и `purchase_order`) и **4 пользовательских триггера** (`3` защиты `stock_snapshots*` + `trg_stock_movements_protect_immutable`).  
+> Таблицы последующих этапов (`Stage 4A`–`Stage 5`: `cash_*`, `pos_payment_transactions`, `fiscal_*`, `financial_*`, `payments*`, `online_orders*`, `reservations*`, `product_storefront`, `product_relations` и др.) являются **целевой архитектурой (`0014+`)** и в текущей БД ещё **НЕ созданы** (точный список по этапам — в Разделе 9).
 
 | # | Таблица | Контур | Назначение | Этап |
 |---|---|---|---|---|
@@ -174,11 +174,12 @@ erDiagram
 | 30 | `inventory_count_items` | В. Склад | Позиции пересчёта инвентаризации (вкл. `stock_unknown`) | Stage 3C (`0012`, развёрнута) |
 | 31 | `stock_transfers` | В. Склад | Документы перемещений между складами | Stage 3C (`0012`, развёрнута) |
 | 32 | `stock_transfer_items` | В. Склад | Позиции перемещений (с переносом FIFO-слоёв) | Stage 3C (`0012`, развёрнута) |
-| 33 | `suppliers` | Г. Закупки | Справочник поставщиков (контрагентов поступлений) | Этап 1 / 4 |
-| 34 | `purchase_orders` | Г. Закупки | Заказы поставщикам (упрощённые, без бюрократии) | Этап 4 |
-| 35 | `purchase_order_items` | Г. Закупки | Позиции заказов поставщикам | Этап 4 |
-| 36 | `purchase_receipts` | Г. Закупки | Документы поступлений (CloudShop и собственные) | Этап 1 / 4 |
-| 37 | `purchase_receipt_items` | Г. Закупки | Позиции поступлений и закупочные цены | Этап 1 / 4 |
+| 33 | `suppliers` | Г. Закупки | Справочник поставщиков (контрагентов поступлений, реквизиты и условия сотрудничества) | Этап 1 / Stage 3D (`0013`, развёрнута) |
+| 34 | `purchase_orders` | Г. Закупки | Заказы поставщикам (`draft`/`open`/`partial`/`completed`/`closed_short`/`cancelled`) | Stage 3D (`0013`, развёрнута) |
+| 35 | `purchase_order_items` | Г. Закупки | Позиции заказов поставщикам (`qty_ordered`, `qty_received`, `unit_price`) | Stage 3D (`0013`, развёрнута) |
+| 36 | `purchase_receipts` | Г. Закупки | Документы поступлений (CloudShop и собственные, связь с `purchase_orders`, `BR-029`) | Этап 1 / Stage 3D (`0013`, развёрнута) |
+| 37 | `purchase_receipt_items` | Г. Закупки | Позиции поступлений (`base_unit_cost`, `extra_unit_cost`, `effective_unit_cost`) | Этап 1 / Stage 3D (`0013`, развёрнута) |
+| 37a | `purchase_receipt_expenses` | Г. Закупки | Строки дополнительных расходов поступления (`delivery`/`transport`/`packaging`/`customs`/`other`, контрагент) | Stage 3D (`0013`, развёрнута) |
 | 38 | `sales` | Д. Продажи | Фактические розничные и онлайн-продажи | Этап 1 / 4 |
 | 39 | `sale_items` | Д. Продажи | Строки продаж с ценой, скидкой и себестоимостью | Этап 1 / 4 |
 | 40 | `returns` | Д. Продажи | Возвраты от покупателей и возвраты поставщикам | Этап 1 / 4 |
@@ -217,7 +218,7 @@ erDiagram
 | 73 | `cash_registers` | М. Касса | Кассовые аппараты (целевой этап) | Этап 5 |
 | 74 | `cash_shifts` | М. Касса | Кассовые смены | Этап 5 |
 | 75 | `cash_shift_operations` | М. Касса | Внесения и изъятия наличных по смене | Этап 5 |
-| VIEW | `v_documents_registry` | Представление | Единый реестр документов поверх профильных таблиц (фактически развёрнуто на `0012`: `purchase_receipt`, `sale`, `return`, `stock_adjustment`, **`stock_transfer`, `inventory_count`**; далее Stage 3D → `+ purchase_order`, Stage 4C → `+ payment`, Stage 5 → `+ online_order`) | Этап 1 / Stage 3C (`0012`) / 3D–5 |
+| VIEW | `v_documents_registry` | Представление | Единый реестр документов поверх профильных таблиц (фактически развёрнуто на `0013`: `purchase_receipt`, `sale`, `return`, `stock_adjustment`, `stock_transfer`, `inventory_count`, **`purchase_order`**; далее Stage 4C → `+ payment`, Stage 5 → `+ online_order`) | Этап 1 / Stage 3C (`0012`) / Stage 3D (`0013`) / 4C–5 |
 
 ---
 
@@ -727,40 +728,18 @@ erDiagram
 
 - **Ограничения и индексы:** `UNIQUE (source, external_id) WHERE external_id IS NOT NULL`; `INDEX (lower(name))` — поиск поставщика.
 
-### `purchase_orders` и `purchase_order_items` (Этап 4)
-Простой заказ поставщику (без многоуровневых согласований).
-- **`purchase_orders`**: `id UUID PK`, `order_number TEXT NOT NULL UNIQUE`, `supplier_id UUID NOT NULL FK -> suppliers(id)`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `status TEXT NOT NULL` (`draft`, `pending_review`, `posted`, `cancelled`), `fulfillment_status TEXT NOT NULL DEFAULT 'open'` (`open`, `partial`, `completed`, `closed_short`), `ordered_at TIMESTAMPTZ NOT NULL`, `expected_delivery_at TIMESTAMPTZ NULL`, `total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0`, `comment TEXT NULL`, `created_by_user_id UUID NOT NULL FK -> users(id)`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
-- **`purchase_order_items`**: `id UUID PK`, `purchase_order_id UUID NOT NULL FK -> purchase_orders(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `qty_ordered NUMERIC(14, 3) NOT NULL CHECK (qty_ordered > 0)`, `qty_received NUMERIC(14, 3) NOT NULL DEFAULT 0`, `unit_price NUMERIC(14, 2) NOT NULL CHECK (unit_price >= 0)`, `line_total NUMERIC(14, 2) NOT NULL`.
-- **Индексы:** `INDEX purchase_orders(supplier_id, ordered_at DESC)`, `INDEX purchase_order_items(purchase_order_id)`, `INDEX purchase_order_items(product_id)`.
-
-### `purchase_receipts` и `purchase_receipt_items` (Этап 1 — импорт `/documents/purchases`, Этап 4 — собственные поступления)
-Факт получения товара от поставщика. Оплата поставщику фиксируется отдельно в `payments` и `financial_obligations`.
-
-| Поле (`purchase_receipts`) | Тип | Ограничения | Описание |
-|---|---|---|---|
-| `id` | `UUID` | `PK` | ID поступления |
-| `receipt_number` | `TEXT` | `NOT NULL` | Номер документа / накладной |
-| `supplier_id` | `UUID` | `NULL, FK -> suppliers(id)` | Поставщик (`NULL` допустим, если в импорте CloudShop не указан) |
-| `purchase_order_id` | `UUID` | `NULL, FK -> purchase_orders(id)` | Связанный заказ поставщику (опционально) |
-| `warehouse_id` | `UUID` | `NOT NULL, FK -> warehouses(id)` | Склад приёмки |
-| `status` | `TEXT` | `NOT NULL` | `draft`, `pending_review`, `posted`, `cancelled` |
-| `received_at` | `TIMESTAMPTZ` | `NOT NULL` | Дата/время поступления (`processed_at` в CloudShop) |
-| `posted_at` | `TIMESTAMPTZ` | `NULL` | Дата проведения в ERP |
-| `subtotal_amount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Сумма товаров до скидки |
-| `discount_amount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Скидка поставщика |
-| `extra_costs_amount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Доп. расходы на доставку/таможню |
-| `total_amount` | `NUMERIC(14, 2)` | `NOT NULL DEFAULT 0` | Итоговая сумма поступления |
-| `external_financial_status` | `TEXT` | `NULL` | Статус оплаты из CloudShop (`paid`, `partially_paid`, `pending`) |
-| `note` | `TEXT` | `NULL` | Комментарий |
-| `source` | `TEXT` | `NOT NULL` | `cloudshop` \| `erp` |
-| `external_id` | `TEXT` | `NULL` | ID документа в CloudShop |
-| `external_uuid` | `TEXT` | `NULL` | UUID документа в CloudShop |
-| `raw_payload_id` | `UUID` | `NULL, FK -> cloudshop_raw_records(id)` | Ссылка на сырой JSON |
-| `created_by_user_id` | `UUID` | `NULL, FK -> users(id)` | Автор |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Создано |
-
-- **`purchase_receipt_items`**: `id UUID PK`, `receipt_id UUID NOT NULL FK -> purchase_receipts(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `purchase_order_item_id UUID NULL FK -> purchase_order_items(id)`, `qty NUMERIC(14, 3) NOT NULL CHECK (qty > 0)`, `unit_price NUMERIC(14, 2) NOT NULL CHECK (unit_price >= 0)`, `allocated_extra_cost NUMERIC(14, 2) NOT NULL DEFAULT 0`, `line_total NUMERIC(14, 2) NOT NULL`, `supplier_sku TEXT NULL`.
-- **Ограничения и индексы:** `UNIQUE purchase_receipts(source, external_id) WHERE external_id IS NOT NULL`; `INDEX purchase_receipts(received_at DESC)`; `INDEX purchase_receipts(supplier_id, received_at DESC)`; `INDEX purchase_receipt_items(receipt_id)`; `INDEX purchase_receipt_items(product_id, receipt_id)` — история закупочных цен товара.
+### `purchase_orders`, `purchase_order_items`, `purchase_receipt_expenses` и расширения `Stage 3D` (развёрнуты в миграции `0013`)
+- **`product_suppliers`**: `id UUID PK`, `product_id UUID NOT NULL FK -> products(id) ON DELETE CASCADE`, `supplier_id UUID NOT NULL FK -> suppliers(id) ON DELETE CASCADE`, `supplier_sku TEXT NULL`, `supplier_product_name TEXT NULL`, `last_purchase_price NUMERIC(14, 2) NULL`, `last_landed_cost NUMERIC(14, 2) NULL`, `last_purchased_at TIMESTAMPTZ NULL`, `lead_time_days INTEGER NULL`, `moq NUMERIC(14, 3) NULL`, `pack_multiple NUMERIC(14, 3) NULL`, `is_preferred BOOLEAN NOT NULL DEFAULT FALSE`, `notes TEXT NULL`, `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE`, `created_at`, `updated_at`; `UNIQUE (product_id, supplier_id)`.
+- **`purchase_orders`**: `id UUID PK`, `order_number TEXT NOT NULL UNIQUE`, `supplier_id UUID NOT NULL FK -> suppliers(id)`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `status TEXT NOT NULL CHECK (status IN ('draft', 'open', 'partial', 'completed', 'closed_short', 'cancelled'))`, `ordered_at TIMESTAMPTZ NOT NULL`, `expected_delivery_at TIMESTAMPTZ NULL`, `closed_at TIMESTAMPTZ NULL`, `closed_by_user_id UUID NULL`, `close_reason TEXT NULL`, `cancelled_at TIMESTAMPTZ NULL`, `cancelled_by_user_id UUID NULL`, `cancel_reason TEXT NULL`, `copied_from_id UUID NULL`, `subtotal_amount NUMERIC(14, 2)`, `total_amount NUMERIC(14, 2)`, `comment TEXT NULL`, `source TEXT NOT NULL DEFAULT 'erp'`, `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE`, `idempotency_key TEXT NULL`, `version INTEGER NOT NULL DEFAULT 1`, `created_by_user_id UUID NOT NULL FK -> users(id)`, `created_at`, `updated_at`.
+- **`purchase_order_items`**: `id UUID PK`, `purchase_order_id UUID NOT NULL FK -> purchase_orders(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `supplier_sku TEXT NULL`, `qty_ordered NUMERIC(14, 3) NOT NULL CHECK (qty_ordered > 0)`, `qty_received NUMERIC(14, 3) NOT NULL DEFAULT 0`, `unit_price NUMERIC(14, 2) NOT NULL CHECK (unit_price >= 0)`, `line_total NUMERIC(14, 2) NOT NULL`, `note TEXT NULL`.
+- **`purchase_receipt_expenses`**: `id UUID PK`, `receipt_id UUID NOT NULL FK -> purchase_receipts(id) ON DELETE CASCADE`, `expense_type TEXT NOT NULL CHECK (expense_type IN ('delivery', 'transport', 'packaging', 'customs', 'other'))`, `description TEXT NULL`, `amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0)`, `counterparty_type TEXT NOT NULL CHECK (counterparty_type IN ('goods_supplier', 'separate_carrier', 'other'))`, `counterparty_name TEXT NULL`, `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE`, `created_at`.
+- **Расширения существующих таблиц в миграции `0013`:**
+  - `suppliers`: `legal_address`, `payment_terms`, `default_lead_time_days`, `min_order_amount`, `archived_at`, `is_pre_cutover_test`;
+  - `purchase_receipts`: FK `purchase_order_id -> purchase_orders(id)`, `invoice_number`, `invoice_date`, `extra_cost_allocation_method` (`by_value` \| `by_quantity` \| `manual`), `supplier_payable_amount`, `third_party_expenses_amount`, `over_delivery_confirmed`;
+  - `purchase_receipt_items`: FK `purchase_order_item_id -> purchase_order_items(id)`, `ordered_qty`, `base_unit_cost`, `extra_unit_cost`, `extra_cost_allocated`, `effective_unit_cost`, `is_extra_product`;
+  - `inventory_cost_layers`: `base_unit_cost`, `extra_unit_cost` (полная `unit_cost = base_unit_cost + extra_unit_cost`);
+  - `product_price_history`: `supplier_id`, `extra_cost_per_unit`, `landed_unit_cost`;
+  - `v_documents_registry`: пересоздано с включением `purchase_order`.
 
 ---
 
@@ -1221,9 +1200,9 @@ Server-to-server авторизация интернет-магазина (от�
 
 ---
 
-# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0012`) vs ПЛАН (`0013+`, синхронизировано с `00_MASTER_PLAN.md v2.4`)
+# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0013`) vs ПЛАН (`0014+`, синхронизировано с `00_MASTER_PLAN.md v2.5`)
 
-### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0012` — 66 доменных/аналитических таблиц + `schema_migrations` = 67 базовых таблиц, 1 `VIEW`, 4 пользовательских триггера)
+### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0013` — 70 доменных/аналитических таблиц + `schema_migrations` = 71 базовая таблица, 1 `VIEW`, 4 пользовательских триггера)
 - **Этап 1 (`0001`–`0002`, 45 таблиц + `v_documents_registry` + 3 триггера):**
   - Доступ и настройки (8): `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions`, `audit_logs`, `system_settings`.
   - Каталог и файлы (10): `categories`, `product_tags`, `product_tag_links`, `products`, `product_barcodes`, `product_external_links`, `product_price_history`, `media_files`, `product_images`, `document_attachments`.
@@ -1237,10 +1216,11 @@ Server-to-server авторизация интернет-магазина (от�
   - `brands`, `product_attributes`, `product_attribute_values` + расширение `products` (`brand_id`, `product_kind`, `parent_product_id`, `variant_attributes`, `erp_managed_fields`).
 - **Stage 3C (`0012`, +4 таблицы + расширение `v_documents_registry`):**
   - `stock_transfers`, `stock_transfer_items`, `inventory_counts`, `inventory_count_items`; nullable `unit_cost` и перенос происхождения слоёв (`source_cost_layer_id`, `source_allocation_id`) в `inventory_cost_layers`, nullable `unit_cost`/`total_cost` в `inventory_cost_allocations`, поля разбора в `inventory_discrepancies`, `warehouses.is_pre_cutover_test`, пересоздание `v_documents_registry` с `stock_transfer` и `inventory_count`.
+- **Stage 3D (`0013`, +4 таблицы + расширение `v_documents_registry`):**
+  - `product_suppliers`, `purchase_orders`, `purchase_order_items`, `purchase_receipt_expenses`; расширение `suppliers`, `purchase_receipts` (FK `purchase_order_id`, `invoice_number`, `invoice_date`, `extra_cost_allocation_method`, `supplier_payable_amount`, `third_party_expenses_amount`, `over_delivery_confirmed`), `purchase_receipt_items` (`purchase_order_item_id`, `ordered_qty`, `base_unit_cost`, `extra_unit_cost`, `extra_cost_allocated`, `effective_unit_cost`, `is_extra_product`), `inventory_cost_layers` (`base_unit_cost`, `extra_unit_cost`), `product_price_history` (`supplier_id`, `extra_cost_per_unit`, `landed_unit_cost`), пересоздание `v_documents_registry` с `purchase_order`.
 
-### Б. Целевые миграции операционной ERP (`0013+`, НЕ созданы в БД на `2026-12-22`)
-- **Stage 3D (Закупки и поставщики):** `product_suppliers`, `purchase_orders`, `purchase_order_items` + FK `purchase_receipts.purchase_order_id` + `inventory_cost_settlements` (если выделяется под урегулирование разниц себестоимости) + расширение `v_documents_registry`.
-- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3A/3C` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
+### Б. Целевые миграции операционной ERP (`0014+`, НЕ созданы в БД на `2026-12-22`)
+- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3A/3C/3D` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
 - **Stage 4B (Промышленная касса POS):** `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs` + FK `sales.cash_shift_id`.
 - **Stage 4C (Финансовый контур `/finance`):** `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries`, `tax_rules` + расширение `v_documents_registry`.
 - **Stage 5 (Расширенная аналитика и действующий сайт):** `product_relations`, `product_storefront`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry`.
@@ -1261,7 +1241,7 @@ Server-to-server авторизация интернет-магазина (от�
 1. **Метод оценки себестоимости (`BR-028`) — ЗАФИКСИРОВАНО (`2026-12-20`):** партионный **FIFO** (`inventory_cost_layers` + `inventory_cost_layer_allocations` + `inventory_negative_cost_queue` + `inventory_cost_settlements`), реализуется в `Stage 3C`.
 2. **Отрицательные остатки (`BR-022`) — ЗАФИКСИРОВАНО (`2026-12-20`):** предупреждать без блокировки, сохранять минус, писать в аудит, показывать в аналитике, закрывать приходом с явным урегулированием провизорной себестоимости.
 3. **Варианты товаров и бренды (`BR-009`) — ЗАФИКСИРОВАНО (`2026-12-20`):** `products.product_kind` / `parent_product_id` / `variant_attributes` + `brands` в `Stage 3B`.
-4. **Оставшиеся прикладные параметры (не блокируют `Stage 3A`–`3C`):** база распределения доп. расходов по умолчанию (`BR-029` к `3D`), налоговый режим (`BR-057`) и конкретная ККТ/ОФД (`POS-1` к `4B`), политика оценки `unknown` стартовых остатков в День X (`BR-023`/`BR-028`), контракт и правила действующего сайта (`Stage 5`).
+4. **Оставшиеся прикладные параметры (`Stage 3A`–`3D` полностью закрыты, включая `BR-029`):** налоговый режим (`BR-057`) и конкретная ККТ/ОФД (`POS-1` к `4B`), политика оценки `unknown` стартовых остатков в День X (`BR-023`/`BR-028`), контракт и правила действующего сайта (`Stage 5`).
 
 ### 10.3. Синхронизация ключевых архитектурных решений (`01–06`)
 1. **Упрощённые закупки (`purchase_orders` опционально):** поступления можно оформлять как по заказу, так и напрямую (`BR-024`, `BR-025`).

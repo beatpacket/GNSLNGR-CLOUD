@@ -61,6 +61,7 @@ import {
   voidInboundCostLayersByMovementInTx,
 } from './fifo-cost.service.ts';
 import { canViewCostPrices } from './products.service.ts';
+import { recalculatePurchaseOrderFulfillmentInTx } from './purchasing-orders.service.ts';
 import type { ReversalAuditSource } from './stock-reversal.service.ts';
 
 export interface WarehouseActorContext {
@@ -3210,6 +3211,19 @@ export async function cancelWarehouseDocumentService(
           WHERE warehouse_id = ${ui.warehouse_id}::uuid
             AND product_id = ${ui.product_id}::uuid
         `);
+      }
+    }
+
+    // 5. If cancelling a purchase_receipt linked to a purchase_order, recalculate PO received_qty & status
+    if (docType === 'purchase_receipt') {
+      const poLinkRes = await tx.execute(sql`
+        SELECT purchase_order_id
+        FROM purchase_receipts
+        WHERE id = ${documentId}::uuid
+      `);
+      const poId = normalizeSqlRows<{ purchase_order_id: string | null }>(poLinkRes)[0]?.purchase_order_id;
+      if (poId) {
+        await recalculatePurchaseOrderFulfillmentInTx(tx, poId);
       }
     }
   });
