@@ -10,3 +10,5 @@ export * from './analytics-stage2b46.ts';
 export * from './analytics-stage2b47.ts';
 export * from './catalog-stage3b.ts';
 export * from './catalog-products-stage3b2.ts';
+export * from './warehouse-stage3c.ts';
+

@@ -518,6 +518,10 @@ export interface InventoryBalanceListItem {
   externalSyncedAt: string | null;
   updatedAt: string;
   openDiscrepanciesCount: number;
+  availableQty?: string | null;
+  fifoOpenQty?: string | null;
+  fifoTotalValue?: string | null;
+  openNegativeQueueQty?: string | null;
 }
 
 export interface InventoryBalancesListResponse {
@@ -719,6 +723,8 @@ export const SUPPORTED_DOCUMENT_TYPES = [
   'purchase_receipt',
   'return',
   'stock_adjustment',
+  'stock_transfer',
+  'inventory_count',
 ] as const;
 
 export type DocumentType = (typeof SUPPORTED_DOCUMENT_TYPES)[number];

@@ -502,25 +502,45 @@ export async function listInventoryBalances(
     sql`, `,
   );
 
-  const discCountsRes = await db.execute<{
-    warehouse_id: string;
-    product_id: string;
-    open_cnt: string;
-  }>(sql`
-    SELECT warehouse_id, product_id, count(*)::text AS open_cnt
-    FROM inventory_discrepancies
-    WHERE product_id IN (${idListSql})
-      AND status IN ('open', 'in_review')
-    GROUP BY warehouse_id, product_id
-  `);
+  const [discCountsRes, negQueueRes] = await Promise.all([
+    db.execute<{
+      warehouse_id: string;
+      product_id: string;
+      open_cnt: string;
+    }>(sql`
+      SELECT warehouse_id, product_id, count(*)::text AS open_cnt
+      FROM inventory_discrepancies
+      WHERE product_id IN (${idListSql})
+        AND status IN ('open', 'in_review')
+      GROUP BY warehouse_id, product_id
+    `),
+    db.execute<{
+      warehouse_id: string;
+      product_id: string;
+      open_shortage_qty: string;
+    }>(sql`
+      SELECT warehouse_id, product_id, sum(shortage_qty - settled_qty)::text AS open_shortage_qty
+      FROM inventory_negative_stock_queue
+      WHERE product_id IN (${idListSql})
+        AND status IN ('open', 'partially_settled')
+      GROUP BY warehouse_id, product_id
+    `),
+  ]);
 
   const openDiscByPair = new Map<string, number>();
   for (const row of discCountsRes.rows) {
     openDiscByPair.set(`${row.warehouse_id}:${row.product_id}`, toInt(row.open_cnt));
   }
+  const negQueueByPair = new Map<string, string>();
+  for (const row of negQueueRes.rows) {
+    negQueueByPair.set(`${row.warehouse_id}:${row.product_id}`, row.open_shortage_qty);
+  }
 
   const items: InventoryBalanceListItem[] = rows.map((row) => {
     const isUnknown = row.external_sync_status !== 'ok';
+    const availableNum = isUnknown
+      ? null
+      : Number(row.physical_qty) - Number(row.reserved_qty) - Number(row.pending_external_outflow_qty);
     return {
       id: row.id,
       warehouseId: row.warehouse_id,
@@ -539,6 +559,8 @@ export async function listInventoryBalances(
       diffQty: isUnknown ? null : row.diff_qty,
       reservedQty: row.reserved_qty,
       pendingExternalOutflowQty: row.pending_external_outflow_qty,
+      availableQty: availableNum !== null && Number.isFinite(availableNum) ? availableNum.toFixed(3) : null,
+      openNegativeQueueQty: negQueueByPair.get(`${row.warehouse_id}:${row.product_id}`) ?? null,
       isStockUnknown: isUnknown,
       externalSyncStatus: row.external_sync_status as InventoryBalanceListItem['externalSyncStatus'],
       externalSyncNote: row.external_sync_note,

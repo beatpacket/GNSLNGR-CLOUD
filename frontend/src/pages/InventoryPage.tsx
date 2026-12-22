@@ -6,10 +6,18 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Plus,
   RefreshCw,
   Search,
   X,
 } from 'lucide-react';
+import {
+  WAREHOUSE_DOC_TYPES,
+  type WarehouseDocType,
+  type WarehouseDocumentDetailDto,
+  type WarehouseOperationKind,
+  type WarehouseRecordDto,
+} from '../../../shared/index.ts';
 import type {
   InventoryBalanceDetailResponse,
   InventoryBalanceListItem,
@@ -50,8 +58,12 @@ import {
 } from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 import { buildDocumentUrl } from './DocumentsPage.tsx';
+import { DiscrepancyReviewModal } from './inventory/DiscrepancyReviewModal.tsx';
+import { WarehouseDocumentDetailView } from './inventory/WarehouseDocumentDetailView.tsx';
+import { WarehouseDocumentEditorModal } from './inventory/WarehouseDocumentEditorModal.tsx';
+import { WarehouseDocumentsTab } from './inventory/WarehouseDocumentsTab.tsx';
 
-type InventoryTab = 'balances' | 'movements' | 'discrepancies';
+type InventoryTab = 'balances' | 'documents' | 'movements' | 'discrepancies';
 
 const INT_FORMATTER = new Intl.NumberFormat('ru-RU');
 const STORE_TZ = 'Europe/Samara';
@@ -297,32 +309,62 @@ function sourceLabel(source: string): string {
   return source;
 }
 
-function readUrlState(): { tab: InventoryTab; balanceId: string | null; productId: string | null } {
+function readUrlState(): {
+  tab: InventoryTab;
+  balanceId: string | null;
+  productId: string | null;
+  docType: WarehouseDocType | null;
+  docId: string | null;
+} {
   try {
     const params = new URLSearchParams(window.location.search);
     const rawTab = params.get('tab');
     const tab: InventoryTab =
-      rawTab === 'movements' || rawTab === 'discrepancies' ? rawTab : 'balances';
+      rawTab === 'documents' || rawTab === 'movements' || rawTab === 'discrepancies'
+        ? rawTab
+        : 'balances';
     const balanceId = params.get('balance');
     const productId = params.get('product');
+    const rawDocType = params.get('docType');
+    const docId = params.get('docId');
+    const docType =
+      rawDocType && (WAREHOUSE_DOC_TYPES as readonly string[]).includes(rawDocType)
+        ? (rawDocType as WarehouseDocType)
+        : null;
     return {
       tab,
       balanceId: balanceId && balanceId.trim().length > 0 ? balanceId.trim() : null,
       productId: productId && productId.trim().length > 0 ? productId.trim() : null,
+      docType: docType && docId?.trim() ? docType : null,
+      docId: docType && docId?.trim() ? docId.trim() : null,
     };
   } catch {
-    return { tab: 'balances', balanceId: null, productId: null };
+    return { tab: 'balances', balanceId: null, productId: null, docType: null, docId: null };
   }
 }
 
-function writeUrlState(state: { tab: InventoryTab; balanceId: string | null }) {
+function writeUrlState(state: {
+  tab: InventoryTab;
+  balanceId: string | null;
+  docType?: WarehouseDocType | null;
+  docId?: string | null;
+}) {
   try {
     const url = new URL(window.location.href);
-    if (state.balanceId) {
+    if (state.docType && state.docId) {
+      url.searchParams.set('docType', state.docType);
+      url.searchParams.set('docId', state.docId);
+      url.searchParams.delete('balance');
+      url.searchParams.delete('tab');
+    } else if (state.balanceId) {
       url.searchParams.set('balance', state.balanceId);
       url.searchParams.delete('tab');
+      url.searchParams.delete('docType');
+      url.searchParams.delete('docId');
     } else {
       url.searchParams.delete('balance');
+      url.searchParams.delete('docType');
+      url.searchParams.delete('docId');
       if (state.tab === 'balances') {
         url.searchParams.delete('tab');
       } else {
@@ -971,10 +1013,29 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
   const { hasPermission } = useAuth();
   const canOpenProduct = hasPermission('products.read');
   const canOpenDocument = hasPermission('documents.read');
+  const canCreateReceipt = hasPermission('purchases.write');
+  const canWriteInventory = hasPermission('inventory.write');
 
   const initialUrl = useMemo(() => readUrlState(), []);
   const [activeTab, setActiveTab] = useState<InventoryTab>(initialUrl.tab);
   const [selectedBalanceId, setSelectedBalanceId] = useState<string | null>(initialUrl.balanceId);
+  const [selectedWarehouseDoc, setSelectedWarehouseDoc] = useState<{
+    docType: WarehouseDocType;
+    id: string;
+  } | null>(() =>
+    initialUrl.docType && initialUrl.docId
+      ? { docType: initialUrl.docType, id: initialUrl.docId }
+      : null,
+  );
+
+  // Operational Stage 3C modals & warehouses state
+  const [erpWarehouses, setErpWarehouses] = useState<WarehouseRecordDto[]>([]);
+  const [editorState, setEditorState] = useState<{
+    kind: WarehouseOperationKind;
+    draft?: WarehouseDocumentDetailDto | null;
+  } | null>(null);
+  const [reviewDiscrepancy, setReviewDiscrepancy] = useState<InventoryDiscrepancyItem | null>(null);
+  const [docsRefreshToken, setDocsRefreshToken] = useState(0);
 
   // Summary state
   const [summary, setSummary] = useState<InventorySummaryResponse | null>(null);
@@ -1050,6 +1111,9 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       const next = readUrlState();
       setActiveTab(next.tab);
       setSelectedBalanceId(next.balanceId);
+      setSelectedWarehouseDoc(
+        next.docType && next.docId ? { docType: next.docType, id: next.docId } : null,
+      );
       const nextProd = next.productId ? { id: next.productId, name: 'Выбранный товар' } : null;
       if (next.tab === 'balances') setBalProductFilter(nextProd);
       if (next.tab === 'movements') setMovProductFilter(nextProd);
@@ -1058,6 +1122,19 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  const loadErpWarehouses = useCallback(async () => {
+    try {
+      const res = await apiClient.getWarehouses();
+      setErpWarehouses(res.items);
+    } catch {
+      // Keep fallback from summary
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadErpWarehouses();
+  }, [loadErpWarehouses]);
 
   // Debounce search inputs
   useEffect(() => {
@@ -1221,11 +1298,13 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
 
   const handleSelectTab = (nextTab: InventoryTab) => {
     setSelectedBalanceId(null);
+    setSelectedWarehouseDoc(null);
     setActiveTab(nextTab);
     writeUrlState({ tab: nextTab, balanceId: null });
   };
 
   const handleOpenBalance = (balanceId: string) => {
+    setSelectedWarehouseDoc(null);
     setSelectedBalanceId(balanceId);
     writeUrlState({ tab: activeTab, balanceId });
   };
@@ -1235,11 +1314,27 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
     writeUrlState({ tab: activeTab, balanceId: null });
   };
 
+  const handleOpenWarehouseDoc = (docType: WarehouseDocType, id: string) => {
+    setSelectedBalanceId(null);
+    setSelectedWarehouseDoc({ docType, id });
+    writeUrlState({ tab: 'documents', balanceId: null, docType, docId: id });
+  };
+
+  const handleBackFromWarehouseDoc = () => {
+    setSelectedWarehouseDoc(null);
+    setActiveTab('documents');
+    writeUrlState({ tab: 'documents', balanceId: null });
+  };
+
   const handleOpenProductCard = (productId: string) => {
     onNavigate(`/products?product=${encodeURIComponent(productId)}`);
   };
 
   const handleOpenDocumentCard = (docType: string, docId: string) => {
+    if ((WAREHOUSE_DOC_TYPES as readonly string[]).includes(docType)) {
+      handleOpenWarehouseDoc(docType as WarehouseDocType, docId);
+      return;
+    }
     const url = buildDocumentUrl(docType, docId);
     if (url) {
       onNavigate(url);
@@ -1251,6 +1346,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
     setMovWarehouseId(warehouseId);
     setMovPage(1);
     setSelectedBalanceId(null);
+    setSelectedWarehouseDoc(null);
     setActiveTab('movements');
     writeUrlState({ tab: 'movements', balanceId: null });
   };
@@ -1264,18 +1360,62 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
     setDiscWarehouseId(warehouseId);
     setDiscPage(1);
     setSelectedBalanceId(null);
+    setSelectedWarehouseDoc(null);
     setActiveTab('discrepancies');
     writeUrlState({ tab: 'discrepancies', balanceId: null });
   };
 
   const handleRefreshAll = () => {
     void loadSummary();
-    if (!selectedBalanceId) {
+    void loadErpWarehouses();
+    setDocsRefreshToken((n) => n + 1);
+    if (!selectedBalanceId && !selectedWarehouseDoc) {
       if (activeTab === 'balances') void loadBalances();
       if (activeTab === 'movements') void loadMovements();
       if (activeTab === 'discrepancies') void loadDiscrepancies();
     }
   };
+
+  const handleWarehouseMutation = () => {
+    void loadSummary();
+    void loadErpWarehouses();
+    setDocsRefreshToken((n) => n + 1);
+    if (activeTab === 'balances') void loadBalances();
+    if (activeTab === 'movements') void loadMovements();
+    if (activeTab === 'discrepancies') void loadDiscrepancies();
+  };
+
+  if (selectedWarehouseDoc) {
+    return (
+      <>
+        <WarehouseDocumentDetailView
+          docType={selectedWarehouseDoc.docType}
+          documentId={selectedWarehouseDoc.id}
+          onBack={handleBackFromWarehouseDoc}
+          onEditDraft={(doc) =>
+            setEditorState({ kind: doc.operationKind, draft: doc })
+          }
+          onOpenCopiedDocument={(doc) => handleOpenWarehouseDoc(doc.docType, doc.id)}
+          onDocumentMutated={handleWarehouseMutation}
+          onOpenProduct={canOpenProduct ? handleOpenProductCard : undefined}
+        />
+        {editorState && (
+          <WarehouseDocumentEditorModal
+            operationKind={editorState.kind}
+            existingDraft={editorState.draft ?? null}
+            warehouses={erpWarehouses}
+            onWarehousesUpdated={setErpWarehouses}
+            onClose={() => setEditorState(null)}
+            onSaved={(doc) => {
+              setEditorState(null);
+              handleWarehouseMutation();
+              handleOpenWarehouseDoc(doc.docType, doc.id);
+            }}
+          />
+        )}
+      </>
+    );
+  }
 
   if (selectedBalanceId) {
     return (
@@ -1305,12 +1445,49 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
             ? `${formatInt(totals.balancesCount)} поз. · ${formatInt(totals.movementsCount)} движений`
             : undefined
         }
-        description="Операционный просмотр физических и учётных остатков, исходного снимка baseline, журнала движений и расхождений сверки. Режим только для чтения."
+        description="Операционный складской контур ERP: приёмки, списания, корректировки, перемещения между складами, инвентаризации, партионный учёт FIFO и разбор расхождений."
         action={
-          <Button size="sm" onClick={handleRefreshAll} disabled={summaryLoading}>
-            <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-            Обновить
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateReceipt && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setEditorState({ kind: 'receipt' })}
+              >
+                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Приёмка
+              </Button>
+            )}
+            {canWriteInventory && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setEditorState({ kind: 'write_off' })}
+                >
+                  Списание
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setEditorState({ kind: 'transfer' })}
+                >
+                  Перемещение
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setEditorState({ kind: 'inventory_count' })}
+                >
+                  Инвентаризация
+                </Button>
+              </>
+            )}
+            <Button size="sm" onClick={handleRefreshAll} disabled={summaryLoading}>
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Обновить
+            </Button>
+          </div>
         }
       />
 
@@ -1421,6 +1598,10 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
               label: totals ? `Остатки (${formatInt(totals.balancesCount)})` : 'Остатки',
             },
             {
+              id: 'documents',
+              label: 'Документы склада',
+            },
+            {
               id: 'movements',
               label: totals
                 ? `Журнал движений (${formatInt(totals.movementsCount)})`
@@ -1435,6 +1616,22 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
           ]}
         />
       </div>
+
+      {/* ================================================================== */}
+      {/* TAB: WAREHOUSE DOCUMENTS (STAGE 3C)                                */}
+      {/* ================================================================== */}
+      {activeTab === 'documents' && (
+        <WarehouseDocumentsTab
+          warehouses={erpWarehouses}
+          refreshToken={docsRefreshToken}
+          onCreateOperation={(kind) => setEditorState({ kind })}
+          onOpenDocument={handleOpenWarehouseDoc}
+          onCopiedDocument={(docType, id) => {
+            handleWarehouseMutation();
+            handleOpenWarehouseDoc(docType, id);
+          }}
+        />
+      )}
 
       {/* ================================================================== */}
       {/* TAB 1: INVENTORY BALANCES                                          */}
@@ -1670,15 +1867,24 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
                       {item.isStockUnknown ? (
                         <StatusText tone="warn">неизвестно</StatusText>
                       ) : (
-                        <span
-                          className={
-                            negative
-                              ? 'text-[var(--status-error)]'
-                              : 'text-[var(--text-primary)]'
-                          }
-                        >
-                          {formatQty(item.physicalQty, unitLabel)}
-                        </span>
+                        <div className="flex flex-col items-end">
+                          <span
+                            className={
+                              negative
+                                ? 'text-[var(--status-error)]'
+                                : 'text-[var(--text-primary)]'
+                            }
+                          >
+                            {formatQty(item.physicalQty, unitLabel)}
+                          </span>
+                          {item.availableQty !== undefined &&
+                            item.availableQty !== null &&
+                            item.availableQty !== item.physicalQty && (
+                              <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                                Дост.: {formatQty(item.availableQty, unitLabel)}
+                              </span>
+                            )}
+                        </div>
                       )}
                     </TableCell>
                     <TableCell align="right" tabular tone="secondary">
@@ -1709,6 +1915,11 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
                           <StatusText tone="warn">Физ. ≠ Учёт.</StatusText>
                         ) : (
                           <StatusText tone="ok">Подтверждён</StatusText>
+                        )}
+                        {item.openNegativeQueueQty && Number(item.openNegativeQueueQty) > 0 && (
+                          <span className="text-[11px] text-[var(--status-error)] tabular-nums">
+                            Очередь BR-022: {formatQty(item.openNegativeQueueQty, unitLabel)}
+                          </span>
                         )}
                         {item.openDiscrepanciesCount > 0 && (
                           <span className="text-[11px] text-[var(--status-warn)] tabular-nums">
@@ -2456,11 +2667,20 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
                       )}
                     </td>
                     <TableCell align="right">
-                      <div className="flex flex-col items-end">
+                      <div className="flex flex-col items-end gap-1">
                         <StatusText tone={st.tone}>{st.label}</StatusText>
                         <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                           {formatDateTime(disc.detectedAt)}
                         </span>
+                        {canWriteInventory && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setReviewDiscrepancy(disc)}
+                          >
+                            Разобрать
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -2482,6 +2702,33 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
             }}
           />
         </div>
+      )}
+
+      {/* Stage 3C Operational Modals */}
+      {editorState && (
+        <WarehouseDocumentEditorModal
+          operationKind={editorState.kind}
+          existingDraft={editorState.draft ?? null}
+          warehouses={erpWarehouses}
+          onWarehousesUpdated={setErpWarehouses}
+          onClose={() => setEditorState(null)}
+          onSaved={(doc) => {
+            setEditorState(null);
+            handleWarehouseMutation();
+            handleOpenWarehouseDoc(doc.docType, doc.id);
+          }}
+        />
+      )}
+
+      {reviewDiscrepancy && (
+        <DiscrepancyReviewModal
+          discrepancy={reviewDiscrepancy}
+          onClose={() => setReviewDiscrepancy(null)}
+          onSaved={() => {
+            void loadSummary();
+            void loadDiscrepancies();
+          }}
+        />
       )}
     </div>
   );

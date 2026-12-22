@@ -120,6 +120,28 @@ import type {
   UpdateProductPriceResponse,
   UpdateStrategicRoleBody,
   UpdateStrategicRoleResponse,
+  CancelWarehouseDocumentInput,
+  CreateAdjustmentInput,
+  CreateInventoryCountInput,
+  CreateReceiptInput,
+  CreateTransferInput,
+  CreateWarehouseInput,
+  PopulateInventoryCountInput,
+  PostWarehouseDocumentInput,
+  ReviewDiscrepancyInput,
+  UpdateAdjustmentInput,
+  UpdateInventoryCountInput,
+  UpdateReceiptInput,
+  UpdateTransferInput,
+  WarehouseDocStatus,
+  WarehouseDocType,
+  WarehouseDocumentDetailDto,
+  WarehouseDocumentListItemDto,
+  WarehouseFifoOverviewDto,
+  WarehouseOperationKind,
+  WarehouseProductSearchItemDto,
+  WarehouseRecordDto,
+  WarehouseSupplierOptionDto,
   WorkerHealthResponse,
   XyzClass,
 } from '../../../shared/index.ts';
@@ -1278,5 +1300,194 @@ export const apiClient = {
   getAnalyticsProductBreakdown: (productId: string) =>
     request<AnalyticsProductBreakdownResponse>(
       `/api/analytics/products/${encodeURIComponent(productId)}/breakdown`,
+    ),
+
+  // --- Stage 3C: Operational Warehouse Module (/api/warehouse/*) ---
+
+  getWarehouses: () => request<{ items: WarehouseRecordDto[] }>('/api/warehouse/warehouses'),
+
+  createWarehouse: (body: CreateWarehouseInput) =>
+    request<WarehouseRecordDto>('/api/warehouse/warehouses', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getWarehouseSuppliers: (q?: string) => {
+    const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    return request<{ items: WarehouseSupplierOptionDto[] }>(`/api/warehouse/suppliers${qs}`);
+  },
+
+  searchWarehouseProducts: (params: { warehouseId: string; q?: string; limit?: number }) => {
+    const search = new URLSearchParams();
+    search.set('warehouseId', params.warehouseId);
+    if (params.q?.trim()) search.set('q', params.q.trim());
+    if (params.limit) search.set('limit', String(params.limit));
+    return request<{ items: WarehouseProductSearchItemDto[] }>(
+      `/api/warehouse/products?${search.toString()}`,
+    );
+  },
+
+  getWarehouseFifoOverview: (warehouseId?: string) => {
+    const qs = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : '';
+    return request<WarehouseFifoOverviewDto>(`/api/warehouse/fifo/overview${qs}`);
+  },
+
+  getWarehouseDocuments: (params: {
+    operationKind?: WarehouseOperationKind;
+    docType?: WarehouseDocType;
+    status?: WarehouseDocStatus;
+    warehouseId?: string;
+    source?: 'cloudshop' | 'erp';
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.operationKind) search.set('operationKind', params.operationKind);
+    if (params.docType) search.set('docType', params.docType);
+    if (params.status) search.set('status', params.status);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.source) search.set('source', params.source);
+    if (params.search?.trim()) search.set('search', params.search.trim());
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.page) search.set('page', String(params.page));
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{
+      items: WarehouseDocumentListItemDto[];
+      total: number;
+      page: number;
+      limit: number;
+      costVisible: boolean;
+    }>(`/api/warehouse/documents${qs ? `?${qs}` : ''}`);
+  },
+
+  getWarehouseDocumentDetail: (docType: WarehouseDocType, id: string) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}`,
+    ),
+
+  createWarehouseReceipt: (body: CreateReceiptInput) =>
+    request<WarehouseDocumentDetailDto>('/api/warehouse/receipts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateWarehouseReceipt: (id: string, body: UpdateReceiptInput) =>
+    request<WarehouseDocumentDetailDto>(`/api/warehouse/receipts/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  createWarehouseAdjustment: (body: CreateAdjustmentInput) =>
+    request<WarehouseDocumentDetailDto>('/api/warehouse/adjustments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateWarehouseAdjustment: (id: string, body: UpdateAdjustmentInput) =>
+    request<WarehouseDocumentDetailDto>(`/api/warehouse/adjustments/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  createWarehouseTransfer: (body: CreateTransferInput) =>
+    request<WarehouseDocumentDetailDto>('/api/warehouse/transfers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateWarehouseTransfer: (id: string, body: UpdateTransferInput) =>
+    request<WarehouseDocumentDetailDto>(`/api/warehouse/transfers/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  createWarehouseInventoryCount: (body: CreateInventoryCountInput) =>
+    request<WarehouseDocumentDetailDto>('/api/warehouse/inventory-counts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateWarehouseInventoryCount: (id: string, body: UpdateInventoryCountInput) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/inventory-counts/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  populateWarehouseInventoryCount: (id: string, body: Partial<PopulateInventoryCountInput> = {}) =>
+    request<{ addedCount: number; document: WarehouseDocumentDetailDto }>(
+      `/api/warehouse/inventory-counts/${encodeURIComponent(id)}/populate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  copyWarehouseDocument: (docType: WarehouseDocType, id: string) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}/copy`,
+      {
+        method: 'POST',
+      },
+    ),
+
+  submitWarehouseDocument: (docType: WarehouseDocType, id: string, note?: string) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}/submit`,
+      {
+        method: 'POST',
+        body: JSON.stringify(note ? { note } : {}),
+      },
+    ),
+
+  returnWarehouseDocumentToDraft: (docType: WarehouseDocType, id: string, note?: string) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}/return-draft`,
+      {
+        method: 'POST',
+        body: JSON.stringify(note ? { note } : {}),
+      },
+    ),
+
+  postWarehouseDocument: (
+    docType: WarehouseDocType,
+    id: string,
+    body: Partial<PostWarehouseDocumentInput> = {},
+  ) =>
+    request<{ document: WarehouseDocumentDetailDto; idempotentReplay: boolean }>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}/post`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  cancelWarehouseDocument: (
+    docType: WarehouseDocType,
+    id: string,
+    body: CancelWarehouseDocumentInput,
+  ) =>
+    request<WarehouseDocumentDetailDto>(
+      `/api/warehouse/documents/${encodeURIComponent(docType)}/${encodeURIComponent(id)}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  reviewInventoryDiscrepancy: (id: string, body: ReviewDiscrepancyInput) =>
+    request<{ id: string; status: string; resolutionNote: string; resolvedAt: string | null }>(
+      `/api/warehouse/discrepancies/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
     ),
 };

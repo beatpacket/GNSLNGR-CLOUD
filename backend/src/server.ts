@@ -19,6 +19,7 @@ import { missedDemandRouter } from './api/routes/missed-demand.routes.ts';
 import { productsRouter } from './api/routes/products.routes.ts';
 import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
+import { warehouseRouter } from './api/routes/warehouse.routes.ts';
 import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,6 +50,7 @@ export async function createApp() {
   app.use('/api/products', productsRouter);
   app.use('/api/catalog', catalogDictionariesRouter);
   app.use('/api/inventory', inventoryRouter);
+  app.use('/api/warehouse', warehouseRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/suppliers', suppliersRouter);

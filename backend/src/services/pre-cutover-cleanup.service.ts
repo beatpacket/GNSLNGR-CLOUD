@@ -16,6 +16,10 @@ export interface PreCutoverCleanupCounts {
   sales: number;
   purchaseReceipts: number;
   stockAdjustments: number;
+  stockTransfers: number;
+  inventoryCounts: number;
+  inventoryDiscrepancies: number;
+  warehouses: number;
   affectedBalancePairs: number;
 }
 
@@ -78,6 +82,10 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
       (SELECT count(*)::int FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS sales_cnt,
       (SELECT count(*)::int FROM purchase_receipts WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS receipts_cnt,
       (SELECT count(*)::int FROM stock_adjustments WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS adjustments_cnt,
+      (SELECT count(*)::int FROM stock_transfers WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS transfers_cnt,
+      (SELECT count(*)::int FROM inventory_counts WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS counts_cnt,
+      (SELECT count(*)::int FROM inventory_discrepancies WHERE is_pre_cutover_test = TRUE) AS discrepancies_cnt,
+      (SELECT count(*)::int FROM warehouses WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS warehouses_cnt,
       (
         SELECT count(*)::int
         FROM (
@@ -98,6 +106,10 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     sales_cnt: number;
     receipts_cnt: number;
     adjustments_cnt: number;
+    transfers_cnt?: number;
+    counts_cnt?: number;
+    discrepancies_cnt?: number;
+    warehouses_cnt?: number;
     affected_balance_pairs: number;
   }>(res)[0];
 
@@ -110,6 +122,10 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     sales: Number(row?.sales_cnt ?? 0),
     purchaseReceipts: Number(row?.receipts_cnt ?? 0),
     stockAdjustments: Number(row?.adjustments_cnt ?? 0),
+    stockTransfers: Number(row?.transfers_cnt ?? 0),
+    inventoryCounts: Number(row?.counts_cnt ?? 0),
+    inventoryDiscrepancies: Number(row?.discrepancies_cnt ?? 0),
+    warehouses: Number(row?.warehouses_cnt ?? 0),
     affectedBalancePairs: Number(row?.affected_balance_pairs ?? 0),
   };
 }
@@ -202,6 +218,39 @@ export async function cleanupPreCutoverTestDataInTx(
   }
 
   // 2. Delete ONLY tagged ERP pre-cutover test rows in strict FK-safe order
+  await tx.execute(sql`DELETE FROM inventory_discrepancies WHERE is_pre_cutover_test = TRUE`);
+  await tx.execute(
+    sql`UPDATE inventory_cost_layers SET source_cost_layer_id = NULL WHERE is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(sql`
+    DO $$
+    DECLARE
+      v_guard INT := 0;
+    BEGIN
+      LOOP
+        DELETE FROM inventory_cost_allocations a
+        WHERE a.is_pre_cutover_test = TRUE
+          AND NOT EXISTS (
+            SELECT 1 FROM inventory_cost_layers l
+            WHERE l.source_allocation_id = a.id
+          );
+
+        DELETE FROM inventory_cost_layers l
+        WHERE l.is_pre_cutover_test = TRUE
+          AND l.source_allocation_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM inventory_cost_allocations a
+            WHERE a.cost_layer_id = l.id
+          );
+
+        v_guard := v_guard + 1;
+        EXIT WHEN v_guard >= 50 OR NOT EXISTS (
+          SELECT 1 FROM inventory_cost_layers
+          WHERE is_pre_cutover_test = TRUE AND source_allocation_id IS NOT NULL
+        );
+      END LOOP;
+    END $$
+  `);
   await tx.execute(sql`DELETE FROM inventory_cost_allocations WHERE is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM inventory_negative_stock_queue WHERE is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM inventory_cost_layers WHERE is_pre_cutover_test = TRUE`);
@@ -216,15 +265,42 @@ export async function cleanupPreCutoverTestDataInTx(
     WHERE source = 'erp' AND is_pre_cutover_test = TRUE AND is_reversal = FALSE
   `);
 
-  // Delete ERP pre-cutover documents (returns first because returns reference sales & purchase_receipts)
+  // Delete ERP pre-cutover documents (clear self-referencing copied_from_id first)
   await tx.execute(sql`DELETE FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
+  await tx.execute(
+    sql`UPDATE purchase_receipts SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
   await tx.execute(
     sql`DELETE FROM purchase_receipts WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
   );
   await tx.execute(
+    sql`UPDATE stock_adjustments SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(
     sql`DELETE FROM stock_adjustments WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
   );
+  await tx.execute(
+    sql`UPDATE stock_transfers SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(
+    sql`DELETE FROM stock_transfers WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(
+    sql`UPDATE inventory_counts SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+  await tx.execute(
+    sql`DELETE FROM inventory_counts WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
+  );
+
+  // Clean up test ERP warehouses (and their isolated balances) if created during pre-cutover tests
+  await tx.execute(sql`
+    DELETE FROM inventory_balances
+    WHERE warehouse_id IN (
+      SELECT id FROM warehouses WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
+  await tx.execute(sql`DELETE FROM warehouses WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
 
   const audit = await writeAuditLogStrict(
     {

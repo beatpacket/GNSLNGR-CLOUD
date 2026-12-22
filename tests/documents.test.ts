@@ -144,16 +144,22 @@ test('resolveAllowedDocTypes respects RBAC permissions and route scopes', () => 
     'purchase_receipt',
     'return',
     'stock_adjustment',
+    'stock_transfer',
+    'inventory_count',
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.seller, 'all'), [
     'sale',
     'return',
     'stock_adjustment',
+    'stock_transfer',
+    'inventory_count',
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.warehouse, 'all'), [
     'purchase_receipt',
     'return',
     'stock_adjustment',
+    'stock_transfer',
+    'inventory_count',
   ]);
   assert.deepEqual(resolveAllowedDocTypes(DEFAULT_ROLE_PERMISSIONS.finance, 'all'), [
     'sale',
@@ -418,7 +424,15 @@ test('getDocumentsSummary aggregates permitted types and buildDocumentUrl builds
     buildDocumentUrl('purchase_receipt', VALID_UUID_2, '/purchases'),
     `/purchases?type=purchase_receipt&id=${VALID_UUID_2}`,
   );
-  assert.equal(buildDocumentUrl('inventory_count', VALID_UUID_1), null);
+  assert.equal(
+    buildDocumentUrl('inventory_count', VALID_UUID_1),
+    `/documents?type=inventory_count&id=${VALID_UUID_1}`,
+  );
+  assert.equal(
+    buildDocumentUrl('stock_transfer', VALID_UUID_1),
+    `/documents?type=stock_transfer&id=${VALID_UUID_1}`,
+  );
+  assert.equal(buildDocumentUrl('unknown_type', VALID_UUID_1), null);
 });
 
 test('documentsRouter exposes strictly GET-only routes and requires authentication/documents.read', async () => {

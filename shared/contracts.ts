@@ -170,7 +170,15 @@ export const documentsRegistryQuerySchema = z
     q: optionalTrimmedSearch,
     scope: z.enum(['all', 'sales', 'purchases']).default('all'),
     docType: z
-      .enum(['all', 'sale', 'purchase_receipt', 'return', 'stock_adjustment'])
+      .enum([
+        'all',
+        'sale',
+        'purchase_receipt',
+        'return',
+        'stock_adjustment',
+        'stock_transfer',
+        'inventory_count',
+      ])
       .default('all'),
     status: z.enum(['all', 'draft', 'pending_review', 'posted', 'cancelled']).default('all'),
     warehouseId: optionalUuidField('Некорректный идентификатор склада'),

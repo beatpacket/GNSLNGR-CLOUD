@@ -120,6 +120,8 @@ function buildAccessCondition(access: DocumentAccessFilter): SQL | null {
 
   if (access.scope === 'all' && access.allowAdjustments) {
     branches.push(sql`v.doc_type = 'stock_adjustment'`);
+    branches.push(sql`v.doc_type = 'stock_transfer'`);
+    branches.push(sql`v.doc_type = 'inventory_count'`);
   }
 
   if (branches.length === 0) {
@@ -153,7 +155,7 @@ export async function getDocumentsSummaryData(
         v.doc_type,
         COUNT(*)::int AS cnt,
         CASE
-          WHEN v.doc_type = 'stock_adjustment' THEN NULL
+          WHEN v.doc_type IN ('stock_adjustment', 'inventory_count') THEN NULL
           ELSE COALESCE(SUM(v.total_amount), 0)::text
         END AS total_amount,
         MIN(v.doc_date) AS min_date,
@@ -260,6 +262,12 @@ export async function listDocumentsRegistry(
         OR (v.doc_type = 'stock_adjustment' AND EXISTS (
           SELECT 1 FROM stock_adjustment_items sai WHERE sai.adjustment_id = v.doc_id AND sai.product_id = ${params.productId}::uuid
         ))
+        OR (v.doc_type = 'stock_transfer' AND EXISTS (
+          SELECT 1 FROM stock_transfer_items sti WHERE sti.transfer_id = v.doc_id AND sti.product_id = ${params.productId}::uuid
+        ))
+        OR (v.doc_type = 'inventory_count' AND EXISTS (
+          SELECT 1 FROM inventory_count_items ici WHERE ici.count_id = v.doc_id AND ici.product_id = ${params.productId}::uuid
+        ))
       )`,
     );
   }
@@ -359,6 +367,8 @@ export async function listDocumentsRegistry(
   const purchaseIds: string[] = [];
   const returnIds: string[] = [];
   const adjustmentIds: string[] = [];
+  const transferIds: string[] = [];
+  const countIds: string[] = [];
 
   for (const raw of rowsRes.rows) {
     const r = raw as Record<string, unknown>;
@@ -368,6 +378,8 @@ export async function listDocumentsRegistry(
     else if (docType === 'purchase_receipt') purchaseIds.push(docId);
     else if (docType === 'return') returnIds.push(docId);
     else if (docType === 'stock_adjustment') adjustmentIds.push(docId);
+    else if (docType === 'stock_transfer') transferIds.push(docId);
+    else if (docType === 'inventory_count') countIds.push(docId);
   }
 
   const saleMetaMap = new Map<
@@ -377,6 +389,8 @@ export async function listDocumentsRegistry(
   const purchaseCountMap = new Map<string, number>();
   const returnCountMap = new Map<string, number>();
   const adjustmentMetaMap = new Map<string, { adjustmentKind: string; itemsCount: number }>();
+  const transferCountMap = new Map<string, number>();
+  const countItemsMap = new Map<string, number>();
 
   const enrichTasks: Array<Promise<void>> = [];
 
@@ -490,6 +504,50 @@ export async function listDocumentsRegistry(
     );
   }
 
+  if (transferIds.length > 0) {
+    const idsSql = sql.join(
+      transferIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    enrichTasks.push(
+      db
+        .execute(sql`
+          SELECT sti.transfer_id AS id, COUNT(*)::int AS items_count
+          FROM stock_transfer_items sti
+          WHERE sti.transfer_id IN (${idsSql})
+          GROUP BY sti.transfer_id
+        `)
+        .then((res) => {
+          for (const raw of res.rows) {
+            const r = raw as Record<string, unknown>;
+            transferCountMap.set(String(r['id']), toInt(r['items_count']));
+          }
+        }),
+    );
+  }
+
+  if (countIds.length > 0) {
+    const idsSql = sql.join(
+      countIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    enrichTasks.push(
+      db
+        .execute(sql`
+          SELECT ici.count_id AS id, COUNT(*)::int AS items_count
+          FROM inventory_count_items ici
+          WHERE ici.count_id IN (${idsSql})
+          GROUP BY ici.count_id
+        `)
+        .then((res) => {
+          for (const raw of res.rows) {
+            const r = raw as Record<string, unknown>;
+            countItemsMap.set(String(r['id']), toInt(r['items_count']));
+          }
+        }),
+    );
+  }
+
   await Promise.all(enrichTasks);
 
   const items: DocumentRegistryListItem[] = rowsRes.rows.map((raw) => {
@@ -521,6 +579,10 @@ export async function listDocumentsRegistry(
       const meta = adjustmentMetaMap.get(docId);
       subtype = meta?.adjustmentKind ?? null;
       itemsCount = meta?.itemsCount ?? 0;
+    } else if (docType === 'stock_transfer') {
+      itemsCount = transferCountMap.get(docId) ?? 0;
+    } else if (docType === 'inventory_count') {
+      itemsCount = countItemsMap.get(docId) ?? 0;
     }
 
     return {
@@ -1124,6 +1186,257 @@ export async function getDocumentDetailRaw(
           adjustmentKind: null,
           note: null,
           linkedDocument,
+        },
+        items,
+        movements: stockData.movements,
+        discrepancies: stockData.discrepancies,
+        limitations: [],
+        costVisible: true,
+        movementsVisible: true,
+        customerContactsVisible: true,
+      },
+    };
+  }
+
+  if (docType === 'stock_transfer') {
+    const [headRes, itemsRes, stockData] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          st.id,
+          st.document_number,
+          st.status,
+          st.reason,
+          st.note,
+          st.transferred_at,
+          st.posted_at,
+          st.total_cost,
+          st.cost_completeness,
+          st.source,
+          wf.id AS warehouse_id,
+          wf.code AS warehouse_code,
+          wf.name AS warehouse_name,
+          wt.name AS to_warehouse_name
+        FROM stock_transfers st
+        LEFT JOIN warehouses wf ON wf.id = st.from_warehouse_id
+        LEFT JOIN warehouses wt ON wt.id = st.to_warehouse_id
+        WHERE st.id = ${docId}::uuid
+        LIMIT 1
+      `),
+      db.execute(sql`
+        SELECT
+          sti.id,
+          sti.product_id,
+          p.name AS product_name,
+          p.sku,
+          p.external_code,
+          p.unit,
+          p.is_active AS product_is_active,
+          sti.qty,
+          sti.unit_cost,
+          sti.total_cost,
+          sti.note
+        FROM stock_transfer_items sti
+        INNER JOIN products p ON p.id = sti.product_id
+        WHERE sti.transfer_id = ${docId}::uuid
+        ORDER BY sti.id ASC
+      `),
+      loadDocumentMovementsAndDiscrepancies('stock_transfer', docId),
+    ]);
+
+    const h = headRes.rows[0] as Record<string, unknown> | undefined;
+    if (!h) return null;
+
+    const ccRaw = String(h['cost_completeness'] ?? 'missing');
+    const costCompleteness: 'full' | 'partial' | 'missing' =
+      ccRaw === 'complete' ? 'full' : ccRaw === 'partial' ? 'partial' : 'missing';
+
+    const items: DocumentDetailItemLine[] = itemsRes.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r['id']),
+        productId: String(r['product_id']),
+        productName: String(r['product_name']),
+        sku: toNullableString(r['sku']),
+        externalCode: toNullableString(r['external_code']),
+        unit: toNullableString(r['unit']),
+        productIsActive:
+          typeof r['product_is_active'] === 'boolean' ? r['product_is_active'] : null,
+        qty: String(r['qty']),
+        unitPrice: null,
+        discountAmount: null,
+        allocatedExtraCost: null,
+        lineTotal: toNumericString(r['total_cost']),
+        unitCost: toNumericString(r['unit_cost']),
+        costSource: r['unit_cost'] !== null ? 'erp_calculated' : 'unknown',
+        supplierSku: null,
+        itemCondition: null,
+        restockDecision: null,
+        note: toNullableString(r['note']),
+      };
+    });
+
+    const routeNote = h['to_warehouse_name']
+      ? `Склад-получатель: ${String(h['to_warehouse_name'])}${h['note'] ? ` · ${String(h['note'])}` : ''}`
+      : toNullableString(h['note']);
+
+    return {
+      returnType: null,
+      detail: {
+        docType: 'stock_transfer',
+        docId: String(h['id']),
+        docNumber: String(h['document_number']),
+        docDate: toIso(h['transferred_at']),
+        postedAt: toNullableIso(h['posted_at']),
+        status: toDocumentStatus(h['status']),
+        source: toSource(h['source']),
+        warehouse: h['warehouse_id']
+          ? {
+              id: String(h['warehouse_id']),
+              code: String(h['warehouse_code']),
+              name: String(h['warehouse_name']),
+            }
+          : null,
+        counterparty: null,
+        amounts: {
+          subtotalAmount: null,
+          discountAmount: null,
+          extraCostsAmount: null,
+          totalAmount: null,
+          totalCost: toNumericString(h['total_cost']),
+          grossMargin: null,
+        },
+        details: {
+          channel: null,
+          paymentMethodSummary: null,
+          costCompleteness,
+          externalFinancialStatus: null,
+          externalReflectionStatus: null,
+          returnType: null,
+          reasonCode: null,
+          reasonNote: toNullableString(h['reason']),
+          adjustmentKind: null,
+          note: routeNote,
+          linkedDocument: null,
+        },
+        items,
+        movements: stockData.movements,
+        discrepancies: stockData.discrepancies,
+        limitations: [],
+        costVisible: true,
+        movementsVisible: true,
+        customerContactsVisible: true,
+      },
+    };
+  }
+
+  if (docType === 'inventory_count') {
+    const [headRes, itemsRes, stockData] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          ic.id,
+          ic.document_number,
+          ic.status,
+          ic.reason,
+          ic.note,
+          ic.counted_at,
+          ic.posted_at,
+          ic.source,
+          w.id AS warehouse_id,
+          w.code AS warehouse_code,
+          w.name AS warehouse_name
+        FROM inventory_counts ic
+        LEFT JOIN warehouses w ON w.id = ic.warehouse_id
+        WHERE ic.id = ${docId}::uuid
+        LIMIT 1
+      `),
+      db.execute(sql`
+        SELECT
+          ici.id,
+          ici.product_id,
+          p.name AS product_name,
+          p.sku,
+          p.external_code,
+          p.unit,
+          p.is_active AS product_is_active,
+          COALESCE(ici.diff_qty, ici.counted_qty, 0) AS qty,
+          ici.unit_cost,
+          ici.cost_source,
+          ici.total_cost,
+          ici.note
+        FROM inventory_count_items ici
+        INNER JOIN products p ON p.id = ici.product_id
+        WHERE ici.count_id = ${docId}::uuid
+        ORDER BY ici.id ASC
+      `),
+      loadDocumentMovementsAndDiscrepancies('inventory_count', docId),
+    ]);
+
+    const h = headRes.rows[0] as Record<string, unknown> | undefined;
+    if (!h) return null;
+
+    const items: DocumentDetailItemLine[] = itemsRes.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r['id']),
+        productId: String(r['product_id']),
+        productName: String(r['product_name']),
+        sku: toNullableString(r['sku']),
+        externalCode: toNullableString(r['external_code']),
+        unit: toNullableString(r['unit']),
+        productIsActive:
+          typeof r['product_is_active'] === 'boolean' ? r['product_is_active'] : null,
+        qty: String(r['qty']),
+        unitPrice: null,
+        discountAmount: null,
+        allocatedExtraCost: null,
+        lineTotal: toNumericString(r['total_cost']),
+        unitCost: toNumericString(r['unit_cost']),
+        costSource: toNullableString(r['cost_source']),
+        supplierSku: null,
+        itemCondition: null,
+        restockDecision: null,
+        note: toNullableString(r['note']),
+      };
+    });
+
+    return {
+      returnType: null,
+      detail: {
+        docType: 'inventory_count',
+        docId: String(h['id']),
+        docNumber: String(h['document_number']),
+        docDate: toIso(h['counted_at']),
+        postedAt: toNullableIso(h['posted_at']),
+        status: toDocumentStatus(h['status']),
+        source: toSource(h['source']),
+        warehouse: h['warehouse_id']
+          ? {
+              id: String(h['warehouse_id']),
+              code: String(h['warehouse_code']),
+              name: String(h['warehouse_name']),
+            }
+          : null,
+        counterparty: null,
+        amounts: {
+          subtotalAmount: null,
+          discountAmount: null,
+          extraCostsAmount: null,
+          totalAmount: null,
+          totalCost: null,
+          grossMargin: null,
+        },
+        details: {
+          channel: null,
+          paymentMethodSummary: null,
+          costCompleteness: null,
+          externalFinancialStatus: null,
+          externalReflectionStatus: null,
+          returnType: null,
+          reasonCode: null,
+          reasonNote: toNullableString(h['reason']),
+          adjustmentKind: null,
+          note: toNullableString(h['note']),
+          linkedDocument: null,
         },
         items,
         movements: stockData.movements,

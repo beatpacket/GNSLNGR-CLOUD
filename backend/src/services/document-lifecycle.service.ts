@@ -22,7 +22,9 @@ export type OperationalDocumentType =
   | 'purchase_receipt'
   | 'sale'
   | 'return'
-  | 'stock_adjustment';
+  | 'stock_adjustment'
+  | 'stock_transfer'
+  | 'inventory_count';
 
 export type DocumentLifecycleAction = 'write' | 'post' | 'cancel';
 export type ReturnDocumentKind = 'customer_return' | 'supplier_return';
@@ -85,6 +87,8 @@ export function resolveRequiredDocumentPermission(
     case 'purchase_receipt':
       return `purchases.${action}` as PermissionCode;
     case 'stock_adjustment':
+    case 'stock_transfer':
+    case 'inventory_count':
       return `inventory.${action}` as PermissionCode;
     case 'return': {
       const domain = returnType === 'supplier_return' ? 'purchases' : 'sales';
@@ -203,6 +207,34 @@ async function lockDocumentHeaderForUpdate(
         FOR UPDATE
       `);
       break;
+    case 'stock_transfer':
+      result = await tx.execute(sql`
+        SELECT
+          id,
+          document_number,
+          status,
+          source,
+          NULL::text AS return_type,
+          is_pre_cutover_test
+        FROM stock_transfers
+        WHERE id = ${docId}::uuid
+        FOR UPDATE
+      `);
+      break;
+    case 'inventory_count':
+      result = await tx.execute(sql`
+        SELECT
+          id,
+          document_number,
+          status,
+          source,
+          NULL::text AS return_type,
+          is_pre_cutover_test
+        FROM inventory_counts
+        WHERE id = ${docId}::uuid
+        FOR UPDATE
+      `);
+      break;
   }
 
   const row = normalizeSqlRows<LockedDocumentHeader>(result)[0];
@@ -292,6 +324,20 @@ async function updateSimpleDocumentStatusInTx(
     case 'stock_adjustment':
       await tx.execute(sql`
         UPDATE stock_adjustments
+        SET status = ${newStatus}, updated_at = now()
+        WHERE id = ${documentId}::uuid
+      `);
+      break;
+    case 'stock_transfer':
+      await tx.execute(sql`
+        UPDATE stock_transfers
+        SET status = ${newStatus}, updated_at = now()
+        WHERE id = ${documentId}::uuid
+      `);
+      break;
+    case 'inventory_count':
+      await tx.execute(sql`
+        UPDATE inventory_counts
         SET status = ${newStatus}, updated_at = now()
         WHERE id = ${documentId}::uuid
       `);
@@ -428,6 +474,20 @@ export async function markErpDocumentPostedInTx(
     case 'stock_adjustment':
       await tx.execute(sql`
         UPDATE stock_adjustments
+        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid, updated_at = now()
+        WHERE id = ${header.id}::uuid
+      `);
+      break;
+    case 'stock_transfer':
+      await tx.execute(sql`
+        UPDATE stock_transfers
+        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid, updated_at = now()
+        WHERE id = ${header.id}::uuid
+      `);
+      break;
+    case 'inventory_count':
+      await tx.execute(sql`
+        UPDATE inventory_counts
         SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid, updated_at = now()
         WHERE id = ${header.id}::uuid
       `);
@@ -571,6 +631,30 @@ export async function cancelErpDocumentInTx(
     case 'stock_adjustment':
       await tx.execute(sql`
         UPDATE stock_adjustments
+        SET
+          status = 'cancelled',
+          cancelled_at = ${cancelledAtIso}::timestamptz,
+          cancelled_by_user_id = ${input.actorUserId}::uuid,
+          cancel_reason = ${cancelReason},
+          updated_at = now()
+        WHERE id = ${header.id}::uuid
+      `);
+      break;
+    case 'stock_transfer':
+      await tx.execute(sql`
+        UPDATE stock_transfers
+        SET
+          status = 'cancelled',
+          cancelled_at = ${cancelledAtIso}::timestamptz,
+          cancelled_by_user_id = ${input.actorUserId}::uuid,
+          cancel_reason = ${cancelReason},
+          updated_at = now()
+        WHERE id = ${header.id}::uuid
+      `);
+      break;
+    case 'inventory_count':
+      await tx.execute(sql`
+        UPDATE inventory_counts
         SET
           status = 'cancelled',
           cancelled_at = ${cancelledAtIso}::timestamptz,

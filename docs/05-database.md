@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.5 (`2026-12-20` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.1 и фактическим состоянием живой PostgreSQL: чёткое разделение развёрнутых таблиц `0001`–`0008` и целевых таблиц `Stage 3A`–`5`; добавлены архитектура вариантов товаров, бренды, партионное FIFO-ядро с провизорной очередью минуса, фикс индекса сторно `stock_movements`, промышленная касса POS и процедура Дня X без повторного наката исторических движений)  
-**Статус:** Согласованная целевая архитектура БД (`0001`–`0008` развёрнуты в PostgreSQL; `0009+` планируются поэтапно в `Stage 3A`–`5`)  
-**Основание:** `00_MASTER_PLAN.md` (v2.1), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.3), `04_ARCHITECTURE.md` (v0.3), `06_BUSINESS_RULES.md` (v0.4), `07_ANALYTICS.md` (v2.5)  
-**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0008`) и **целевых** таблиц (`0009+`).
+**Версия:** 0.6 (`2026-12-22` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.4 и фактическим состоянием живой Neon PostgreSQL 18.7: применены миграции `0001`–`0012`, развёрнуты `66` доменных/аналитических таблиц + `schema_migrations` = `67` базовых таблиц, расширено представление `v_documents_registry` типами `stock_transfer` и `inventory_count`; закрыты `Stage 3A`, `Stage 3B` и `Stage 3C`)  
+**Статус:** Согласованная целевая архитектура БД (`0001`–`0012` развёрнуты на живой Neon PostgreSQL 18.7; `0013+` планируются поэтапно в `Stage 3D`–`5`)  
+**Основание:** `00_MASTER_PLAN.md` (v2.4), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.4), `04_ARCHITECTURE.md` (v0.4), `06_BUSINESS_RULES.md` (v0.5), `07_ANALYTICS.md` (v2.5)  
+**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0012`) и **целевых** таблиц (`0013+`).
 
 ---
 
@@ -135,10 +135,10 @@ erDiagram
 
 ---
 
-# 3. Полный каталог таблиц *(разграничение: факт `0001`–`0008` vs цель `0009+`)*
+# 3. Полный каталог таблиц *(разграничение: факт `0001`–`0012` vs цель `0013+`)*
 
-> **Фактически развёрнуто в PostgreSQL на `2026-12-20` (подтверждено READ-ONLY SQL):** применены 8 миграций (`0001`–`0008`), существуют **55 доменных/аналитических таблиц** (`45` таблиц Stage 1 + `10` аналитических таблиц Stage 2B.4, плюс служебная `schema_migrations` = **56 базовых таблиц** в схеме `public`), **1 представление** (`v_documents_registry`) и **3 пользовательских триггера** (`trg_stock_snapshots_protect_finalized`, `trg_stock_snapshot_warehouses_protect_finalized`, `trg_stock_snapshot_items_protect_finalized`; в `information_schema.triggers` — `9` событийных строк).  
-> Все таблицы с пометкой `Stage 3A`–`Stage 5` ниже (`brands`, `product_attributes*`, `stock_transfers*`, `inventory_counts*`, `inventory_cost_layers*`, `purchase_orders*`, `product_suppliers`, `cash_*`, `pos_payment_transactions`, `fiscal_*`, `financial_*`, `payments*`, `online_orders*`, `reservations*`, `product_storefront`, `product_relations` и др.) являются **целевой архитектурой (`0009+`)** и в текущей БД ещё **НЕ созданы** (точный список по этапам — в Разделе 9).
+> **Фактически развёрнуто в живой Neon PostgreSQL 18.7 на `2026-12-22`:** применены **12 миграций (`0001`–`0012`)**, существуют **66 доменных/аналитических таблиц** (`45` Stage 1 + `10` Stage 2B.4 + `4` Stage 3A `document_sequences`/`inventory_cost_layers`/`inventory_cost_allocations`/`inventory_negative_stock_queue` + `3` Stage 3B `brands`/`product_attributes`/`product_attribute_values` + `4` Stage 3C `stock_transfers`/`stock_transfer_items`/`inventory_counts`/`inventory_count_items`, плюс служебная `schema_migrations` = **67 базовых таблиц** в схеме `public`), **1 представление** (`v_documents_registry`, включая `stock_transfer` и `inventory_count`) и **4 пользовательских триггера** (`3` защиты `stock_snapshots*` + `trg_stock_movements_protect_immutable`).  
+> Таблицы последующих этапов (`Stage 3D`–`Stage 5`: `purchase_orders*`, `product_suppliers`, `cash_*`, `pos_payment_transactions`, `fiscal_*`, `financial_*`, `payments*`, `online_orders*`, `reservations*`, `product_storefront`, `product_relations` и др.) являются **целевой архитектурой (`0013+`)** и в текущей БД ещё **НЕ созданы** (точный список по этапам — в Разделе 9).
 
 | # | Таблица | Контур | Назначение | Этап |
 |---|---|---|---|---|
@@ -167,13 +167,13 @@ erDiagram
 | 23 | `stock_snapshot_warehouses` | В. Склад | Охват складов внутри единого снимка (ссылочная целостность и пустые склады) | Этап 1 |
 | 24 | `stock_snapshot_items` | В. Склад | Позиции остатков внутри единого снимка по складам и товарам | Этап 1 |
 | 25 | `stock_movements` | В. Склад | Неизменяемый журнал складских движений (`Stock Ledger`) | Этап 1 |
-| 26 | `stock_adjustments` | В. Склад | Документы списаний, корректировок и `/documents/changes` | Этап 1 / 4 |
-| 27 | `stock_adjustment_items` | В. Склад | Позиции списаний и корректировок | Этап 1 / 4 |
-| 28 | `inventory_discrepancies` | В. Склад | Расхождения: конфликты резервов и сверка учёта/импорта | Этап 1 / 3 |
-| 29 | `inventory_counts` | В. Склад | Документы инвентаризации | Этап 4 |
-| 30 | `inventory_count_items` | В. Склад | Позиции пересчёта инвентаризации | Этап 4 |
-| 31 | `stock_transfers` | В. Склад | Документы перемещений между складами | Этап 4 |
-| 32 | `stock_transfer_items` | В. Склад | Позиции перемещений | Этап 4 |
+| 26 | `stock_adjustments` | В. Склад | Документы списаний, корректировок и `/documents/changes` | Этап 1 / Stage 3C (`0012`) |
+| 27 | `stock_adjustment_items` | В. Склад | Позиции списаний и корректировок | Этап 1 / Stage 3C (`0012`) |
+| 28 | `inventory_discrepancies` | В. Склад | Расхождения: конфликты резервов и сверка учёта/импорта/инвентаризаций | Этап 1 / Stage 3C (`0012`) |
+| 29 | `inventory_counts` | В. Склад | Документы инвентаризации | Stage 3C (`0012`, развёрнута) |
+| 30 | `inventory_count_items` | В. Склад | Позиции пересчёта инвентаризации (вкл. `stock_unknown`) | Stage 3C (`0012`, развёрнута) |
+| 31 | `stock_transfers` | В. Склад | Документы перемещений между складами | Stage 3C (`0012`, развёрнута) |
+| 32 | `stock_transfer_items` | В. Склад | Позиции перемещений (с переносом FIFO-слоёв) | Stage 3C (`0012`, развёрнута) |
 | 33 | `suppliers` | Г. Закупки | Справочник поставщиков (контрагентов поступлений) | Этап 1 / 4 |
 | 34 | `purchase_orders` | Г. Закупки | Заказы поставщикам (упрощённые, без бюрократии) | Этап 4 |
 | 35 | `purchase_order_items` | Г. Закупки | Позиции заказов поставщикам | Этап 4 |
@@ -217,7 +217,7 @@ erDiagram
 | 73 | `cash_registers` | М. Касса | Кассовые аппараты (целевой этап) | Этап 5 |
 | 74 | `cash_shifts` | М. Касса | Кассовые смены | Этап 5 |
 | 75 | `cash_shift_operations` | М. Касса | Внесения и изъятия наличных по смене | Этап 5 |
-| VIEW | `v_documents_registry` | Представление | Единый реестр документов поверх профильных таблиц (поэтапное расширение: Этап 1 → 4 типа, Этап 3 → `+ online_orders`, Этап 4 → `+ purchase_orders, inventory_counts, stock_transfers, payments`) | Этап 1 / 3 / 4 |
+| VIEW | `v_documents_registry` | Представление | Единый реестр документов поверх профильных таблиц (фактически развёрнуто на `0012`: `purchase_receipt`, `sale`, `return`, `stock_adjustment`, **`stock_transfer`, `inventory_count`**; далее Stage 3D → `+ purchase_order`, Stage 4C → `+ payment`, Stage 5 → `+ online_order`) | Этап 1 / Stage 3C (`0012`) / 3D–5 |
 
 ---
 
@@ -691,11 +691,18 @@ erDiagram
 
 - **Индексы:** `INDEX (stream, status, detected_at DESC)` — две вкладки страницы «Расхождения»; `INDEX (product_id, warehouse_id) WHERE status IN ('open', 'in_review')` — защита от дублирования открытого алерта по одному и тому же конфликту.
 
-### `inventory_counts`, `inventory_count_items`, `stock_transfers`, `stock_transfer_items` (Этап 4)
-- **`inventory_counts`**: `id UUID PK`, `document_number TEXT NOT NULL`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `status TEXT NOT NULL` (4 состояния), `counted_at TIMESTAMPTZ NOT NULL`, `posted_at TIMESTAMPTZ NULL`, `resulting_adjustment_id UUID NULL FK -> stock_adjustments(id)`, `created_by_user_id UUID NOT NULL FK -> users(id)`, `comment TEXT NULL`.
-- **`inventory_count_items`**: `id UUID PK`, `inventory_count_id UUID NOT NULL FK -> inventory_counts(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `expected_qty NUMERIC(14, 3) NOT NULL`, `actual_qty NUMERIC(14, 3) NOT NULL`, `diff_qty NUMERIC(14, 3) NOT NULL`, `UNIQUE (inventory_count_id, product_id)`.
-- **`stock_transfers`**: `id UUID PK`, `document_number TEXT NOT NULL`, `from_warehouse_id UUID NOT NULL FK -> warehouses(id)`, `to_warehouse_id UUID NOT NULL FK -> warehouses(id)`, `CHECK (from_warehouse_id <> to_warehouse_id)`, `status TEXT NOT NULL` (4 состояния), `shipped_at TIMESTAMPTZ NULL`, `received_at TIMESTAMPTZ NULL`, `created_by_user_id UUID NOT NULL FK -> users(id)`.
-- **`stock_transfer_items`**: `id UUID PK`, `transfer_id UUID NOT NULL FK -> stock_transfers(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `qty NUMERIC(14, 3) NOT NULL CHECK (qty > 0)`.
+### `inventory_counts`, `inventory_count_items`, `stock_transfers`, `stock_transfer_items` (Stage 3C — развёрнуты в миграции `0012`)
+- **`inventory_counts`**: `id UUID PK`, `document_number TEXT NOT NULL`, `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `status TEXT NOT NULL` (`draft`, `pending_review`, `posted`, `cancelled`), `counted_at TIMESTAMPTZ NOT NULL`, `posted_at TIMESTAMPTZ NULL`, `posted_by_user_id UUID NULL`, `cancelled_at TIMESTAMPTZ NULL`, `cancelled_by_user_id UUID NULL`, `cancel_reason TEXT NULL`, `copied_from_id UUID NULL`, `resulting_adjustment_id UUID NULL FK -> stock_adjustments(id)`, `source TEXT NOT NULL DEFAULT 'erp'`, `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE`, `negative_stock_confirmed BOOLEAN NOT NULL DEFAULT FALSE`, `idempotency_key TEXT NULL`, `version INTEGER NOT NULL DEFAULT 1`, `created_by_user_id UUID NOT NULL FK -> users(id)`, `comment TEXT NULL`, `created_at`, `updated_at`.
+- **`inventory_count_items`**: `id UUID PK`, `inventory_count_id UUID NOT NULL FK -> inventory_counts(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `expected_qty NUMERIC(14, 3) NULL` (`NULL` для позиций со `stock_unknown`, не подменяется `0`), `expected_status TEXT NOT NULL` (`known` \| `stock_unknown`), `actual_qty NUMERIC(14, 3) NOT NULL CHECK (actual_qty >= 0)`, `diff_qty NUMERIC(14, 3) NULL`, `unit_cost NUMERIC(14, 2) NULL`, `cost_source TEXT NOT NULL DEFAULT 'unknown'`, `note TEXT NULL`, `UNIQUE (inventory_count_id, product_id)`.
+- **`stock_transfers`**: `id UUID PK`, `document_number TEXT NOT NULL`, `from_warehouse_id UUID NOT NULL FK -> warehouses(id)`, `to_warehouse_id UUID NOT NULL FK -> warehouses(id)`, `CHECK (from_warehouse_id <> to_warehouse_id)`, `status TEXT NOT NULL` (`draft`, `pending_review`, `posted`, `cancelled`), `transfer_date TIMESTAMPTZ NOT NULL`, `shipped_at TIMESTAMPTZ NULL`, `received_at TIMESTAMPTZ NULL`, `posted_at TIMESTAMPTZ NULL`, `posted_by_user_id UUID NULL`, `cancelled_at TIMESTAMPTZ NULL`, `cancelled_by_user_id UUID NULL`, `cancel_reason TEXT NULL`, `copied_from_id UUID NULL`, `source TEXT NOT NULL DEFAULT 'erp'`, `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE`, `negative_stock_confirmed BOOLEAN NOT NULL DEFAULT FALSE`, `idempotency_key TEXT NULL`, `version INTEGER NOT NULL DEFAULT 1`, `created_by_user_id UUID NOT NULL FK -> users(id)`, `comment TEXT NULL`, `created_at`, `updated_at`.
+- **`stock_transfer_items`**: `id UUID PK`, `transfer_id UUID NOT NULL FK -> stock_transfers(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `qty NUMERIC(14, 3) NOT NULL CHECK (qty > 0)`, `unit_cost NUMERIC(14, 2) NULL`, `cost_source TEXT NOT NULL DEFAULT 'unknown'`, `note TEXT NULL`.
+- **Дополнения миграции `0012` к существующим таблицам:**
+  - `inventory_cost_layers`: `unit_cost` стал nullable (честный `'unknown'` без подмены `0`), добавлены ссылки происхождения при перемещении `source_cost_layer_id` и `source_allocation_id`, раздельные частичные уникальные индексы (`uq_inventory_cost_layers_source_movement_single` и `uq_inventory_cost_layers_source_movement_alloc`) для многослойных перемещений;
+  - `inventory_cost_allocations`: `unit_cost` и `total_cost` стали nullable для аллокаций из слоёв с неизвестной себестоимостью;
+  - `inventory_discrepancies`: добавлены `related_document_type`, `related_document_id`, `is_pre_cutover_test` (для контролируемого разбора и привязки к документам инвентаризации/корректировки);
+  - `warehouses`: добавлен флаг `is_pre_cutover_test`;
+  - `document_attachments`: расширен `CHECK` типами `stock_transfer` и `inventory_count`;
+  - `v_documents_registry`: пересоздано с включением `stock_transfer` и `inventory_count`.
 
 ---
 
@@ -1214,9 +1221,9 @@ Server-to-server авторизация интернет-магазина (от�
 
 ---
 
-# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0008`) vs ПЛАН (`0009+`, синхронизировано с `00_MASTER_PLAN.md v2.1`)
+# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0012`) vs ПЛАН (`0013+`, синхронизировано с `00_MASTER_PLAN.md v2.4`)
 
-### А. Фактически развёрнуто в живой PostgreSQL (`0001`–`0008` — 55 доменных/аналитических таблиц + `schema_migrations` = 56 таблиц, 1 `VIEW`, 3 пользовательских триггера)
+### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0012` — 66 доменных/аналитических таблиц + `schema_migrations` = 67 базовых таблиц, 1 `VIEW`, 4 пользовательских триггера)
 - **Этап 1 (`0001`–`0002`, 45 таблиц + `v_documents_registry` + 3 триггера):**
   - Доступ и настройки (8): `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions`, `audit_logs`, `system_settings`.
   - Каталог и файлы (10): `categories`, `product_tags`, `product_tag_links`, `products`, `product_barcodes`, `product_external_links`, `product_price_history`, `media_files`, `product_images`, `document_attachments`.
@@ -1224,13 +1231,16 @@ Server-to-server авторизация интернет-магазина (от�
   - Импорт CloudShop, воркер и базовая аналитика (9): `sync_runs`, `sync_cursors`, `cloudshop_raw_records`, `cloudshop_import_results`, `background_jobs`, `worker_heartbeats`, `analytics_calc_runs`, `analytics_daily_product_metrics`, `internal_notes` + `v_documents_registry` (`purchase_receipts`, `sales`, `returns`, `stock_adjustments`).
 - **Stage 2B.4 (`0003`–`0008`, +10 аналитических таблиц + колонка `products.strategic_role`):**
   - `analytics_daily_sales_metrics`, `analytics_excluded_documents` (`0003`); `product_strategic_role_history`, `analytics_assortment_snapshots`, `analytics_basket_pairs` (`0004`, расширена в `0005`/`0006`); `customer_metrics` (`0006`); `analytics_demand_forecasts`, `analytics_forecast_model_overrides`, `analytics_recommendation_feedback` (`0007`); `unmet_demand_entries` (`0008`).
+- **Stage 3A (`0009`–`0010`, +4 таблицы + 1 триггер `trg_stock_movements_protect_immutable`):**
+  - `document_sequences`, `inventory_cost_layers`, `inventory_cost_allocations`, `inventory_negative_stock_queue`; расширение `stock_movements` (`is_reversal`, `reversal_of_movement_id`, обновление `uq_stock_movements_erp_doc_item`), унификация служебных полей документов (`posted_by_user_id`, `cancelled_at`, `cancelled_by_user_id`, `cancel_reason`, `copied_from_id`, `idempotency_key`, `version`, `updated_at`, `is_pre_cutover_test`), сидирование `25` прав RBAC.
+- **Stage 3B (`0011`, +3 таблицы):**
+  - `brands`, `product_attributes`, `product_attribute_values` + расширение `products` (`brand_id`, `product_kind`, `parent_product_id`, `variant_attributes`, `erp_managed_fields`).
+- **Stage 3C (`0012`, +4 таблицы + расширение `v_documents_registry`):**
+  - `stock_transfers`, `stock_transfer_items`, `inventory_counts`, `inventory_count_items`; nullable `unit_cost` и перенос происхождения слоёв (`source_cost_layer_id`, `source_allocation_id`) в `inventory_cost_layers`, nullable `unit_cost`/`total_cost` в `inventory_cost_allocations`, поля разбора в `inventory_discrepancies`, `warehouses.is_pre_cutover_test`, пересоздание `v_documents_registry` с `stock_transfer` и `inventory_count`.
 
-### Б. Целевые миграции операционной ERP (`0009+`, НЕ созданы в БД на `2026-12-20`)
-- **Stage 3A (Операционный фундамент, документы и сторно):** `document_sequences` + расширение `stock_movements` (`is_reversal`, `reversal_of_movement_id`, обновление `uq_stock_movements_erp_doc_item`) + унификация служебных полей документов (`posted_by_user_id`, `cancelled_at`, `cancelled_by_user_id`, `cancel_reason`, `copied_from_id`, `idempotency_key`, `version`, `updated_at`, `is_pre_cutover_test`) + расширение `permissions`.
-- **Stage 3B (Каталог, бренды, характеристики, варианты и цены):** `brands`, `product_attributes`, `product_attribute_values` + расширение `products` (`brand_id`, `product_kind`, `parent_product_id`, `variant_attributes`, `erp_managed_fields`).
-- **Stage 3C (Складские операции и FIFO-ядро):** `stock_transfers`, `stock_transfer_items`, `inventory_counts`, `inventory_count_items`, **`inventory_cost_layers`, `inventory_cost_layer_allocations`, `inventory_negative_cost_queue`, `inventory_cost_settlements`** + расширение `v_documents_registry`.
-- **Stage 3D (Закупки и поставщики):** `product_suppliers`, `purchase_orders`, `purchase_order_items` + FK `purchase_receipts.purchase_order_id` + расширение `v_documents_registry`.
-- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3C` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
+### Б. Целевые миграции операционной ERP (`0013+`, НЕ созданы в БД на `2026-12-22`)
+- **Stage 3D (Закупки и поставщики):** `product_suppliers`, `purchase_orders`, `purchase_order_items` + FK `purchase_receipts.purchase_order_id` + `inventory_cost_settlements` (если выделяется под урегулирование разниц себестоимости) + расширение `v_documents_registry`.
+- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3A/3C` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
 - **Stage 4B (Промышленная касса POS):** `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs` + FK `sales.cash_shift_id`.
 - **Stage 4C (Финансовый контур `/finance`):** `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries`, `tax_rules` + расширение `v_documents_registry`.
 - **Stage 5 (Расширенная аналитика и действующий сайт):** `product_relations`, `product_storefront`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry`.

@@ -127,6 +127,8 @@ function docTypeLabel(docType: DocumentType, subtype?: string | null): string {
   if (docType === 'sale') return 'Продажа';
   if (docType === 'purchase_receipt') return 'Поступление';
   if (docType === 'stock_adjustment') return 'Корректировка';
+  if (docType === 'stock_transfer') return 'Перемещение';
+  if (docType === 'inventory_count') return 'Инвентаризация';
   if (docType === 'return') {
     if (subtype === 'supplier_return') return 'Возврат поставщику';
     if (subtype === 'customer_return') return 'Возврат от покупателя';
@@ -145,6 +147,10 @@ function docTypePluralLabel(docType: DocumentType): string {
       return 'Возвраты';
     case 'stock_adjustment':
       return 'Корректировки';
+    case 'stock_transfer':
+      return 'Перемещения';
+    case 'inventory_count':
+      return 'Инвентаризации';
   }
 }
 

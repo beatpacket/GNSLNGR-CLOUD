@@ -114,8 +114,10 @@ export interface CreateCostLayerInput {
   layerKind: CostLayerKind;
   receivedAt: Date;
   qty: string;
-  unitCost: string;
+  unitCost: string | null;
   costSource?: CostSourceType;
+  sourceCostLayerId?: string | null;
+  sourceAllocationId?: string | null;
   isPreCutoverTest: boolean;
   actorUserId?: string | null;
   auditSource?: ReversalAuditSource;
@@ -127,8 +129,8 @@ export interface SettledNegativeStockEntry {
   outflowMovementId: string;
   allocationId: string;
   settledQty: string;
-  unitCost: string;
-  totalCost: string;
+  unitCost: string | null;
+  totalCost: string | null;
   newStatus: 'partially_settled' | 'settled';
 }
 
@@ -136,7 +138,8 @@ export interface CreateCostLayerResult {
   layerId: string;
   originalQty: string;
   remainingQty: string;
-  unitCost: string;
+  unitCost: string | null;
+  costSource: CostSourceType;
   isClosed: boolean;
   settledDeficits: SettledNegativeStockEntry[];
   settlementAuditLogId: string | null;
@@ -165,18 +168,28 @@ export async function createCostLayerAndSettleDeficitsInTx(
   if (input.actorUserId) {
     assertUuid(input.actorUserId, 'actorUserId');
   }
+  if (input.sourceCostLayerId) {
+    assertUuid(input.sourceCostLayerId, 'sourceCostLayerId');
+  }
+  if (input.sourceAllocationId) {
+    assertUuid(input.sourceAllocationId, 'sourceAllocationId');
+  }
 
   const originalQtyMilli = parseScaledDecimal(input.qty, 3, 'qty');
   if (originalQtyMilli <= 0n) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Количество партии FIFO должно быть больше нуля.');
   }
-  const unitCostCents = parseScaledDecimal(input.unitCost, 2, 'unitCost');
-  if (unitCostCents < 0n) {
+
+  const unitCostCents =
+    input.unitCost !== null ? parseScaledDecimal(input.unitCost, 2, 'unitCost') : null;
+  if (unitCostCents !== null && unitCostCents < 0n) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Себестоимость партии FIFO не может быть отрицательной.');
   }
 
   const originalQtyStr = formatScaledDecimal(originalQtyMilli, 3);
-  const unitCostStr = formatScaledDecimal(unitCostCents, 2);
+  const unitCostStr = unitCostCents !== null ? formatScaledDecimal(unitCostCents, 2) : null;
+  const effectiveCostSource: CostSourceType =
+    unitCostStr === null ? 'unknown' : (input.costSource ?? 'purchase_doc');
   const receivedAtIso = input.receivedAt.toISOString();
 
   // 1. Insert the new cost layer
@@ -193,6 +206,8 @@ export async function createCostLayerAndSettleDeficitsInTx(
       remaining_qty,
       unit_cost,
       cost_source,
+      source_cost_layer_id,
+      source_allocation_id,
       is_closed,
       is_voided,
       is_pre_cutover_test
@@ -207,8 +222,10 @@ export async function createCostLayerAndSettleDeficitsInTx(
       ${receivedAtIso}::timestamptz,
       ${originalQtyStr}::numeric(14,3),
       ${originalQtyStr}::numeric(14,3),
-      ${unitCostStr}::numeric(14,2),
-      ${input.costSource ?? 'purchase_doc'},
+      ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
+      ${effectiveCostSource},
+      ${input.sourceCostLayerId ? sql`${input.sourceCostLayerId}::uuid` : sql`NULL`},
+      ${input.sourceAllocationId ? sql`${input.sourceAllocationId}::uuid` : sql`NULL`},
       FALSE,
       FALSE,
       ${input.isPreCutoverTest}
@@ -249,9 +266,10 @@ export async function createCostLayerAndSettleDeficitsInTx(
     if (neededMilli <= 0n) continue;
 
     const settleMilli = remainingLayerMilli < neededMilli ? remainingLayerMilli : neededMilli;
-    const totalCostCents = multiplyQtyByUnitCostCents(settleMilli, unitCostCents);
+    const totalCostCents =
+      unitCostCents !== null ? multiplyQtyByUnitCostCents(settleMilli, unitCostCents) : null;
     const settleQtyStr = formatScaledDecimal(settleMilli, 3);
-    const totalCostStr = formatScaledDecimal(totalCostCents, 2);
+    const totalCostStr = totalCostCents !== null ? formatScaledDecimal(totalCostCents, 2) : null;
 
     const allocRes = await tx.execute(sql`
       INSERT INTO inventory_cost_allocations (
@@ -271,8 +289,8 @@ export async function createCostLayerAndSettleDeficitsInTx(
         ${input.warehouseId}::uuid,
         ${input.productId}::uuid,
         ${settleQtyStr}::numeric(14,3),
-        ${unitCostStr}::numeric(14,2),
-        ${totalCostStr}::numeric(14,2),
+        ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
+        ${totalCostStr !== null ? sql`${totalCostStr}::numeric(14,2)` : sql`NULL`},
         FALSE,
         ${input.isPreCutoverTest || deficit.is_pre_cutover_test}
       )
@@ -354,6 +372,7 @@ export async function createCostLayerAndSettleDeficitsInTx(
     originalQty: originalQtyStr,
     remainingQty: finalRemainingStr,
     unitCost: unitCostStr,
+    costSource: effectiveCostSource,
     isClosed,
     settledDeficits,
     settlementAuditLogId,
@@ -376,8 +395,10 @@ export interface FifoAllocationRecord {
   allocationId: string;
   costLayerId: string;
   allocatedQty: string;
-  unitCost: string;
-  totalCost: string;
+  unitCost: string | null;
+  totalCost: string | null;
+  costSource?: CostSourceType;
+  sourceReceivedAt?: Date | null;
 }
 
 export interface ConsumeFifoResult {
@@ -394,7 +415,9 @@ export interface ConsumeFifoResult {
 interface LockedCostLayerRow {
   id: string;
   remaining_qty: string;
-  unit_cost: string;
+  unit_cost: string | null;
+  cost_source?: CostSourceType;
+  received_at?: string;
 }
 
 /**
@@ -425,7 +448,9 @@ export async function consumeFifoCostLayersInTx(
     SELECT
       id,
       remaining_qty::text AS remaining_qty,
-      unit_cost::text AS unit_cost
+      unit_cost::text AS unit_cost,
+      cost_source,
+      received_at::text AS received_at
     FROM inventory_cost_layers
     WHERE warehouse_id = ${input.warehouseId}::uuid
       AND product_id = ${input.productId}::uuid
@@ -438,6 +463,7 @@ export async function consumeFifoCostLayersInTx(
 
   let remainingNeededMilli = requestedQtyMilli;
   let totalAllocatedMilli = 0n;
+  let knownCostAllocatedMilli = 0n;
   let totalAllocatedCostCents = 0n;
   const allocations: FifoAllocationRecord[] = [];
 
@@ -447,13 +473,16 @@ export async function consumeFifoCostLayersInTx(
     const layerAvailMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
     if (layerAvailMilli <= 0n) continue;
 
-    const unitCostCents = parseScaledDecimal(layer.unit_cost, 2, 'unit_cost');
+    const unitCostCents =
+      layer.unit_cost !== null ? parseScaledDecimal(layer.unit_cost, 2, 'unit_cost') : null;
     const takeMilli = remainingNeededMilli < layerAvailMilli ? remainingNeededMilli : layerAvailMilli;
-    const allocTotalCostCents = multiplyQtyByUnitCostCents(takeMilli, unitCostCents);
+    const allocTotalCostCents =
+      unitCostCents !== null ? multiplyQtyByUnitCostCents(takeMilli, unitCostCents) : null;
 
     const takeQtyStr = formatScaledDecimal(takeMilli, 3);
-    const unitCostStr = formatScaledDecimal(unitCostCents, 2);
-    const allocTotalCostStr = formatScaledDecimal(allocTotalCostCents, 2);
+    const unitCostStr = unitCostCents !== null ? formatScaledDecimal(unitCostCents, 2) : null;
+    const allocTotalCostStr =
+      allocTotalCostCents !== null ? formatScaledDecimal(allocTotalCostCents, 2) : null;
     const nextLayerRemMilli = layerAvailMilli - takeMilli;
     const nextLayerRemStr = formatScaledDecimal(nextLayerRemMilli, 3);
     const layerClosed = nextLayerRemMilli === 0n;
@@ -485,8 +514,8 @@ export async function consumeFifoCostLayersInTx(
         ${input.warehouseId}::uuid,
         ${input.productId}::uuid,
         ${takeQtyStr}::numeric(14,3),
-        ${unitCostStr}::numeric(14,2),
-        ${allocTotalCostStr}::numeric(14,2),
+        ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
+        ${allocTotalCostStr !== null ? sql`${allocTotalCostStr}::numeric(14,2)` : sql`NULL`},
         FALSE,
         ${input.isPreCutoverTest}
       )
@@ -503,11 +532,16 @@ export async function consumeFifoCostLayersInTx(
       allocatedQty: takeQtyStr,
       unitCost: unitCostStr,
       totalCost: allocTotalCostStr,
+      costSource: layer.cost_source ?? (unitCostStr === null ? 'unknown' : 'purchase_doc'),
+      sourceReceivedAt: layer.received_at ? new Date(layer.received_at) : null,
     });
 
     remainingNeededMilli -= takeMilli;
     totalAllocatedMilli += takeMilli;
-    totalAllocatedCostCents += allocTotalCostCents;
+    if (allocTotalCostCents !== null) {
+      knownCostAllocatedMilli += takeMilli;
+      totalAllocatedCostCents += allocTotalCostCents;
+    }
   }
 
   // BR-022: Enqueue uncovered shortage instead of blocking the sale / outflow
@@ -556,11 +590,11 @@ export async function consumeFifoCostLayersInTx(
     negativeQueueEntryId = queueRow.id;
   }
 
-  const costCompleteness = classifyCostCompleteness(requestedQtyMilli, totalAllocatedMilli);
+  const costCompleteness = classifyCostCompleteness(requestedQtyMilli, knownCostAllocatedMilli);
   const weightedUnitCost =
-    totalAllocatedMilli > 0n
+    knownCostAllocatedMilli > 0n
       ? formatScaledDecimal(
-          computeWeightedUnitCostCents(totalAllocatedCostCents, totalAllocatedMilli),
+          computeWeightedUnitCostCents(totalAllocatedCostCents, knownCostAllocatedMilli),
           2,
         )
       : null;
@@ -733,3 +767,170 @@ export async function voidInboundCostLayerInTx(
     voidedQty: layer.original_qty,
   };
 }
+
+/**
+ * Plural-safe inbound cost layer voider for movements that may have generated
+ * multiple FIFO layers (such as inter-warehouse transfer_in preserving multiple
+ * source batches). Rejects with 409 COST_LAYER_ALREADY_CONSUMED if ANY layer
+ * has already been partially or fully consumed.
+ */
+export async function voidInboundCostLayersByMovementInTx(
+  tx: DbExecutor,
+  input: {
+    sourceMovementId: string;
+  },
+): Promise<Array<{ layerId: string; voidedQty: string }>> {
+  assertUuid(input.sourceMovementId, 'sourceMovementId');
+
+  const layersRes = await tx.execute(sql`
+    SELECT
+      id,
+      original_qty::text AS original_qty,
+      remaining_qty::text AS remaining_qty,
+      is_voided
+    FROM inventory_cost_layers
+    WHERE source_movement_id = ${input.sourceMovementId}::uuid
+    ORDER BY created_at ASC, id ASC
+    FOR UPDATE
+  `);
+  const layers = normalizeSqlRows<{
+    id: string;
+    original_qty: string;
+    remaining_qty: string;
+    is_voided: boolean;
+  }>(layersRes);
+
+  const activeLayers = layers.filter((l) => !l.is_voided);
+  for (const layer of activeLayers) {
+    const origMilli = parseScaledDecimal(layer.original_qty, 3, 'original_qty');
+    const remMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
+    if (remMilli < origMilli) {
+      const consumedStr = formatScaledDecimal(origMilli - remMilli, 3);
+      throw new AppError(
+        409,
+        'COST_LAYER_ALREADY_CONSUMED',
+        `Невозможно отменить поступление или перемещение: часть партии (${consumedStr}) уже списана в расходах FIFO.`,
+        {
+          layerId: layer.id,
+          originalQty: layer.original_qty,
+          remainingQty: layer.remaining_qty,
+          consumedQty: consumedStr,
+        },
+      );
+    }
+  }
+
+  const voided: Array<{ layerId: string; voidedQty: string }> = [];
+  for (const layer of activeLayers) {
+    await tx.execute(sql`
+      UPDATE inventory_cost_layers
+      SET
+        remaining_qty = 0,
+        is_closed = TRUE,
+        is_voided = TRUE,
+        updated_at = now()
+      WHERE id = ${layer.id}::uuid
+    `);
+    voided.push({ layerId: layer.id, voidedQty: layer.original_qty });
+  }
+
+  return voided;
+}
+
+export interface TransferFifoInput {
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  productId: string;
+  outflowMovementId: string;
+  inflowMovementId: string;
+  documentId: string;
+  documentItemId?: string | null;
+  transferredAt: Date;
+  qty: string;
+  isPreCutoverTest: boolean;
+  actorUserId?: string | null;
+  auditSource?: ReversalAuditSource;
+  requestId?: string | null;
+}
+
+export interface TransferFifoResult {
+  consumption: ConsumeFifoResult;
+  createdLayers: CreateCostLayerResult[];
+}
+
+/**
+ * Transfers FIFO cost layers from `fromWarehouseId` to `toWarehouseId` inside `tx`.
+ * Preserves each consumed source layer's original `unit_cost`, `cost_source`,
+ * `received_at`, `source_cost_layer_id`, and `source_allocation_id`.
+ * If `fromWarehouseId` had a BR-022 shortage, creates a matching unknown-cost
+ * (`unit_cost = NULL`) layer on `toWarehouseId` without fabricating 0.00 cost.
+ */
+export async function transferFifoCostLayersInTx(
+  tx: DbExecutor,
+  input: TransferFifoInput,
+): Promise<TransferFifoResult> {
+  const consumption = await consumeFifoCostLayersInTx(tx, {
+    warehouseId: input.fromWarehouseId,
+    productId: input.productId,
+    outflowMovementId: input.outflowMovementId,
+    documentType: 'stock_transfer',
+    documentId: input.documentId,
+    documentItemId: input.documentItemId ?? null,
+    occurredAt: input.transferredAt,
+    qty: input.qty,
+    isPreCutoverTest: input.isPreCutoverTest,
+  });
+
+  const createdLayers: CreateCostLayerResult[] = [];
+  for (const alloc of consumption.allocations) {
+    const created = await createCostLayerAndSettleDeficitsInTx(tx, {
+      warehouseId: input.toWarehouseId,
+      productId: input.productId,
+      sourceMovementId: input.inflowMovementId,
+      documentType: 'stock_transfer',
+      documentId: input.documentId,
+      layerKind: 'transfer_in',
+      receivedAt: alloc.sourceReceivedAt ?? input.transferredAt,
+      qty: alloc.allocatedQty,
+      unitCost: alloc.unitCost,
+      costSource: alloc.costSource ?? (alloc.unitCost === null ? 'unknown' : 'erp_calculated'),
+      sourceCostLayerId: alloc.costLayerId,
+      sourceAllocationId: alloc.allocationId,
+      isPreCutoverTest: input.isPreCutoverTest,
+      actorUserId: input.actorUserId ?? null,
+      auditSource: input.auditSource ?? 'api',
+      requestId: input.requestId ?? null,
+    });
+    createdLayers.push(created);
+  }
+
+  // Honest unknown-cost transfer layer for any BR-022 shortage quantity on source warehouse
+  const shortageMilli = parseScaledDecimal(consumption.shortageQty, 3, 'shortageQty');
+  if (shortageMilli > 0n) {
+    const shortageLayer = await createCostLayerAndSettleDeficitsInTx(tx, {
+      warehouseId: input.toWarehouseId,
+      productId: input.productId,
+      sourceMovementId: input.inflowMovementId,
+      documentType: 'stock_transfer',
+      documentId: input.documentId,
+      layerKind: 'transfer_in',
+      receivedAt: input.transferredAt,
+      qty: consumption.shortageQty,
+      unitCost: null,
+      costSource: 'unknown',
+      sourceCostLayerId: null,
+      sourceAllocationId: null,
+      isPreCutoverTest: input.isPreCutoverTest,
+      actorUserId: input.actorUserId ?? null,
+      auditSource: input.auditSource ?? 'api',
+      requestId: input.requestId ?? null,
+    });
+    createdLayers.push(shortageLayer);
+  }
+
+  return {
+    consumption,
+    createdLayers,
+  };
+}
+

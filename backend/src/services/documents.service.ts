@@ -48,7 +48,7 @@ export function resolveAllowedDocTypes(
     allowed.push('return');
   }
   if (scope === 'all' && allowAdjustments) {
-    allowed.push('stock_adjustment');
+    allowed.push('stock_adjustment', 'stock_transfer', 'inventory_count');
   }
   return allowed;
 }
@@ -73,7 +73,7 @@ function assertDocumentType(rawType: string): DocumentType {
   throw new AppError(
     400,
     'INVALID_DOCUMENT_TYPE',
-    'Неподдерживаемый тип документа (допустимы: sale, purchase_receipt, return, stock_adjustment)',
+    'Неподдерживаемый тип документа (допустимы: sale, purchase_receipt, return, stock_adjustment, stock_transfer, inventory_count)',
   );
 }
 
@@ -118,6 +118,14 @@ function buildLimitations(
   } else if (detail.docType === 'stock_adjustment') {
     notes.push(
       'Складская корректировка отражает изменение остатков по количеству; денежный итог документа в источнике не ведётся.',
+    );
+  } else if (detail.docType === 'stock_transfer') {
+    notes.push(
+      'Перемещение переносит товар и его исходные партии себестоимости FIFO между складами.',
+    );
+  } else if (detail.docType === 'inventory_count') {
+    notes.push(
+      'Инвентаризация фиксирует фактические остатки склада и формирует движения по выявленным расхождениям.',
     );
   }
 
@@ -257,8 +265,13 @@ export async function getDocumentDetail(
   if (docType === 'purchase_receipt' && !permissions.includes('purchases.read')) {
     throw new AppError(403, 'FORBIDDEN', 'Недостаточно прав для просмотра поступлений и закупок');
   }
-  if (docType === 'stock_adjustment' && !permissions.includes('inventory.read')) {
-    throw new AppError(403, 'FORBIDDEN', 'Недостаточно прав для просмотра складских корректировок');
+  if (
+    (docType === 'stock_adjustment' ||
+      docType === 'stock_transfer' ||
+      docType === 'inventory_count') &&
+    !permissions.includes('inventory.read')
+  ) {
+    throw new AppError(403, 'FORBIDDEN', 'Недостаточно прав для просмотра складских документов');
   }
   if (
     docType === 'return' &&
