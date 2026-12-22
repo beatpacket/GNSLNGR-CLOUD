@@ -9,6 +9,7 @@ import { errorHandlerMiddleware } from './api/middleware/error-handler.ts';
 import { requestContextMiddleware } from './api/middleware/request-context.ts';
 import { analyticsRouter } from './api/routes/analytics.routes.ts';
 import { authRouter } from './api/routes/auth.routes.ts';
+import { catalogDictionariesRouter } from './api/routes/catalog-dictionaries.routes.ts';
 import { customersRouter } from './api/routes/customers.routes.ts';
 import { documentsRouter } from './api/routes/documents.routes.ts';
 import { healthRouter } from './api/routes/health.routes.ts';
@@ -46,6 +47,7 @@ export async function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/system', systemRouter);
   app.use('/api/products', productsRouter);
+  app.use('/api/catalog', catalogDictionariesRouter);
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/customers', customersRouter);

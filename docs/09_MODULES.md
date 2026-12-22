@@ -1,8 +1,8 @@
 # 09_MODULES.md — Модульная структура и границы ответственности GUNSLINGER ERP
 
 **Проект:** GUNSLINGER CLOUD ERP  
-**Версия:** 1.9 (актуализировано `2026-12-20` по факту живой сверки PostgreSQL и согласования архитектуры Stage 3+, `docs/00_MASTER_PLAN.md v2.1`)  
-**Дата создания:** 2026-12-18 (актуализировано `2026-12-20`)  
+**Версия:** 2.2 (актуализировано `2026-12-21` по факту переезда БД на Neon PostgreSQL 18.7, применения миграций `0009`–`0011` и полного закрытия `Stage 3A` и `Stage 3B (3B.1–3B.3)` на живой PostgreSQL)  
+**Дата создания:** 2026-12-18 (актуализировано `2026-12-21`)  
 **Роль документа:** технический и доменный справочник **фактически реализованных** модулей монолита (ответственность, границы, владение таблицами PostgreSQL, публичные HTTP/сервисные контракты, правила RBAC/маскирования, зависимости и асинхронные задачи).  
 **Не дублирует:** функциональную карту экранов и пользовательских сценариев (`docs/03-functional-map.md`) и общую архитектуру PaaS (`docs/04-architecture.md`).
 
@@ -26,7 +26,7 @@
 |---|---|---|---|---|---|
 | 1 | **Auth & RBAC** | Активен (Stage 1) | `auth.routes.ts`, `auth.middleware.ts`, `auth.service.ts`, `auth.repository.ts`, `security/*` | `AuthContext.tsx`, `AuthPage.tsx` | Публичный login/bootstrap + `requireAuth` |
 | 2 | **System, Settings & Audit** | Активен (Stage 1 + 2A.1) | `health.routes.ts`, `system.routes.ts`, `system.service.ts`, `system.repository.ts`, `audit.repository.ts` | `HomePage.tsx`, `SettingsPage.tsx`, `EmployeesPage.tsx` | `requireAuth`, `settings.read`/`write`, `employees.read`, `audit.read` |
-| 3 | **Catalog (Products)** | Активен, READ-ONLY (Stage 2A.2) | `products.routes.ts`, `products.service.ts`, `products.repository.ts` | `ProductsPage.tsx` (`/products`) | `products.read` |
+| 3 | **Catalog (Products & Dictionaries)** | Активен: Read-Only (`2A.2`) + Операционный CRUD (`Stage 3B.1–3B.3`, миграция `0011` применена) | `products.routes.ts`, `products.service.ts`, `products.repository.ts`, `products-operational.service.ts`, `catalog-dictionaries.routes.ts`, `catalog-dictionaries.service.ts`, `shared/catalog-stage3b.ts`, `shared/catalog-products-stage3b2.ts` | `ProductsPage.tsx` (`/products`: 4 вкладки), `catalog/CatalogDictionariesPanel.tsx`, `catalog/ProductCreateModal.tsx`, `catalog/ProductOperationalSections.tsx` | Чтение: `products.read`; запись/мутации: `products.write` (маскирование закупки/себестоимости без `purchases.read`/`finance.read`) |
 | 4 | **Inventory & Stock Operations** | Активен, READ-ONLY (Stage 2A.3) | `inventory.routes.ts`, `inventory.service.ts`, `inventory.repository.ts` | `InventoryPage.tsx` (`/inventory`) | `inventory.read` |
 | 5 | **Documents Registry & Operations** | Активен, READ-ONLY (Stage 2A.4) | `documents.routes.ts`, `documents.service.ts`, `documents.repository.ts` | `DocumentsPage.tsx` (`/documents`, `/sales`, `/purchases`) | `documents.read` + по-типовые `sales.read` / `purchases.read` / `inventory.read` |
 | 6 | **Counterparties (Customers & Suppliers)** | Активен, READ-ONLY (Stage 2A.5) | `customers.routes.ts`, `customers.service.ts`, `customers.repository.ts`, `suppliers.routes.ts`, `suppliers.service.ts`, `suppliers.repository.ts` | `CustomersPage.tsx` (`/customers`), `SuppliersPage.tsx` (`/suppliers`) | `customers.read` (покупатели), `purchases.read` (поставщики) |
@@ -35,18 +35,19 @@
 | 9 | **Worker, Queue & Storage Infrastructure** | Реализован (Stage 1) | `worker.ts`, `infrastructure/queue/job-queue.ts`, `infrastructure/storage/*`, `infrastructure/database/*` | Мониторинг через `/integrations`, `/settings`, `/health/worker` | Серверный контур (`RUN_EMBEDDED_WORKER = false` в dev) |
 | 10 | **Analytics Foundation & Stage 2B.4.1–2B.4.5, 2B.4.7** | Активен (backend/worker + единый UI `/analytics`) | `analytics.routes.ts`, `analytics.service.ts`, `analytics.repository.ts`, `analytics-stage2b42.service.ts`, `analytics-stage2b47.service.ts`, `analytics-stage2b42–2b47.repository.ts`, `demand-forecast-engine.ts`, `analytics-worker-jobs.ts`, `shared/analytics*.ts` | `AnalyticsPage.tsx` (`/analytics`, 11 вкладок + `ProductBreakdownDrawer`) | Чтение: `analytics.read` (`products.read` для истории роли); мутации: строго `owner` / `admin`; drill-down ссылки и `purchaseDocuments` фильтруются по RBAC |
 | 11 | **Missed Demand (Stage 2B.4.6)** | Активен (backend + UI `/missed-demand`) | `missed-demand.routes.ts`, `missed-demand.service.ts`, `missed-demand.repository.ts`, `missed-demand-calculator.ts`, `shared/analytics-stage2b46.ts` | `MissedDemandPage.tsx` (`/missed-demand`), быстрая ссылка из `ProductsPage.tsx` | Чтение: `sales.read` или `analytics.read`; запись (D-09): `seller`, `manager`, `admin`, `owner` |
+| 12 | **Operational Core, FIFO & Pre-Cutover (Stage 3A)** | Активен (миграции `0009`–`0010` применены на Neon, live-PG PASS) | `audit.repository.ts` (`writeAuditLogStrict`), `document-sequences.repository.ts`, `stock-reversal.service.ts`, `document-lifecycle.service.ts`, `fifo-cost.service.ts`, `pre-cutover-cleanup.service.ts` | Сервисный слой для Stage `3B`–`4C` (read-only роутеры Stage 2A не нарушены) | `25` прав в `shared/rbac.ts` (`*.write`, `*.post`, `*.cancel`, `settings.manage`) |
 
 ---
 
 ## 3. Владение таблицами PostgreSQL и доступ к данным
 
-В живой БД PostgreSQL по факту применённых миграций **`0001`–`0008`** развёрнуты **`55` доменных и аналитических таблиц** (`45` Stage 1 + `10` Stage 2B.4) + служебная `schema_migrations` = **`56` базовых таблиц**, **`1` представление (`v_documents_registry`)** и **`3` пользовательских триггера защиты снимков** (`trg_stock_snapshots_protect_finalized`, `trg_stock_snapshot_warehouses_protect_finalized`, `trg_stock_snapshot_items_protect_finalized`; в `information_schema.triggers` они представлены `9` строками по событиям `UPDATE`/`DELETE`/`TRUNCATE`). Ниже указано фактическое распределение владения и чтения:
+В живой БД PostgreSQL 18.7 (**Neon AWS Frankfurt `neondb`**) по факту применённых миграций **`0001`–`0011`** развёрнуты **`62` доменные и аналитические таблицы** (`45` Stage 1 + `10` Stage 2B.4 + `7` Stage 3A/3B) + служебная `schema_migrations` = **`63` базовые таблицы**, **`1` представление (`v_documents_registry`)** и **`4` пользовательских триггера** (`3` защиты финализированных снимков `stock_snapshots*` + `trg_stock_movements_protect_immutable`). Ниже указано фактическое распределение владения и чтения:
 
 | Модуль | Таблицы во владении (Read/Write по домену) | Таблицы только на чтение (Read-Only JOIN / агрегаты) |
 |---|---|---|
 | **Auth & RBAC** | `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions` | — |
 | **System, Settings & Audit** | `system_settings`, `audit_logs` | Агрегатные `COUNT`/`SUM` по каталогу, складу, документам, `sync_runs`, `sync_cursors`, `cloudshop_*`, `product_images`, `media_files`, `background_jobs`, `worker_heartbeats` |
-| **Catalog (Products)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`; операционный write-контур в `Stage 3B`)* | `products`, `categories`, `product_tags`, `product_tag_links`, `product_barcodes`, `product_external_links`, `product_images`, `product_price_history` |
+| **Catalog (Products & Dictionaries)** | `products`, `categories`, `brands`, `product_attributes`, `product_attribute_values`, `product_barcodes`, `product_price_history`, `audit_logs` *(операционный write-контур Stage 3B активен на живой БД после применения `0011`)* | `product_tags`, `product_tag_links`, `product_external_links`, `product_images`, `users` |
 | **Inventory** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `StockNormalizer` и `reconcileLedgerAndMovements`; операционный write-контур в `Stage 3A`/`3C`)* | `warehouses`, `inventory_balances`, `stock_movements`, `stock_snapshots`, `stock_snapshot_warehouses`, `stock_snapshot_items`, `inventory_discrepancies`, `products`, `v_documents_registry` |
 | **Documents Registry** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `DocumentNormalizer`; операционный write-контур в `Stage 3A`/`3C`/`3D`/`4A`)* | `v_documents_registry`, `sales`, `sale_items`, `purchase_receipts`, `purchase_receipt_items`, `returns`, `return_items`, `stock_adjustments`, `stock_adjustment_items`, `stock_movements`, `inventory_discrepancies`, `warehouses`, `customers`, `suppliers`, `products` |
 | **Counterparties (Customers)** | *(В Stage 2A — только чтение; запись в Stage 1 шла через `CatalogNormalizer`; операционный write-контур в `Stage 3B`)* | `customers`, `customer_external_links`, `sales`, `sale_items`, `returns`, `return_items`, `warehouses`, `products` |
@@ -55,10 +56,13 @@
 | **Worker & Queue** | `background_jobs`, `worker_heartbeats` | `system_settings` |
 | **Analytics (2B.4.1–2B.4.5)** | `analytics_calc_runs`, `analytics_daily_product_metrics`, `analytics_daily_sales_metrics`, `analytics_excluded_documents`, `analytics_assortment_snapshots`, `analytics_basket_pairs`, `customer_metrics`, `analytics_demand_forecasts`, `analytics_forecast_model_overrides`, `analytics_recommendation_feedback`, `product_strategic_role_history`, `products.strategic_role` | `sales`, `sale_items`, `returns`, `return_items`, `stock_movements`, `inventory_balances`, `inventory_discrepancies`, `stock_snapshots`, `products`, `categories`, `product_tag_links`, `customers`, `system_settings`, `warehouses`, `users` |
 | **Missed Demand (2B.4.6)** | `unmet_demand_entries`, `audit_logs` | `products`, `categories`, `warehouses`, `users`, `inventory_balances` |
+| **Operational Core, FIFO & Pre-Cutover (Stage 3A)** | `document_sequences`, `inventory_cost_layers`, `inventory_cost_allocations`, `inventory_negative_stock_queue`, `stock_movements` (только `source = 'erp'`), `inventory_balances`, `purchase_receipts`/`sales`/`returns`/`stock_adjustments` (жизненный цикл `source = 'erp'`), `audit_logs` | `system_settings`, `warehouses`, `products` |
 
-> **Фактический статус таблиц в миграциях `0001`–`0008` (проверено в живой PostgreSQL `2026-12-20`):**
+> **Фактический статус таблиц и миграций (`2026-12-21`):**
+> - В рабочей PostgreSQL 18.7 (**Neon AWS Frankfurt `neondb`**) применены все **11 миграций (`0001`–`0011`)**: `62` доменные/аналитические таблицы + `schema_migrations` = **`63` базовые таблицы**, `1` представление (`v_documents_registry`), `4` триггера (`3` защиты снимков + `trg_stock_movements_protect_immutable`), `25` прав RBAC сидированы.
+> - Исходная Cloud SQL (`cloud_sql_production_database`, миграции `0001`–`0008`, `56` таблиц) оставлена нетронутой как холодная резервная копия.
 > - Таблица `media_files` создана в миграциях, но имеет `0` строк (`cloudshop_mirror_images_enabled = false`, `3 908` ссылок в `product_images` со статусом `'pending'`).
-> - Таблицы целевых операционных контуров (`document_sequences`, `inventory_cost_layers`, `inventory_cost_layer_allocations`, `inventory_negative_cost_queue`, `inventory_cost_settlements`, `brands`, `product_attributes`, `product_attribute_values`, `stock_transfers*`, `inventory_counts*`, `purchase_orders*`, `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `financial_accounts`, `financial_transactions`, `counterparty_settlements`, `online_orders`, `reservations`, `product_storefront`) **ЕЩЁ НЕ СОЗДАНЫ в миграциях** и будут добавляться поэтапно миграциями `0009+` (см. `docs/05-database.md` разд. 9).
+> - Таблицы следующих этапов (`stock_transfers*`, `inventory_counts*`, `inventory_cost_settlements`, `purchase_orders*`, `product_suppliers`, `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `financial_accounts`, `financial_transactions`, `counterparty_settlements`, `online_orders`, `reservations`, `product_storefront`) добавляются поэтапно миграциями `0012+` (`Stage 3C`–`5`).
 
 ---
 
@@ -75,10 +79,23 @@
 - `GET /api/system/settings` (`settings.read`), `PATCH /api/system/settings/:key` (`settings.write`, аудит в `audit_logs`).
 - `GET /api/system/employees` (`employees.read`), `GET /api/system/audit` (`audit.read`), `GET /api/system/jobs` (`settings.read`), `POST /api/system/jobs/test` (`settings.write`).
 
-### 4.3. Catalog (`/api/products` — строго GET-only)
-- **Доступ:** `requireAuth` + `requirePermission('products.read')`.
-- **Маршруты:** `GET /api/products/filters`, `GET /api/products`, `GET /api/products/:id`.
-- **Ограничения и маскирование:** серверная пагинация `pageSize <= 100`; для ролей без `purchases.read`/`finance.read` (например `seller`) `canViewCostPrices()` маскирует `lastPurchasePrice`, `lastCost` и скрывает записи `purchase`/`cost` в `priceHistory`.
+### 4.3. Catalog (`/api/products` и `/api/catalog` — Stage 2A.2 + Stage 3B.1–3B.3)
+- **Доступ:**
+  - Чтение: `requireAuth` + `requirePermission('products.read')`.
+  - Запись / мутации: `requireAuth` + `requirePermission('products.write')` + транзакционный `writeAuditLogStrict` (роли без `products.write` получают HTTP `403`, в UI скрываются/отключаются мутирующие действия).
+- **Маршруты справочников (`/api/catalog`, Stage 3B.1):**
+  - Бренды: `GET /api/catalog/brands`, `POST /api/catalog/brands`, `PATCH /api/catalog/brands/:id` (обновление и восстановление `{ isActive: true }`), `DELETE /api/catalog/brands/:id` (мягкое архивирование `is_active = false`).
+  - Категории: `GET /api/catalog/categories`, `POST /api/catalog/categories`, `PATCH /api/catalog/categories/:id` (вкл. `{ isActive: true }`, защита от циклов дерева), `DELETE /api/catalog/categories/:id` (мягкое архивирование).
+  - Типизированные характеристики (пустой конструктор без авто-выдумывания данных): `GET /api/catalog/attributes`, `POST /api/catalog/attributes`, `PATCH /api/catalog/attributes/:id` (вкл. `{ isActive: true }`), `DELETE /api/catalog/attributes/:id` (мягкое архивирование). Поддерживаются типы `string | number | boolean | enum`, привязка к категории и `isVariantAxis`.
+- **Маршруты товаров (`/api/products`, Stage 2A.2 + Stage 3B.2):**
+  - Чтение: `GET /api/products/filters`, `GET /api/products`, `GET /api/products/:id`, `GET /api/products/:id/profile` (операционный профиль: `productKind`, `parentProductId`, `brand`, `variantAttributes`, `erpManagedFields`, типизированные значения характеристик, родительская карточка и дочерние варианты; на БД с `0001`–`0008` до применения `0011` карточка `GET /api/products/:id` сохраняет полную работоспособность с graceful fallback).
+  - Создание/редактирование/архив/восстановление: `POST /api/products` (`simple` / `parent_template`, `source = 'erp'`), `PATCH /api/products/:id` (авто-маркировка `erp_managed_fields` для защиты от Дня X), `DELETE /api/products/:id` (мягкое архивирование), `POST /api/products/:id/restore` (восстановление).
+  - Варианты/модификации: `POST /api/products/:id/variants` (создание физического SKU-варианта `product_kind = 'variant'` под `parent_template` со своими SKU, штрихкодами, ценой и `variantAttributes`; `parent_template` не участвует в складских остатках/SKU).
+  - Характеристики карточки: `PUT /api/products/:id/attributes` (атомарное сохранение типизированных значений `product_attribute_values` с серверной валидацией типов и опций, возвращает обновлённый `ProductOperationalProfile`).
+  - Штрихкоды: `POST /api/products/:id/barcodes`, `PATCH /api/products/:id/barcodes/:barcodeId/primary`, `DELETE /api/products/:id/barcodes/:barcodeId`.
+  - Цены и история цен: `POST /api/products/:id/prices` (обновление `retail` / `storefront` с обязательной записью в `product_price_history`, фиксацией автора и причины, обновлением `erp_managed_fields` и без перезаписи исторических продаж).
+- **Ограничения и маскирование:** серверная пагинация `pageSize <= 100`; для ролей без `purchases.read`/`finance.read` (например `seller`) `canViewCostPrices()` маскирует `lastPurchasePrice`, `lastCost` и скрывает записи `purchase`/`cost` в `priceHistory`; CloudShop Outbound запрещён (`BR-084`).
+- **UI (`/products`, Stage 3B.3):** верхние вкладки «Товары / Бренды / Категории / Характеристики» (`SegmentedTabs`, синхронизация `?tab=`), модалка создания товара (`ProductCreateModal`), панель справочников (`CatalogDictionariesPanel`), операционные секции карточки (`ProductOperationalSections`: редактирование, цены и история с причиной/автором, штрихкоды, типизированные характеристики, управление вариантами и навигация родитель ↔ вариант, inline-подтверждение архивации/восстановления без `window.confirm`).
 
 ### 4.4. Inventory (`/api/inventory` — строго GET-only)
 - **Доступ:** `requireAuth` + `requirePermission('inventory.read')`.
@@ -200,17 +217,16 @@
 
 ---
 
-## 7. Что ещё НЕ реализовано (граница текущего состояния, синхронизировано с `docs/00_MASTER_PLAN.md v2.1`)
+## 7. Что ещё НЕ реализовано (граница текущего состояния, синхронизировано с `docs/00_MASTER_PLAN.md v2.2`)
 
-По состоянию на `2026-12-20` в UI на заглушке `ModulePlaceholderPage` остаётся **только раздел `/finance`**; все остальные разделы Stage 2A–2B.4 работают в read-only режиме (кроме аналитических мутаций и фиксации упущенного спроса). Регулярный polling CloudShop **отменён** (`cloudshop_sync_enabled = false`).
+По состоянию на `2026-12-20` в UI на заглушке `ModulePlaceholderPage` остаётся **только раздел `/finance`**. Реализованы в коде **Stage 3A** (`0009`–`0010`) и **Stage 3B (`3B.1`–`3B.3`, `0011`, операционный `/products`)**, но миграции `0009`–`0011` ещё ожидают однократного применения администратором (`SQL_ADMIN_USER=... npm run db:migrate`). Разделы `/inventory`, `/documents`, `/sales`, `/purchases`, `/customers`, `/suppliers`, `/integrations` продолжают работать в read-only режиме Stage 2A. Регулярный polling CloudShop **отменён** (`cloudshop_sync_enabled = false`).
 
-Операционные модули, запланированные к последовательной реализации (миграции `0009+`):
+Операционные модули, запланированные к последовательной реализации (миграции `0012+`):
 
-1. **Stage 3A — Операционное ядро:** единый жизненный цикл и нумерация документов (`document_sequences`), строго транзакционный `writeAuditLogStrict`, сторно-фикс `stock_movements` (`is_reversal`/`reversal_of_movement_id`), движок партионного FIFO (`inventory_cost_layers*`, `BR-028`), предупредительная политика отрицательных остатков (`BR-022`), механизм безопасной предпереходной очистки тестовых ERP-данных, CI/ESLint-контроль запрета Outbound CloudShop (`BR-084`).
-2. **Stage 3B — Операционный каталог, цены и контрагенты:** CRUD/копирование/архив товаров, `brands`, типизированные характеристики, родительские карточки и модификации (`product_kind`/`parent_product_id`), управление розничными ценами и `product_price_history`, защита `erp_managed_fields`, CRUD поставщиков и покупателей.
-3. **Stage 3C — Операционный склад:** собственные документы поступлений, перемещений, списаний, корректировок и инвентаризаций; стартовые FIFO-слои; аналитика отрицательных остатков.
-4. **Stage 3D — Закупки и поставщики:** заказы поставщикам (`purchase_orders*`), частичные поставки, распределение доп. затрат на FIFO-слои (`BR-029`), возвраты поставщикам.
-5. **Stage 4A — Продажи, возвраты и производственная касса POS-1:** собственные продажи и возвраты, единый `/api/v1/pos/*` (Web POS + готовность Windows POS), `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `PaymentTerminalAdapter` и `FiscalAdapter`.
-6. **Stage 4B — Операционные финансы (`/finance`):** денежные счета, платежи, ДДС, взаиморасчёты с контрагентами, управленческий P&L, налоговые параметры.
-7. **Stage 4C + День X — RBAC/Администрирование и однократный финальный переход:** управление ролями и правами, предпереходная очистка тестовых ERP-данных с `dry-run`, однократная инкрементальная догрузка CloudShop `17.12.2026 → День X`, финальный снимок `transition_cutover` (без повторного наложения исторических движений), отчёт сверки, переключение в `erp_accounting_mode = 'erp_master'` и отключение CloudShop.
-8. **Stage 5 — Интернет-магазин (`/api/v1/storefront/*`) и расширенная аналитика:** витринный слой `product_storefront`, онлайн-заказы (`online_orders`), атомарные онлайн-резервы (`reservations`), обработчик зеркалирования фото (`product_images` → `media_files`), расширенная аналитика и прогнозирование.
+1. **Stage 3C — Операционный склад (СЛЕДУЮЩИЙ):** собственные документы оприходования, списания, корректировок, перемещений (`stock_transfers*` с переносом стоимости FIFO) и инвентаризаций (`inventory_counts*`); сквозная интеграция FIFO-ядра и предупредительной политики минусов (`BR-022`); `inventory_cost_settlements`; расширение `v_documents_registry`; разбор `inventory_discrepancies`.
+2. **Stage 3D — Закупки и поставщики:** CRUD поставщиков, `product_suppliers`, заказы поставщикам (`purchase_orders*`), частичные поставки, распределение доп. затрат на FIFO-слои (`BR-029`), возвраты поставщикам.
+3. **Stage 4A — Продажи, возвраты и покупатели:** CRUD покупателей, собственные продажи (`sales`, `source = 'erp'`) и возвраты покупателей (`returns`) со списанием/восстановлением FIFO-слоёв и сквозным отражением в аналитике.
+4. **Stage 4B — Производственная касса POS-1:** единый `/api/v1/pos/*` (Web POS + готовность Windows POS), `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs`, `PaymentTerminalAdapter` и `FiscalAdapter`.
+5. **Stage 4C — Операционные финансы (`/finance`):** денежные счета, платежи, ДДС, взаиморасчёты с контрагентами, управленческий P&L, налоговые параметры (`BR-057`).
+6. **День X — Пре-cutover очистка и однократный финальный переход:** выполнение предпереходной очистки тестовых ERP-данных с `dry-run`, однократная инкрементальная догрузка CloudShop `17.12.2026 → День X`, финальный снимок `transition_cutover` (без повторного наложения исторических движений), отчёт сверки, переключение в `erp_accounting_mode = 'erp_master'` и полное отключение CloudShop.
+7. **Stage 5 — Интернет-магазин (`/api/v1/storefront/*`) и расширенная аналитика:** витринный слой `product_storefront`, онлайн-заказы (`online_orders`), атомарные онлайн-резервы (`reservations`), обработчик зеркалирования фото (`product_images` → `media_files`), граф техсовместимости `product_relations` и расширенная аналитика.

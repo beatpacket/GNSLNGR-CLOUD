@@ -112,18 +112,65 @@ export function isLocalDbHost(host: string): boolean {
   return false;
 }
 
+function parseManagedPostgresUrl(rawUrl: string): {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new ConfigurationError('Некорректный формат NEON_DATABASE_URL / NEON_MIGRATION_URL.');
+  }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new ConfigurationError(
+      'NEON_DATABASE_URL / NEON_MIGRATION_URL должен использовать протокол postgres:// или postgresql://.',
+    );
+  }
+  const database = parsed.pathname.replace(/^\//, '').trim();
+  const host = parsed.hostname.replace('-pooler.', '.').trim();
+  const user = decodeURIComponent(parsed.username || '').trim();
+  const password = decodeURIComponent(parsed.password || '');
+  const port = parsed.port ? Number.parseInt(parsed.port, 10) : 5432;
+
+  if (!host || !database || !user || !password || !Number.isFinite(port)) {
+    throw new ConfigurationError(
+      'NEON_DATABASE_URL / NEON_MIGRATION_URL должен содержать host, database, user и password.',
+    );
+  }
+
+  return { host, port, database, user, password };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = parseNodeEnv(env['NODE_ENV']);
   const storageDriver = parseStorageDriver(env['STORAGE_DRIVER']);
   const defaultPoolMax = nodeEnv === 'production' ? 10 : 4;
+  const useLegacyCloudSql = env['USE_LEGACY_CLOUDSQL'] === 'true';
+  const rawNeonUrl = useLegacyCloudSql
+    ? undefined
+    : env['NEON_DATABASE_URL']?.trim() || env['NEON_MIGRATION_URL']?.trim() || undefined;
+  const neonDb = rawNeonUrl ? parseManagedPostgresUrl(rawNeonUrl) : null;
+
   const rawDbName = env['SQL_DB_NAME']?.trim() || undefined;
-  // Owner-approved workaround while AI Studio's managed Cloud SQL instance holds
+  // Legacy fallback while AI Studio's managed Cloud SQL instance holds
   // `cloud_sql_development_database` locked at `datconnlimit = 0`.
-  const resolvedDbName =
-    env['SQL_DB_NAME_OVERRIDE']?.trim() ||
-    (nodeEnv === 'development' && rawDbName === 'cloud_sql_development_database'
-      ? 'cloud_sql_production_database'
-      : rawDbName);
+  const resolvedDbName = neonDb
+    ? neonDb.database
+    : env['SQL_DB_NAME_OVERRIDE']?.trim() ||
+      (nodeEnv === 'development' && rawDbName === 'cloud_sql_development_database'
+        ? 'cloud_sql_production_database'
+        : rawDbName);
+
+  const explicitSslMode = env['SQL_SSL_MODE']?.trim();
+  const resolvedSslMode: PostgresSslMode = explicitSslMode
+    ? parsePostgresSslMode(explicitSslMode)
+    : neonDb
+      ? 'verify-full'
+      : 'disable';
 
   return {
     nodeEnv,
@@ -131,16 +178,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appUrl: (env['APP_URL'] || 'http://localhost:3000').trim(),
     runEmbeddedWorker: env['RUN_EMBEDDED_WORKER'] === 'true',
     db: {
-      host: env['SQL_HOST']?.trim() || undefined,
-      port: parseOptionalInt(env['SQL_PORT']),
+      host: neonDb ? neonDb.host : env['SQL_HOST']?.trim() || undefined,
+      port: neonDb ? neonDb.port : parseOptionalInt(env['SQL_PORT']),
       database: resolvedDbName,
-      user: env['SQL_USER']?.trim() || undefined,
-      password: env['SQL_PASSWORD'] || undefined,
-      adminUser: env['SQL_ADMIN_USER']?.trim() || undefined,
-      adminPassword: env['SQL_ADMIN_PASSWORD'] || undefined,
+      user: neonDb ? neonDb.user : env['SQL_USER']?.trim() || undefined,
+      password: neonDb ? neonDb.password : env['SQL_PASSWORD'] || undefined,
+      adminUser: neonDb ? neonDb.user : env['SQL_ADMIN_USER']?.trim() || undefined,
+      adminPassword: neonDb ? neonDb.password : env['SQL_ADMIN_PASSWORD'] || undefined,
       poolMax: Math.min(50, parsePositiveInt(env['SQL_POOL_MAX'], defaultPoolMax)),
       ssl: {
-        mode: parsePostgresSslMode(env['SQL_SSL_MODE']),
+        mode: resolvedSslMode,
         caCert: env['SQL_SSL_CA_CERT'] || undefined,
         caFile: env['SQL_SSL_CA_FILE']?.trim() || undefined,
         allowSelfSigned: env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',

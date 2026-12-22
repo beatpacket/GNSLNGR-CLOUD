@@ -253,6 +253,8 @@ describe('Stage 2B.4.2 — Manual strategic_role Workflow & Audit History', () =
 });
 
 // Ensure pool closes cleanly when node:test finishes.
-process.on('beforeExit', () => {
-  void pool.end();
+process.once('beforeExit', () => {
+  if (!pool.ended) {
+    void pool.end();
+  }
 });

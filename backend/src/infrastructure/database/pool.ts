@@ -7,6 +7,7 @@ import { logger } from '../logging/logger.ts';
 import { buildPostgresSslOption } from './ssl.ts';
 
 export type AppDatabase = NodePgDatabase<typeof schema>;
+export type DbTransaction = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
 export type DbExecutor = Pick<
   AppDatabase,
   'select' | 'selectDistinct' | 'insert' | 'update' | 'delete' | 'execute'

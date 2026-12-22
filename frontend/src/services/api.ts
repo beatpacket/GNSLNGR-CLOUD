@@ -27,13 +27,17 @@ import type {
   AnalyticsStage2b42RecalculateBody,
   AnalyticsStage2b42RecalculateResponse,
   ApiErrorEnvelope,
+  AttributeDataType,
   AuditLogItem,
   AuthSessionResponse,
   AuthUser,
   BackgroundJobItem,
   BackgroundJobStatus,
+  BarcodeType,
   BootstrapAdminInput,
   BootstrapStatusResponse,
+  BrandItem,
+  CatalogCategoryAdminItem,
   CatalogFiltersResponse,
   CatalogProductDetailResponse,
   CatalogProductsListResponse,
@@ -81,7 +85,12 @@ import type {
   InventorySummaryResponse,
   LeadTimeScenarioDays,
   LoginInput,
+  ManualPriceType,
   MovementDirectionFilter,
+  ProductAttributeItem,
+  ProductAttributeValueInput,
+  ProductKind,
+  ProductOperationalProfile,
   ProductStrategicRoleHistoryItemDto,
   RecommendationFeedbackBody,
   RecommendationFeedbackDto,
@@ -108,6 +117,7 @@ import type {
   UnmetDemandListResponse,
   UnmetDemandReasonCode,
   UnmetDemandSummaryResponse,
+  UpdateProductPriceResponse,
   UpdateStrategicRoleBody,
   UpdateStrategicRoleResponse,
   WorkerHealthResponse,
@@ -314,6 +324,290 @@ export const apiClient = {
 
   getCatalogProductDetail: (id: string) =>
     request<CatalogProductDetailResponse>(`/api/products/${encodeURIComponent(id)}`),
+
+  // --- Stage 3B: Operational Catalog Dictionaries (/api/catalog/*) ---
+
+  getCatalogBrands: (params: { q?: string; includeInactive?: boolean } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.includeInactive) search.set('includeInactive', 'true');
+    const qs = search.toString();
+    return request<{ items: BrandItem[] }>(`/api/catalog/brands${qs ? `?${qs}` : ''}`);
+  },
+
+  createCatalogBrand: (body: {
+    name: string;
+    slug?: string;
+    description?: string | null;
+    country?: string | null;
+    websiteUrl?: string | null;
+    isActive?: boolean;
+  }) =>
+    request<BrandItem>('/api/catalog/brands', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateCatalogBrand: (
+    id: string,
+    body: {
+      name?: string;
+      slug?: string;
+      description?: string | null;
+      country?: string | null;
+      websiteUrl?: string | null;
+      isActive?: boolean;
+    },
+  ) =>
+    request<BrandItem>(`/api/catalog/brands/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveCatalogBrand: (id: string) =>
+    request<BrandItem>(`/api/catalog/brands/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getCatalogCategoriesAdmin: (params: { q?: string; includeInactive?: boolean } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.includeInactive) search.set('includeInactive', 'true');
+    const qs = search.toString();
+    return request<{ items: CatalogCategoryAdminItem[] }>(
+      `/api/catalog/categories${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createCatalogCategory: (body: {
+    name: string;
+    parentId?: string | null;
+    slug?: string;
+    sortOrder?: number;
+    isActive?: boolean;
+  }) =>
+    request<CatalogCategoryAdminItem>('/api/catalog/categories', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateCatalogCategory: (
+    id: string,
+    body: {
+      name?: string;
+      parentId?: string | null;
+      slug?: string | null;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
+  ) =>
+    request<CatalogCategoryAdminItem>(`/api/catalog/categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveCatalogCategory: (id: string) =>
+    request<CatalogCategoryAdminItem>(`/api/catalog/categories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getCatalogAttributes: (
+    params: {
+      categoryId?: string;
+      includeGlobal?: boolean;
+      includeInactive?: boolean;
+      onlyVariantAxes?: boolean;
+    } = {},
+  ) => {
+    const search = new URLSearchParams();
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.includeGlobal === false) search.set('includeGlobal', 'false');
+    if (params.includeInactive) search.set('includeInactive', 'true');
+    if (params.onlyVariantAxes) search.set('onlyVariantAxes', 'true');
+    const qs = search.toString();
+    return request<{ items: ProductAttributeItem[] }>(
+      `/api/catalog/attributes${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createCatalogAttribute: (body: {
+    code: string;
+    name: string;
+    categoryId?: string | null;
+    dataType: AttributeDataType;
+    unit?: string | null;
+    enumOptions?: string[] | null;
+    isVariantAxis?: boolean;
+    isRequired?: boolean;
+    isFilterable?: boolean;
+    sortOrder?: number;
+    isActive?: boolean;
+  }) =>
+    request<ProductAttributeItem>('/api/catalog/attributes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateCatalogAttribute: (
+    id: string,
+    body: {
+      name?: string;
+      categoryId?: string | null;
+      unit?: string | null;
+      enumOptions?: string[] | null;
+      isVariantAxis?: boolean;
+      isRequired?: boolean;
+      isFilterable?: boolean;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
+  ) =>
+    request<ProductAttributeItem>(`/api/catalog/attributes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveCatalogAttribute: (id: string) =>
+    request<ProductAttributeItem>(`/api/catalog/attributes/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // --- Stage 3B: Operational Products, Variants, Barcodes, Attributes & Prices ---
+
+  getProductOperationalProfile: (id: string) =>
+    request<ProductOperationalProfile>(`/api/products/${encodeURIComponent(id)}/profile`),
+
+  createOperationalProduct: (body: {
+    name: string;
+    description?: string | null;
+    categoryId?: string | null;
+    brandId?: string | null;
+    productKind?: ProductKind;
+    parentProductId?: string | null;
+    variantAttributes?: Record<string, string> | null;
+    sku?: string | null;
+    pluCode?: string | null;
+    primaryBarcode?: string | null;
+    barcodeType?: BarcodeType | null;
+    unit?: string;
+    weightKg?: string | number | null;
+    retailPrice?: string | number;
+    retailDiscount?: string | number;
+    priceReason?: string | null;
+    isActive?: boolean;
+    attributeValues?: ProductAttributeValueInput[];
+  }) =>
+    request<ProductOperationalProfile>('/api/products', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateOperationalProduct: (
+    id: string,
+    body: {
+      name?: string;
+      description?: string | null;
+      categoryId?: string | null;
+      brandId?: string | null;
+      productKind?: ProductKind;
+      parentProductId?: string | null;
+      variantAttributes?: Record<string, string> | null;
+      sku?: string | null;
+      pluCode?: string | null;
+      unit?: string;
+      weightKg?: string | number | null;
+      isActive?: boolean;
+    },
+  ) =>
+    request<ProductOperationalProfile>(`/api/products/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveOperationalProduct: (id: string) =>
+    request<ProductOperationalProfile>(`/api/products/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  restoreOperationalProduct: (id: string) =>
+    request<ProductOperationalProfile>(`/api/products/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+    }),
+
+  createProductVariant: (
+    parentId: string,
+    body: {
+      name: string;
+      variantAttributes?: Record<string, string> | null;
+      sku?: string | null;
+      pluCode?: string | null;
+      primaryBarcode?: string | null;
+      barcodeType?: BarcodeType | null;
+      unit?: string;
+      weightKg?: string | number | null;
+      retailPrice?: string | number;
+      retailDiscount?: string | number;
+      priceReason?: string | null;
+      isActive?: boolean;
+      attributeValues?: ProductAttributeValueInput[];
+    },
+  ) =>
+    request<ProductOperationalProfile>(`/api/products/${encodeURIComponent(parentId)}/variants`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  setProductAttributeValues: (productId: string, values: ProductAttributeValueInput[]) =>
+    request<ProductOperationalProfile>(
+      `/api/products/${encodeURIComponent(productId)}/attributes`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values }),
+      },
+    ),
+
+  addProductBarcode: (
+    productId: string,
+    body: { barcode: string; barcodeType?: BarcodeType | null; isPrimary?: boolean },
+  ) =>
+    request<{ items: ProductOperationalProfile['barcodes'] }>(
+      `/api/products/${encodeURIComponent(productId)}/barcodes`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  setPrimaryProductBarcode: (productId: string, barcodeId: string) =>
+    request<{ items: ProductOperationalProfile['barcodes'] }>(
+      `/api/products/${encodeURIComponent(productId)}/barcodes/${encodeURIComponent(barcodeId)}/primary`,
+      {
+        method: 'PATCH',
+      },
+    ),
+
+  deleteProductBarcode: (productId: string, barcodeId: string) =>
+    request<{ items: ProductOperationalProfile['barcodes'] }>(
+      `/api/products/${encodeURIComponent(productId)}/barcodes/${encodeURIComponent(barcodeId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  updateProductPrice: (
+    productId: string,
+    body: {
+      priceType?: ManualPriceType;
+      price: string | number;
+      retailDiscount?: string | number;
+      reason: string;
+      effectiveFrom?: string;
+    },
+  ) =>
+    request<UpdateProductPriceResponse>(`/api/products/${encodeURIComponent(productId)}/prices`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   getInventorySummary: () => request<InventorySummaryResponse>('/api/inventory/summary'),
 

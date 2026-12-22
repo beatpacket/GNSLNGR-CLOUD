@@ -1,5 +1,6 @@
 import { desc, sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -69,6 +70,11 @@ export const purchaseReceipts = pgTable(
     externalUuid: text('external_uuid'),
     rawPayloadId: uuid('raw_payload_id').references(() => cloudshopRawRecords.id),
     createdByUserId: uuid('created_by_user_id').references(() => users.id),
+    postedByUserId: uuid('posted_by_user_id').references(() => users.id),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
+    cancelReason: text('cancel_reason'),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -77,9 +83,20 @@ export const purchaseReceipts = pgTable(
       sql`${table.status} IN ('draft', 'pending_review', 'posted', 'cancelled')`,
     ),
     check('chk_purchase_receipts_source', sql`${table.source} IN ('cloudshop', 'erp')`),
+    check(
+      'chk_purchase_receipts_cancelled_consistency',
+      sql`${table.source} <> 'erp' OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL) OR (${table.status} <> 'cancelled' AND ${table.cancelledAt} IS NULL)`,
+    ),
+    check(
+      'chk_purchase_receipts_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
     uniqueIndex('uq_purchase_receipts_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    index('idx_purchase_receipts_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
     index('idx_purchase_receipts_received_at').on(desc(table.receivedAt)),
     index('idx_purchase_receipts_supplier_received').on(table.supplierId, desc(table.receivedAt)),
   ],
@@ -145,6 +162,11 @@ export const sales = pgTable(
     rawPayloadId: uuid('raw_payload_id').references(() => cloudshopRawRecords.id),
     actorUserId: uuid('actor_user_id').references(() => users.id),
     externalActorName: text('external_actor_name'),
+    postedByUserId: uuid('posted_by_user_id').references(() => users.id),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
+    cancelReason: text('cancel_reason'),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -166,9 +188,20 @@ export const sales = pgTable(
       sql`${table.externalReflectionStatus} IN ('not_applicable', 'pending_cloudshop', 'confirmed_in_cloudshop')`,
     ),
     check('chk_sales_source', sql`${table.source} IN ('cloudshop', 'erp')`),
+    check(
+      'chk_sales_cancelled_consistency',
+      sql`${table.source} <> 'erp' OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL) OR (${table.status} <> 'cancelled' AND ${table.cancelledAt} IS NULL)`,
+    ),
+    check(
+      'chk_sales_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
     uniqueIndex('uq_sales_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    index('idx_sales_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
     index('idx_sales_sold_status').on(desc(table.soldAt), table.status),
     index('idx_sales_customer_sold')
       .on(table.customerId, desc(table.soldAt))
@@ -233,6 +266,11 @@ export const returns = pgTable(
     externalId: text('external_id'),
     rawPayloadId: uuid('raw_payload_id').references(() => cloudshopRawRecords.id),
     createdByUserId: uuid('created_by_user_id').references(() => users.id),
+    postedByUserId: uuid('posted_by_user_id').references(() => users.id),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
+    cancelReason: text('cancel_reason'),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -245,9 +283,20 @@ export const returns = pgTable(
       sql`${table.status} IN ('draft', 'pending_review', 'posted', 'cancelled')`,
     ),
     check('chk_returns_source', sql`${table.source} IN ('cloudshop', 'erp')`),
+    check(
+      'chk_returns_cancelled_consistency',
+      sql`${table.source} <> 'erp' OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL) OR (${table.status} <> 'cancelled' AND ${table.cancelledAt} IS NULL)`,
+    ),
+    check(
+      'chk_returns_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
     uniqueIndex('uq_returns_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    index('idx_returns_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
     index('idx_returns_original_sale')
       .on(table.originalSaleId)
       .where(sql`${table.originalSaleId} IS NOT NULL`),
@@ -284,5 +333,23 @@ export const returnItems = pgTable(
     ),
     index('idx_return_items_return').on(table.returnId),
     index('idx_return_items_product').on(table.productId),
+  ],
+);
+
+export const documentSequences = pgTable(
+  'document_sequences',
+  {
+    docType: text('doc_type').primaryKey(),
+    prefix: text('prefix').notNull(),
+    lastNumber: bigint('last_number', { mode: 'number' }).notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_document_sequences_doc_type',
+      sql`${table.docType} IN ('purchase_receipt', 'sale', 'return', 'stock_adjustment', 'stock_transfer', 'inventory_count', 'purchase_order')`,
+    ),
+    check('chk_document_sequences_prefix_nonempty', sql`length(trim(${table.prefix})) > 0`),
+    check('chk_document_sequences_last_number_nonneg', sql`${table.lastNumber} >= 0`),
   ],
 );

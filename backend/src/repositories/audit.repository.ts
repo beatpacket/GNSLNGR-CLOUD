@@ -37,6 +37,49 @@ export async function writeAuditLog(
   }
 }
 
+/**
+ * Mandatory transactional audit writer for operational ERP mutations (BR-014).
+ * Unlike writeAuditLog(), this function:
+ *  - requires an explicit transactional executor (`tx`) with no default fallback;
+ *  - never swallows database errors, ensuring the enclosing transaction rolls back on failure.
+ */
+export async function writeAuditLogStrict(
+  input: CreateAuditLogInput,
+  tx: DbExecutor,
+): Promise<{ id: string }> {
+  if (!tx) {
+    throw new Error('writeAuditLogStrict requires an explicit transactional database executor');
+  }
+  if (!input.action || input.action.trim().length === 0) {
+    throw new Error('writeAuditLogStrict requires a non-empty action');
+  }
+  if (!input.entityType || input.entityType.trim().length === 0) {
+    throw new Error('writeAuditLogStrict requires a non-empty entityType');
+  }
+
+  const inserted = await tx
+    .insert(auditLogs)
+    .values({
+      actorUserId: input.actorUserId ?? null,
+      source: input.source,
+      action: input.action.trim(),
+      entityType: input.entityType.trim(),
+      entityId: input.entityId ?? null,
+      oldValues: input.oldValues ?? null,
+      newValues: input.newValues ?? null,
+      result: input.result,
+      requestId: input.requestId ?? null,
+    })
+    .returning({ id: auditLogs.id });
+
+  const row = inserted[0];
+  if (!row) {
+    throw new Error('writeAuditLogStrict failed to persist audit_logs record');
+  }
+
+  return { id: row.id };
+}
+
 export async function listRecentAuditLogs(limit = 30): Promise<AuditLogItem[]> {
   const rows = await db
     .select({

@@ -1,5 +1,6 @@
 import { asc, desc, sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -256,6 +257,11 @@ export const stockMovements = pgTable(
     rawPayloadId: uuid('raw_payload_id').references(() => cloudshopRawRecords.id),
     externalQtyBefore: numeric('external_qty_before', { precision: 14, scale: 3 }),
     externalQtyAfter: numeric('external_qty_after', { precision: 14, scale: 3 }),
+    isReversal: boolean('is_reversal').notNull().default(false),
+    reversalOfMovementId: uuid('reversal_of_movement_id').references(
+      (): AnyPgColumn => stockMovements.id,
+    ),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
     createdByUserId: uuid('created_by_user_id').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -278,12 +284,32 @@ export const stockMovements = pgTable(
       'chk_stock_movements_external_key_kind',
       sql`${table.externalKeyKind} IS NULL OR ${table.externalKeyKind} IN ('native_movement_id', 'composite_fingerprint')`,
     ),
+    check(
+      'chk_stock_movements_reversal_consistency',
+      sql`(${table.isReversal} = FALSE AND ${table.reversalOfMovementId} IS NULL) OR (${table.isReversal} = TRUE AND ${table.reversalOfMovementId} IS NOT NULL)`,
+    ),
+    check(
+      'chk_stock_movements_no_self_reversal',
+      sql`${table.reversalOfMovementId} IS NULL OR ${table.reversalOfMovementId} <> ${table.id}`,
+    ),
+    check(
+      'chk_stock_movements_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
     uniqueIndex('uq_stock_movements_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
     uniqueIndex('uq_stock_movements_erp_doc_item')
       .on(table.documentType, table.documentId, table.documentItemId, table.movementType)
-      .where(sql`${table.source} = 'erp' AND ${table.documentItemId} IS NOT NULL`),
+      .where(
+        sql`${table.source} = 'erp' AND ${table.documentItemId} IS NOT NULL AND ${table.isReversal} = FALSE`,
+      ),
+    uniqueIndex('uq_stock_movements_single_reversal')
+      .on(table.reversalOfMovementId)
+      .where(sql`${table.reversalOfMovementId} IS NOT NULL`),
+    index('idx_stock_movements_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
     index('idx_stock_movements_product_chrono').on(
       table.productId,
       table.warehouseId,
@@ -314,6 +340,10 @@ export const stockAdjustments = pgTable(
     rawPayloadId: uuid('raw_payload_id').references(() => cloudshopRawRecords.id),
     createdByUserId: uuid('created_by_user_id').references(() => users.id),
     postedByUserId: uuid('posted_by_user_id').references(() => users.id),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
+    cancelReason: text('cancel_reason'),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -327,9 +357,20 @@ export const stockAdjustments = pgTable(
       sql`${table.status} IN ('draft', 'pending_review', 'posted', 'cancelled')`,
     ),
     check('chk_stock_adjustments_source', sql`${table.source} IN ('cloudshop', 'erp')`),
+    check(
+      'chk_stock_adjustments_cancelled_consistency',
+      sql`${table.source} <> 'erp' OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL) OR (${table.status} <> 'cancelled' AND ${table.cancelledAt} IS NULL)`,
+    ),
+    check(
+      'chk_stock_adjustments_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
     uniqueIndex('uq_stock_adjustments_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    index('idx_stock_adjustments_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
     index('idx_stock_adjustments_warehouse_occurred').on(
       table.warehouseId,
       desc(table.occurredAt),
@@ -403,5 +444,177 @@ export const inventoryDiscrepancies = pgTable(
     index('idx_inventory_discrepancies_open_product')
       .on(table.productId, table.warehouseId)
       .where(sql`${table.status} IN ('open', 'in_review')`),
+  ],
+);
+
+export const inventoryCostLayers = pgTable(
+  'inventory_cost_layers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    sourceMovementId: uuid('source_movement_id')
+      .notNull()
+      .references(() => stockMovements.id),
+    documentType: text('document_type').notNull(),
+    documentId: uuid('document_id').notNull(),
+    layerKind: text('layer_kind').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    originalQty: numeric('original_qty', { precision: 14, scale: 3 }).notNull(),
+    remainingQty: numeric('remaining_qty', { precision: 14, scale: 3 }).notNull(),
+    unitCost: numeric('unit_cost', { precision: 14, scale: 2 }).notNull(),
+    costSource: text('cost_source').notNull().default('purchase_doc'),
+    isClosed: boolean('is_closed').notNull().default(false),
+    isVoided: boolean('is_voided').notNull().default(false),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_inventory_cost_layers_doc_type',
+      sql`${table.documentType} IN ('purchase_receipt', 'return', 'stock_adjustment', 'inventory_count', 'stock_transfer')`,
+    ),
+    check(
+      'chk_inventory_cost_layers_kind',
+      sql`${table.layerKind} IN ('purchase_receipt', 'opening_baseline', 'customer_return', 'surplus_adjustment', 'transfer_in')`,
+    ),
+    check(
+      'chk_inventory_cost_layers_cost_source',
+      sql`${table.costSource} IN ('cloudshop_movement', 'purchase_doc', 'erp_calculated', 'estimated', 'unknown')`,
+    ),
+    check(
+      'chk_inventory_cost_layers_qty_bounds',
+      sql`${table.originalQty} > 0 AND ${table.remainingQty} >= 0 AND ${table.remainingQty} <= ${table.originalQty}`,
+    ),
+    check('chk_inventory_cost_layers_unit_cost_nonneg', sql`${table.unitCost} >= 0`),
+    check(
+      'chk_inventory_cost_layers_closed_consistency',
+      sql`(${table.isClosed} = TRUE AND ${table.remainingQty} = 0) OR (${table.isClosed} = FALSE AND ${table.remainingQty} >= 0)`,
+    ),
+    check(
+      'chk_inventory_cost_layers_voided_closed',
+      sql`NOT ${table.isVoided} OR (${table.isClosed} = TRUE AND ${table.remainingQty} = 0)`,
+    ),
+    uniqueIndex('uq_inventory_cost_layers_source_movement').on(table.sourceMovementId),
+    index('idx_inventory_cost_layers_fifo_open')
+      .on(
+        table.warehouseId,
+        table.productId,
+        asc(table.receivedAt),
+        asc(table.createdAt),
+        asc(table.id),
+      )
+      .where(sql`${table.remainingQty} > 0 AND ${table.isVoided} = FALSE`),
+    index('idx_inventory_cost_layers_document').on(table.documentType, table.documentId),
+    index('idx_inventory_cost_layers_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.isPreCutoverTest} = TRUE`),
+  ],
+);
+
+export const inventoryCostAllocations = pgTable(
+  'inventory_cost_allocations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    costLayerId: uuid('cost_layer_id')
+      .notNull()
+      .references(() => inventoryCostLayers.id),
+    outflowMovementId: uuid('outflow_movement_id')
+      .notNull()
+      .references(() => stockMovements.id),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    allocatedQty: numeric('allocated_qty', { precision: 14, scale: 3 }).notNull(),
+    unitCost: numeric('unit_cost', { precision: 14, scale: 2 }).notNull(),
+    totalCost: numeric('total_cost', { precision: 14, scale: 2 }).notNull(),
+    isReversed: boolean('is_reversed').notNull().default(false),
+    reversedByMovementId: uuid('reversed_by_movement_id').references(() => stockMovements.id),
+    reversedAt: timestamp('reversed_at', { withTimezone: true }),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_inventory_cost_allocations_qty_pos', sql`${table.allocatedQty} > 0`),
+    check(
+      'chk_inventory_cost_allocations_cost_nonneg',
+      sql`${table.unitCost} >= 0 AND ${table.totalCost} >= 0`,
+    ),
+    check(
+      'chk_inventory_cost_allocations_reversal_consistency',
+      sql`(${table.isReversed} = FALSE AND ${table.reversedByMovementId} IS NULL AND ${table.reversedAt} IS NULL) OR (${table.isReversed} = TRUE AND ${table.reversedByMovementId} IS NOT NULL AND ${table.reversedAt} IS NOT NULL)`,
+    ),
+    index('idx_inventory_cost_allocations_outflow').on(table.outflowMovementId),
+    index('idx_inventory_cost_allocations_layer').on(table.costLayerId),
+    index('idx_inventory_cost_allocations_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.isPreCutoverTest} = TRUE`),
+  ],
+);
+
+export const inventoryNegativeStockQueue = pgTable(
+  'inventory_negative_stock_queue',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    outflowMovementId: uuid('outflow_movement_id')
+      .notNull()
+      .references(() => stockMovements.id),
+    documentType: text('document_type').notNull(),
+    documentId: uuid('document_id').notNull(),
+    documentItemId: uuid('document_item_id'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    shortageQty: numeric('shortage_qty', { precision: 14, scale: 3 }).notNull(),
+    settledQty: numeric('settled_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+    status: text('status').notNull().default('open'),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_neg_queue_doc_type',
+      sql`${table.documentType} IN ('sale', 'return', 'stock_adjustment', 'inventory_count', 'stock_transfer')`,
+    ),
+    check(
+      'chk_neg_queue_qty_bounds',
+      sql`${table.shortageQty} > 0 AND ${table.settledQty} >= 0 AND ${table.settledQty} <= ${table.shortageQty}`,
+    ),
+    check(
+      'chk_neg_queue_status',
+      sql`${table.status} IN ('open', 'partially_settled', 'settled', 'cancelled')`,
+    ),
+    check(
+      'chk_neg_queue_status_consistency',
+      sql`(${table.status} = 'open' AND ${table.settledQty} = 0 AND ${table.settledAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'partially_settled' AND ${table.settledQty} > 0 AND ${table.settledQty} < ${table.shortageQty} AND ${table.settledAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'settled' AND ${table.settledQty} = ${table.shortageQty} AND ${table.settledAt} IS NOT NULL AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL)`,
+    ),
+    uniqueIndex('uq_neg_queue_outflow_movement').on(table.outflowMovementId),
+    index('idx_neg_queue_open_fifo')
+      .on(
+        table.warehouseId,
+        table.productId,
+        asc(table.occurredAt),
+        asc(table.createdAt),
+        asc(table.id),
+      )
+      .where(sql`${table.status} IN ('open', 'partially_settled')`),
+    index('idx_neg_queue_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.isPreCutoverTest} = TRUE`),
   ],
 );

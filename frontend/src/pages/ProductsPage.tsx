@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -8,12 +9,16 @@ import {
   ChevronRight,
   ImageOff,
   Package,
+  Pencil,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   X,
 } from 'lucide-react';
 import { UNMET_DEMAND_WRITE_ROLES } from '../../../shared/analytics-stage2b46.ts';
 import type {
+  BrandItem,
   CatalogCategoryOption,
   CatalogFiltersResponse,
   CatalogProductDetailResponse,
@@ -22,8 +27,10 @@ import type {
   CatalogProductsListResponse,
   CatalogSortBy,
   CatalogStatusFilter,
+  ProductKind,
+  ProductOperationalProfile,
   SortDirection,
-} from '../../../shared/types.ts';
+} from '../../../shared/index.ts';
 import {
   Button,
   DataTable,
@@ -44,6 +51,15 @@ import {
 } from '../components/ui/Primitives.tsx';
 import { useAuth } from '../app/AuthContext.tsx';
 import { apiClient } from '../services/api.ts';
+import { AttributesTab, BrandsTab, CategoriesTab } from './catalog/CatalogDictionariesPanel.tsx';
+import { ProductCreateModal } from './catalog/ProductCreateModal.tsx';
+import {
+  ProductAttributesManager,
+  ProductBarcodesManager,
+  ProductEditForm,
+  ProductPriceChangeForm,
+  ProductVariantsSection,
+} from './catalog/ProductOperationalSections.tsx';
 
 const INT_FORMATTER = new Intl.NumberFormat('ru-RU');
 const STORE_TZ = 'Europe/Samara';
@@ -119,6 +135,12 @@ function formatPriceType(type: CatalogProductDetailResponse['priceHistory'][numb
   if (type === 'purchase') return 'Закупочная';
   if (type === 'cost') return 'Себестоимость';
   return type;
+}
+
+function formatProductKind(kind: ProductKind): string {
+  if (kind === 'parent_template') return 'Родительский шаблон';
+  if (kind === 'variant') return 'Модификация (вариант)';
+  return 'Обычный SKU';
 }
 
 function formatMirrorStatus(status: CatalogProductImageItem['mirrorStatus']): string {
@@ -215,11 +237,21 @@ function ProductThumb({
 
 function ProductDetailView({
   productId,
+  categories,
+  brands,
+  canWrite,
   onBack,
+  onOpenProduct,
+  onMutated,
   onNavigate,
 }: {
   productId: string;
+  categories: Array<{ id: string; label: string }>;
+  brands: BrandItem[];
+  canWrite: boolean;
   onBack: () => void;
+  onOpenProduct: (id: string) => void;
+  onMutated: () => void;
   onNavigate?: (path: string) => void;
 }) {
   const { user } = useAuth();
@@ -227,16 +259,25 @@ function ProductDetailView({
     user?.roles.some((r) => UNMET_DEMAND_WRITE_ROLES.includes(r.code)),
   );
   const [detail, setDetail] = useState<CatalogProductDetailResponse | null>(null);
+  const [profile, setProfile] = useState<ProductOperationalProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiClient.getCatalogProductDetail(productId);
-      setDetail(data);
+      const [detailRes, profileRes] = await Promise.all([
+        apiClient.getCatalogProductDetail(productId),
+        apiClient.getProductOperationalProfile(productId).catch(() => null),
+      ]);
+      setDetail(detailRes);
+      setProfile(profileRes);
       setActiveImageIdx(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить карточку товара');
@@ -246,12 +287,41 @@ function ProductDetailView({
   }, [productId]);
 
   useEffect(() => {
+    setEditing(false);
+    setConfirmArchive(false);
+    setActionError(null);
     void loadDetail();
   }, [loadDetail]);
+
+  const handleArchiveToggle = async (archive: boolean) => {
+    setStatusBusy(true);
+    setActionError(null);
+    try {
+      if (archive) {
+        await apiClient.archiveOperationalProduct(productId);
+      } else {
+        await apiClient.restoreOperationalProduct(productId);
+      }
+      setConfirmArchive(false);
+      await loadDetail();
+      onMutated();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : archive
+            ? 'Не удалось архивировать товар'
+            : 'Не удалось восстановить товар',
+      );
+    } finally {
+      setStatusBusy(false);
+    }
+  };
 
   const isArchived = detail ? !detail.isActive || detail.isDeletedExternally : false;
   const activeImage = detail?.images[activeImageIdx] ?? null;
   const activeImageUrl = activeImage ? (activeImage.publicUrl ?? activeImage.sourceUrl) : null;
+  const operationalReady = Boolean(profile);
 
   const characteristicRows = useMemo(() => {
     if (!detail) return [];
@@ -349,15 +419,111 @@ function ProductDetailView({
         <>
           <PageHeader
             title={detail.name}
-            meta={`READ ONLY · ${formatSource(detail.source)}`}
+            meta={[
+              profile ? formatProductKind(profile.productKind) : null,
+              formatSource(detail.source),
+              canWrite ? 'Редактирование доступно' : 'Только просмотр',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
             description={[
               detail.category ? detail.category.path.join(' / ') : 'Без категории',
+              profile?.brand ? `Бренд ${profile.brand.name}` : null,
               detail.externalCode ? `Код ${detail.externalCode}` : null,
               detail.sku ? `SKU ${detail.sku}` : null,
             ]
               .filter(Boolean)
               .join(' · ')}
+            action={
+              canWrite && operationalReady ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={statusBusy}
+                    onClick={() => {
+                      setActionError(null);
+                      setEditing((prev) => !prev);
+                    }}
+                  >
+                    <Pencil className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                    <span>{editing ? 'Скрыть форму' : 'Редактировать'}</span>
+                  </Button>
+                  {isArchived ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={statusBusy}
+                      onClick={() => void handleArchiveToggle(false)}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                      <span>{statusBusy ? 'Восстановление...' : 'Восстановить'}</span>
+                    </Button>
+                  ) : confirmArchive ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={statusBusy}
+                        onClick={() => void handleArchiveToggle(true)}
+                      >
+                        <Archive className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                        <span>Подтвердить архив</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={statusBusy}
+                        onClick={() => setConfirmArchive(false)}
+                      >
+                        Отмена
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={statusBusy}
+                      onClick={() => setConfirmArchive(true)}
+                    >
+                      <Archive className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                      <span>В архив</span>
+                    </Button>
+                  )}
+                </div>
+              ) : undefined
+            }
           />
+
+          {actionError && (
+            <SurfaceCard className="space-y-0.5">
+              <StatusText tone="error">Ошибка операции с карточкой</StatusText>
+              <p className="text-[12px] text-[var(--text-secondary)]">{actionError}</p>
+            </SurfaceCard>
+          )}
+
+          {canWrite && !operationalReady && !loading && (
+            <SurfaceCard className="space-y-1">
+              <StatusText tone="info">Операционный профиль недоступен в текущей схеме БД</StatusText>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Карточка открыта в режиме чтения. Для редактирования, брендов, характеристик, вариантов и ERP-управления ценами примените миграцию 0011 (SQL_ADMIN_USER=... npm run db:migrate).
+              </p>
+            </SurfaceCard>
+          )}
+
+          {editing && profile && canWrite && (
+            <ProductEditForm
+              profile={profile}
+              categories={categories}
+              brands={brands}
+              onCancel={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false);
+                void loadDetail();
+                onMutated();
+              }}
+            />
+          )}
 
           {isArchived && (
             <SurfaceCard className="space-y-1">
@@ -476,6 +642,17 @@ function ProductDetailView({
                     </>
                   )}
                 </ListContainer>
+                {canWrite && operationalReady && (
+                  <ProductPriceChangeForm
+                    productId={detail.id}
+                    currentRetailPrice={profile?.retailPrice ?? detail.retailPrice}
+                    currentRetailDiscount={profile?.retailDiscount ?? detail.retailDiscount}
+                    onUpdated={async () => {
+                      await loadDetail();
+                      onMutated();
+                    }}
+                  />
+                )}
               </section>
 
               <section className="space-y-1">
@@ -522,6 +699,34 @@ function ProductDetailView({
                       </span>
                     }
                   />
+                  {profile && (
+                    <>
+                      <KeyValueRow
+                        label="Тип карточки"
+                        value={<span>{formatProductKind(profile.productKind)}</span>}
+                        meta={
+                          profile.productKind === 'parent_template'
+                            ? 'Не участвует в складских остатках'
+                            : undefined
+                        }
+                      />
+                      <KeyValueRow
+                        label="Бренд"
+                        value={<span>{profile.brand?.name ?? 'Не указан'}</span>}
+                      />
+                      {profile.erpManagedFields.length > 0 && (
+                        <KeyValueRow
+                          label="ERP-управляемые поля"
+                          value={
+                            <span className="font-mono text-[12px]">
+                              {profile.erpManagedFields.join(', ')}
+                            </span>
+                          }
+                          meta="Защищены от перезаписи в День X"
+                        />
+                      )}
+                    </>
+                  )}
                   <KeyValueRow
                     label="Теги"
                     value={
@@ -536,54 +741,40 @@ function ProductDetailView({
                 </ListContainer>
               </section>
 
-              <section className="space-y-1">
-                <SectionTitle
-                  title="Штрихкоды"
-                  meta={
-                    detail.barcodes.length > 0
-                      ? `${detail.barcodes.length} записей`
-                      : detail.primaryBarcode
-                        ? '1 основной'
-                        : 'отсутствуют'
-                  }
+              {profile && (
+                <ProductVariantsSection
+                  profile={profile}
+                  canWrite={canWrite}
+                  onOpenProduct={onOpenProduct}
+                  onVariantCreated={async () => {
+                    await loadDetail();
+                    onMutated();
+                  }}
                 />
-                {detail.barcodes.length > 0 ? (
-                  <DataTable
-                    headers={
-                      <>
-                        <TableHeadCell>Штрихкод</TableHeadCell>
-                        <TableHeadCell>Тип</TableHeadCell>
-                        <TableHeadCell>Статус</TableHeadCell>
-                        <TableHeadCell>Источник</TableHeadCell>
-                      </>
-                    }
-                  >
-                    {detail.barcodes.map((bc) => (
-                      <TableRow key={bc.id}>
-                        <TableCell tabular emphasis>
-                          {bc.barcode}
-                        </TableCell>
-                        <TableCell tone="secondary">{bc.barcodeType ?? 'н/д'}</TableCell>
-                        <TableCell tone="secondary">
-                          {bc.isPrimary ? 'Основной' : 'Дополнительный'}
-                        </TableCell>
-                        <TableCell tone="muted">{formatSource(bc.source)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </DataTable>
-                ) : detail.primaryBarcode ? (
-                  <ListContainer>
-                    <KeyValueRow
-                      label="Основной штрихкод"
-                      value={<span className="tabular-nums font-medium">{detail.primaryBarcode}</span>}
-                    />
-                  </ListContainer>
-                ) : (
-                  <p className="py-2 text-[12px] text-[var(--text-muted)]">
-                    Штрихкоды для этого товара не зафиксированы в базе данных.
-                  </p>
-                )}
-              </section>
+              )}
+
+              <ProductBarcodesManager
+                productId={detail.id}
+                barcodes={profile?.barcodes ?? detail.barcodes}
+                primaryBarcodeFallback={detail.primaryBarcode}
+                canWrite={canWrite && operationalReady}
+                formatSource={formatSource}
+                onChanged={async () => {
+                  await loadDetail();
+                  onMutated();
+                }}
+              />
+
+              {profile && (
+                <ProductAttributesManager
+                  profile={profile}
+                  canWrite={canWrite}
+                  onSaved={(updated) => {
+                    setProfile(updated);
+                    void loadDetail();
+                  }}
+                />
+              )}
 
               <section className="space-y-1">
                 <SectionTitle title="Характеристики и описание" />
@@ -632,23 +823,40 @@ function ProductDetailView({
                     </>
                   }
                 >
-                  {detail.priceHistory.length === 0 ? (
+                  {(profile?.priceHistory ?? detail.priceHistory).length === 0 ? (
                     <TableEmptyRow colSpan={4}>
                       Подтверждённые записи истории цен для этого товара в PostgreSQL отсутствуют.
                     </TableEmptyRow>
                   ) : (
-                    detail.priceHistory.map((entry) => (
-                      <TableRow key={entry.id}>
-                        <TableCell tabular tone="secondary">
-                          {formatDateTime(entry.effectiveFrom)}
-                        </TableCell>
-                        <TableCell>{formatPriceType(entry.priceType)}</TableCell>
-                        <TableCell align="right" tabular emphasis>
-                          {formatMoney(entry.price, entry.currency)}
-                        </TableCell>
-                        <TableCell tone="muted">{formatSource(entry.source)}</TableCell>
-                      </TableRow>
-                    ))
+                    (profile?.priceHistory ?? detail.priceHistory).map((entry) => {
+                      const reason =
+                        'reason' in entry && typeof entry.reason === 'string'
+                          ? entry.reason
+                          : null;
+                      const changedBy =
+                        'changedByName' in entry && typeof entry.changedByName === 'string'
+                          ? entry.changedByName
+                          : null;
+                      return (
+                        <TableRow key={entry.id}>
+                          <TableCell tabular tone="secondary">
+                            {formatDateTime(entry.effectiveFrom)}
+                          </TableCell>
+                          <TableCell>{formatPriceType(entry.priceType)}</TableCell>
+                          <TableCell align="right" tabular emphasis>
+                            {formatMoney(entry.price, entry.currency)}
+                          </TableCell>
+                          <TableCell tone="muted">
+                            <div>{formatSource(entry.source)}</div>
+                            {(reason || changedBy) && (
+                              <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[260px]">
+                                {[reason, changedBy].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </DataTable>
               </section>
@@ -679,14 +887,32 @@ function readCategoryIdFromUrl(): string {
   }
 }
 
+type CatalogTopTab = 'products' | 'brands' | 'categories' | 'attributes';
+
+function readTabFromUrl(): CatalogTopTab {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const val = params.get('tab')?.trim();
+    if (val === 'brands' || val === 'categories' || val === 'attributes') return val;
+    return 'products';
+  } catch {
+    return 'products';
+  }
+}
+
 export function ProductsPage({
   onNavigate,
 }: {
   onNavigate?: (path: string) => void;
 } = {}) {
+  const { hasPermission } = useAuth();
+  const canWriteProducts = hasPermission('products.write');
+
+  const [activeTab, setActiveTab] = useState<CatalogTopTab>(() => readTabFromUrl());
   const [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
     readProductIdFromUrl(),
   );
+  const [createModalOpen, setCreateModalOpen] = useState(false);
 
   // Filter / query state
   const [searchInput, setSearchInput] = useState('');
@@ -701,15 +927,17 @@ export function ProductsPage({
 
   // Server data
   const [filters, setFilters] = useState<CatalogFiltersResponse | null>(null);
+  const [brands, setBrands] = useState<BrandItem[]>([]);
   const [listData, setListData] = useState<CatalogProductsListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync browser Back/Forward for ?product=<id> and ?categoryId=<id>
+  // Sync browser Back/Forward for ?product=<id>, ?categoryId=<id>, ?tab=<tab>
   useEffect(() => {
     const onPopState = () => {
       setSelectedProductId(readProductIdFromUrl());
       setCategoryId(readCategoryIdFromUrl());
+      setActiveTab(readTabFromUrl());
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -729,8 +957,12 @@ export function ProductsPage({
 
   const loadFilters = useCallback(async () => {
     try {
-      const res = await apiClient.getCatalogFilters();
-      setFilters(res);
+      const [filtersRes, brandsRes] = await Promise.all([
+        apiClient.getCatalogFilters(),
+        apiClient.getCatalogBrands({ includeInactive: true }).catch(() => ({ items: [] as BrandItem[] })),
+      ]);
+      setFilters(filtersRes);
+      setBrands(brandsRes.items);
     } catch {
       // Non-fatal: list request surfaces primary errors cleanly
     }
@@ -766,10 +998,25 @@ export function ProductsPage({
     void loadProducts();
   }, [loadProducts]);
 
+  const changeTopTab = useCallback((next: CatalogTopTab) => {
+    const url = new URL(window.location.href);
+    if (next === 'products') {
+      url.searchParams.delete('tab');
+    } else {
+      url.searchParams.set('tab', next);
+    }
+    url.searchParams.delete('product');
+    window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    setSelectedProductId(null);
+    setActiveTab(next);
+  }, []);
+
   const openProduct = useCallback((id: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set('product', id);
+    url.searchParams.delete('tab');
     window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    setActiveTab('products');
     setSelectedProductId(id);
   }, []);
 
@@ -810,11 +1057,28 @@ export function ProductsPage({
     setPage(1);
   };
 
+  const categorySelectOptions = useMemo(
+    () =>
+      sortedCategories.map((cat) => ({
+        id: cat.id,
+        label: categoryLabels.get(cat.id) ?? cat.name,
+      })),
+    [sortedCategories, categoryLabels],
+  );
+
   if (selectedProductId) {
     return (
       <ProductDetailView
         productId={selectedProductId}
+        categories={categorySelectOptions}
+        brands={brands}
+        canWrite={canWriteProducts}
         onBack={closeProduct}
+        onOpenProduct={openProduct}
+        onMutated={() => {
+          void loadFilters();
+          void loadProducts();
+        }}
         onNavigate={onNavigate}
       />
     );
@@ -860,36 +1124,83 @@ export function ProductsPage({
     );
   };
 
+  const topTabs: Array<{ id: CatalogTopTab; label: string }> = [
+    { id: 'products', label: 'Товары' },
+    { id: 'brands', label: 'Бренды' },
+    { id: 'categories', label: 'Категории' },
+    { id: 'attributes', label: 'Характеристики' },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Товары"
-        meta={
+        title="Каталог товаров"
+        meta={[
           filters
             ? `${formatInt(filters.counts.active)} активных · ${formatInt(filters.counts.archived)} в архиве`
-            : undefined
-        }
-        description="Read-only товарный справочник PostgreSQL: поиск, категории, теги, штрихкоды, цены и архивные карточки."
+            : null,
+          canWriteProducts ? 'Права: редактирование каталога' : 'Только просмотр',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        description="Операционный каталог ERP: товары, модификации, бренды, категории, типизированные характеристики, штрихкоды и управление розничными ценами."
         action={
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={loading}
-            onClick={() => {
-              void loadFilters();
-              void loadProducts();
-            }}
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
-              strokeWidth={ICON_STROKE}
-            />
-            <span>Обновить</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'products' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={loading}
+                onClick={() => {
+                  void loadFilters();
+                  void loadProducts();
+                }}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                  strokeWidth={ICON_STROKE}
+                />
+                <span>Обновить</span>
+              </Button>
+            )}
+            {canWriteProducts && (
+              <Button size="sm" variant="primary" onClick={() => setCreateModalOpen(true)}>
+                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                <span>Новый товар</span>
+              </Button>
+            )}
+          </div>
         }
       />
 
-      <div className="space-y-3">
+      <SegmentedTabs options={topTabs} value={activeTab} onChange={changeTopTab} />
+
+      <ProductCreateModal
+        open={createModalOpen}
+        categories={categorySelectOptions}
+        brands={brands}
+        onClose={() => setCreateModalOpen(false)}
+        onCreated={(created) => {
+          setCreateModalOpen(false);
+          void loadFilters();
+          void loadProducts();
+          openProduct(created.id);
+        }}
+      />
+
+      {activeTab === 'brands' ? (
+        <BrandsTab canWrite={canWriteProducts} onMutated={() => void loadFilters()} />
+      ) : activeTab === 'categories' ? (
+        <CategoriesTab canWrite={canWriteProducts} onMutated={() => void loadFilters()} />
+      ) : activeTab === 'attributes' ? (
+        <AttributesTab
+          canWrite={canWriteProducts}
+          categories={categorySelectOptions}
+          onMutated={() => void loadFilters()}
+        />
+      ) : (
+        <>
+          <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SegmentedTabs
             options={statusTabs}
@@ -1201,6 +1512,8 @@ export function ProductsPage({
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

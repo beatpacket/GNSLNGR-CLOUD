@@ -1,37 +1,26 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import { Pool } from 'pg';
-import {
-  buildPostgresSslOption,
-  parsePostgresSslMode,
-} from '../infrastructure/database/ssl.ts';
+import { appConfig } from '../infrastructure/config/env.ts';
+import { buildPostgresSslOption } from '../infrastructure/database/ssl.ts';
 import { logger } from '../infrastructure/logging/logger.ts';
-
-dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function runMigrations(): Promise<void> {
-  const host = process.env['SQL_HOST'];
-  const database = process.env['SQL_DB_NAME'];
-  const user = process.env['SQL_ADMIN_USER'] || process.env['SQL_USER'];
-  const password = process.env['SQL_ADMIN_PASSWORD'] || process.env['SQL_PASSWORD'];
-  const rawPort = process.env['SQL_PORT'];
-  const port = rawPort ? Number.parseInt(rawPort, 10) : undefined;
+  const host = appConfig.db.host;
+  const database = appConfig.db.database;
+  const user = appConfig.db.adminUser || appConfig.db.user;
+  const password = appConfig.db.adminPassword || appConfig.db.password;
+  const port = appConfig.db.port;
 
   if (!host || !database || !user) {
     throw new Error('Missing PostgreSQL environment variables (SQL_HOST, SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER).');
   }
 
-  const sslOption = buildPostgresSslOption({
-    mode: parsePostgresSslMode(process.env['SQL_SSL_MODE']),
-    caCert: process.env['SQL_SSL_CA_CERT'] || undefined,
-    caFile: process.env['SQL_SSL_CA_FILE'] || undefined,
-    allowSelfSigned: process.env['SQL_SSL_ALLOW_SELF_SIGNED'] === 'true',
-  });
+  const sslOption = buildPostgresSslOption(appConfig.db.ssl);
 
   const pool = new Pool({
     host,
@@ -76,7 +65,10 @@ async function runMigrations(): Promise<void> {
       await client.query('BEGIN');
       try {
         await client.query(sqlText);
-        await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [filename]);
+        await client.query(
+          'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
+          [filename],
+        );
         await client.query('COMMIT');
         logger.info('SQL migration applied successfully', { filename });
       } catch (err) {
