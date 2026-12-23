@@ -112,6 +112,9 @@ function ErpShell() {
 
   const isReturnsRoute = normalizePath(pathname) === '/returns';
   const isPosAdminRoute = normalizePath(pathname) === '/pos/admin';
+  const isOrdersRoute = normalizePath(pathname) === '/orders';
+  const isServicesRoute = normalizePath(pathname) === '/services';
+  const isSiteRoute = normalizePath(pathname) === '/site';
 
   const renderPage = () => {
     if (isReturnsRoute) {
@@ -124,6 +127,62 @@ function ErpShell() {
         );
       }
       return <ReturnsPage onNavigate={navigate} />;
+    }
+
+    if (isOrdersRoute) {
+      return (
+        <ModulePlaceholderPage
+          section={{
+            id: 'sales',
+            path: '/orders',
+            label: 'Заказы клиентов',
+            group: 'operations',
+            permission: 'sales.read',
+            stageLabel: 'Заглушка (переход с дашборда)',
+            summary: 'Отложенные и предоплаченные товары клиентов, суммы внесённых предоплат и сроки выдачи.',
+            plannedCapabilities: [
+              'Реестр клиентских заказов с предоплатой и частичной оплатой',
+              'Бронирование товара под клиента на складе без списания до выдачи',
+              'Быстрое закрытие заказа с переходом в Кассу (POS) для финального чека',
+            ],
+          }}
+          onBackHome={() => navigate('/')}
+        />
+      );
+    }
+
+    if (isServicesRoute) {
+      return (
+        <ModulePlaceholderPage
+          section={{
+            id: 'sales',
+            path: '/services',
+            label: 'Услуги и мастерская',
+            group: 'operations',
+            permission: 'sales.read',
+            stageLabel: 'Заглушка (переход с дашборда)',
+            summary: 'Учёт услуг по настройке, отстрелу, ремонту и техническому обслуживанию.',
+            plannedCapabilities: [
+              'Очередь заявок на настройку, отстрел и ТО с ответственными мастерами',
+              'Контроль сумм «выполнено / в работе» за выбранный период',
+              'Сквозная привязка к клиенту, продаже и фискализации услуги (тег 1212)',
+            ],
+          }}
+          onBackHome={() => navigate('/')}
+        />
+      );
+    }
+
+    if (isSiteRoute) {
+      const siteSection = NAV_SECTIONS.find((s) => s.id === 'site');
+      if (siteSection) {
+        return (
+          <ModulePlaceholderPage
+            section={siteSection}
+            onBackHome={() => navigate('/')}
+          />
+        );
+      }
     }
 
     if (isPosAdminRoute) {
@@ -168,15 +227,7 @@ function ErpShell() {
 
     switch (activeSection.id) {
       case 'home':
-        return (
-          <HomePage
-            overview={overview}
-            loading={overviewLoading}
-            error={overviewError}
-            onRefresh={refreshOverview}
-            onNavigate={navigate}
-          />
-        );
+        return <HomePage onNavigate={navigate} />;
       case 'products':
         return <ProductsPage onNavigate={navigate} />;
       case 'inventory':
@@ -202,7 +253,15 @@ function ErpShell() {
       case 'employees':
         return <EmployeesPage />;
       case 'settings':
-        return <SettingsPage onSystemChanged={refreshOverview} />;
+        return (
+          <SettingsPage
+            overview={overview}
+            overviewLoading={overviewLoading}
+            overviewError={overviewError}
+            onSystemChanged={refreshOverview}
+            onNavigate={navigate}
+          />
+        );
       case 'taxes':
         return <TaxesPage />;
       case 'finance':

@@ -298,3 +298,8 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.font-display-num {
+  font-family: "Unbounded", "Inter Variable", "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+}

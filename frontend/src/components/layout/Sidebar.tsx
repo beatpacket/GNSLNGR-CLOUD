@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ChevronDown, LogOut, X } from 'lucide-react';
+import { ChevronDown, LogOut, Store, X } from 'lucide-react';
 import {
   NAV_SECTIONS,
   type NavGroupId,
@@ -75,8 +75,14 @@ export function Sidebar({
     });
   }, []);
 
-  const visibleSections = NAV_SECTIONS.filter((section) =>
-    hasPermission(section.permission),
+  const canAccessPos =
+    hasPermission('pos.operate') ||
+    hasPermission('pos.fiscal.read') ||
+    hasPermission('pos.kkt.manage') ||
+    hasPermission('pos.fiscal.reconcile');
+
+  const visibleSections = NAV_SECTIONS.filter(
+    (section) => section.id !== 'pos' && hasPermission(section.permission),
   );
 
   const grouped = GROUP_ORDER.map((groupId) => ({
@@ -90,6 +96,7 @@ export function Sidebar({
     onCloseMobile();
   };
 
+  const isPosActive = activePath === '/pos' || activePath.startsWith('/pos/');
   const primaryRole = user?.roles[0]?.name ?? 'Сотрудник';
 
   const renderSidebarContent = (isMobileDrawer: boolean) => (
@@ -186,8 +193,34 @@ export function Sidebar({
         })}
       </nav>
 
+      {canAccessPos && (
+        <div className="px-2.5 pt-2 pb-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('/pos');
+              onCloseMobile();
+            }}
+            aria-current={isPosActive ? 'page' : undefined}
+            className={`w-full h-10 px-3 rounded-[var(--radius-md)] border flex items-center justify-center gap-2 text-[13px] font-medium whitespace-nowrap transition-colors duration-100 cursor-pointer ${
+              isPosActive
+                ? 'bg-[var(--button-primary-bg)] text-[var(--button-primary-text)] border-transparent'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)] shadow-[var(--shadow-control)]'
+            }`}
+          >
+            <Store
+              className={`w-4 h-4 shrink-0 ${
+                isPosActive ? '' : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+              strokeWidth={ICON_STROKE}
+            />
+            <span>Касса</span>
+          </button>
+        </div>
+      )}
+
       {user && (
-        <div className="px-2.5 py-2.5 shrink-0">
+        <div className="px-2.5 pb-2.5 pt-1 border-t border-[var(--border-hairline)] shrink-0">
           <div className="px-2 py-1.5 rounded-[var(--radius-sm)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div

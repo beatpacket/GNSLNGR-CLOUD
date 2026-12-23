@@ -3,10 +3,12 @@ import { Play, RefreshCw } from 'lucide-react';
 import type {
   AuditLogItem,
   BackgroundJobItem,
+  SystemOverviewResponse,
   SystemSettingItem,
 } from '../../../shared/types.ts';
 import { useAuth } from '../app/AuthContext.tsx';
 import { useTheme } from '../app/ThemeContext.tsx';
+import { SystemStatusPanel } from '../components/settings/SystemStatusPanel.tsx';
 import {
   Button,
   DataTable,
@@ -25,7 +27,15 @@ import {
 } from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 
-type SettingsTab = 'general' | 'jobs' | 'audit';
+type SettingsTab = 'general' | 'status' | 'jobs' | 'audit';
+
+function getInitialTab(canReadAudit: boolean): SettingsTab {
+  if (typeof window === 'undefined') return 'general';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (param === 'status' || param === 'jobs' || param === 'general') return param;
+  if (param === 'audit' && canReadAudit) return 'audit';
+  return 'general';
+}
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -44,14 +54,25 @@ function formatSettingValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function SettingsPage({
-  onSystemChanged,
-}: {
+interface SettingsPageProps {
+  overview: SystemOverviewResponse | null;
+  overviewLoading: boolean;
+  overviewError: string | null;
   onSystemChanged: () => Promise<void>;
-}) {
+  onNavigate: (path: string) => void;
+}
+
+export function SettingsPage({
+  overview,
+  overviewLoading,
+  overviewError,
+  onSystemChanged,
+  onNavigate,
+}: SettingsPageProps) {
   const { hasPermission } = useAuth();
   const { theme, setTheme } = useTheme();
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const canReadAudit = hasPermission('audit.read');
+  const [tab, setTab] = useState<SettingsTab>(() => getInitialTab(canReadAudit));
 
   const [settings, setSettings] = useState<SystemSettingItem[]>([]);
   const [jobs, setJobs] = useState<BackgroundJobItem[]>([]);
@@ -87,6 +108,10 @@ export function SettingsPage({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleRefresh = async () => {
+    await Promise.all([loadData(), onSystemChanged()]);
+  };
 
   const startEdit = (item: SystemSettingItem) => {
     setEditingKey(item.key);
@@ -134,19 +159,27 @@ export function SettingsPage({
 
   const tabOptions: Array<{ id: SettingsTab; label: string }> = [
     { id: 'general', label: 'Параметры' },
+    { id: 'status', label: 'Состояние системы' },
     { id: 'jobs', label: 'Очередь Worker' },
-    ...(hasPermission('audit.read') ? [{ id: 'audit' as const, label: 'Журнал аудита' }] : []),
+    ...(canReadAudit ? [{ id: 'audit' as const, label: 'Журнал аудита' }] : []),
   ];
+
+  const isRefreshing = loading || overviewLoading;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Настройки"
-        description="Системные параметры PostgreSQL, тема оформления, очередь фоновых задач и журнал аудита."
+        description="Системные параметры PostgreSQL, состояние системы и качества данных, тема оформления, очередь фоновых задач и журнал аудита."
         action={
-          <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadData()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={isRefreshing}
+            onClick={() => void handleRefresh()}
+          >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
               strokeWidth={ICON_STROKE}
             />
             <span>Обновить</span>
@@ -158,6 +191,16 @@ export function SettingsPage({
 
       {error && (
         <p className="text-[12px] text-[var(--status-error)]">{error}</p>
+      )}
+
+      {tab === 'status' && (
+        <SystemStatusPanel
+          overview={overview}
+          loading={overviewLoading}
+          error={overviewError}
+          onRefresh={onSystemChanged}
+          onNavigate={onNavigate}
+        />
       )}
 
       {tab === 'general' && (

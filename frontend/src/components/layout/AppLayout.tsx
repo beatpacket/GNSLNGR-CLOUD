@@ -19,6 +19,7 @@ export function AppLayout({
   children,
 }: AppLayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const isHomeDashboard = activeSectionId === 'home' && activePath === '/';
 
   return (
     <div className="h-full w-full flex overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">
@@ -34,8 +35,13 @@ export function AppLayout({
             sectionId={activeSectionId}
             title={pageTitle}
             onOpenMobileMenu={() => setMobileOpen(true)}
+            onNavigate={onNavigate}
           />
-          <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+          <main
+            className={`flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7 ${
+              isHomeDashboard ? 'bg-[#f8f9fa] dark:bg-[#0f1115]' : ''
+            }`}
+          >
             <div className="max-w-[var(--page-max-width)] mx-auto w-full">{children}</div>
           </main>
         </div>
