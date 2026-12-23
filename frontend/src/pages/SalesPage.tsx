@@ -523,6 +523,17 @@ function SaleDetailView({
                 Отменить
               </Button>
             )}
+            {canWrite && detail.status === 'posted' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onNavigate(`/returns?saleId=${encodeURIComponent(detail.id)}`)}
+                disabled={busy}
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Оформить возврат
+              </Button>
+            )}
             {canWrite && (
               <Button size="sm" variant="secondary" onClick={() => void handleCopy()} disabled={busy}>
                 <Copy className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
@@ -1175,6 +1186,10 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
         description="Операционный контур продаж ERP с резервированием FIFO, контролем цен (E.1) и подтверждением отрицательных остатков (BR-022). Исторические продажи CloudShop доступны только для чтения."
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => onNavigate('/returns')}>
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Возвраты
+            </Button>
             <Button
               size="sm"
               variant="secondary"

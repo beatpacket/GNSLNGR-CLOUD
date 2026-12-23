@@ -180,6 +180,18 @@ import type {
   SalesProductSearchItemDto,
   SalesSummaryResponse,
   UpdateSaleInput,
+  CancelReturnInput,
+  CreateReturnInput,
+  PostReturnInput,
+  PostReturnResponse,
+  ReturnDetailDto,
+  ReturnLifecycleActionInput,
+  ReturnSaleSearchItemDto,
+  ReturnableSaleDetailDto,
+  ReturnsListQueryInput,
+  ReturnsListResponse,
+  ReturnsSummaryResponse,
+  UpdateReturnInput,
 } from '../../../shared/index.ts';
 
 // Kept strictly in JS memory (never persisted to localStorage/sessionStorage)
@@ -1880,6 +1892,95 @@ export const apiClient = {
 
   cancelSale: (id: string, body: CancelSaleInput) =>
     request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // --- Stage 4A.4: Operational Customer Returns Contour (/api/returns/*) ---
+
+  getReturnsSummary: () => request<ReturnsSummaryResponse>('/api/returns/summary'),
+
+  getReturnsWarehouses: () =>
+    request<{ items: WarehouseRecordDto[] }>('/api/returns/warehouses'),
+
+  searchSalesForReturn: (params: { q?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q !== undefined) search.set('q', params.q);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: ReturnSaleSearchItemDto[] }>(
+      `/api/returns/sales/search${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getReturnableSaleDetail: (saleId: string, excludeReturnId?: string | null) => {
+    const search = new URLSearchParams();
+    if (excludeReturnId) search.set('excludeReturnId', excludeReturnId);
+    const qs = search.toString();
+    return request<ReturnableSaleDetailDto>(
+      `/api/returns/sales/${encodeURIComponent(saleId)}/returnable${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getReturnsList: (params: ReturnsListQueryInput = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.source) search.set('source', params.source);
+    if (params.linked) search.set('linked', params.linked);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.customerId) search.set('customerId', params.customerId);
+    if (params.originalSaleId) search.set('originalSaleId', params.originalSaleId);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<ReturnsListResponse>(`/api/returns${qs ? `?${qs}` : ''}`);
+  },
+
+  getReturnDetail: (id: string) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}`),
+
+  createReturn: (body: CreateReturnInput) =>
+    request<{ returnDoc: ReturnDetailDto; idempotentReplay: boolean }>('/api/returns', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateReturn: (id: string, body: UpdateReturnInput) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  copyReturn: (id: string) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}/copy`, {
+      method: 'POST',
+    }),
+
+  submitReturnForReview: (id: string, body: ReturnLifecycleActionInput = {}) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  returnReturnToDraft: (id: string, body: ReturnLifecycleActionInput = {}) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}/return-draft`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  postReturn: (id: string, body: PostReturnInput = {}) =>
+    request<PostReturnResponse>(`/api/returns/${encodeURIComponent(id)}/post`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  cancelReturn: (id: string, body: CancelReturnInput) =>
+    request<ReturnDetailDto>(`/api/returns/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

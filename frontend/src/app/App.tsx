@@ -18,6 +18,7 @@ import { MissedDemandPage } from '../pages/MissedDemandPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { PurchasesPage } from '../pages/PurchasesPage.tsx';
+import { ReturnsPage } from '../pages/ReturnsPage.tsx';
 import { SalesPage } from '../pages/SalesPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { SuppliersPage } from '../pages/SuppliersPage.tsx';
@@ -106,7 +107,21 @@ function ErpShell() {
     return <AuthPage />;
   }
 
+  const isReturnsRoute = normalizePath(pathname) === '/returns';
+
   const renderPage = () => {
+    if (isReturnsRoute) {
+      if (!hasPermission('sales.read')) {
+        return (
+          <PageHeader
+            title="Доступ ограничен"
+            description="У вашей текущей роли нет прав для просмотра раздела «Возвраты покупателей»."
+          />
+        );
+      }
+      return <ReturnsPage onNavigate={navigate} />;
+    }
+
     if (!hasPermission(activeSection.permission)) {
       return (
         <PageHeader
@@ -163,9 +178,9 @@ function ErpShell() {
 
   return (
     <AppLayout
-      activeSectionId={activeSection.id}
-      activePath={activeSection.path}
-      pageTitle={activeSection.label}
+      activeSectionId={isReturnsRoute ? 'sales' : activeSection.id}
+      activePath={isReturnsRoute ? '/returns' : activeSection.path}
+      pageTitle={isReturnsRoute ? 'Возвраты покупателей' : activeSection.label}
       onNavigate={navigate}
     >
       {renderPage()}
