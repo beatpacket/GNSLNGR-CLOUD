@@ -22,6 +22,7 @@ import { returnsRouter } from './api/routes/returns.routes.ts';
 import { salesRouter } from './api/routes/sales.routes.ts';
 import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
+import { taxesRouter } from './api/routes/taxes.routes.ts';
 import { warehouseRouter } from './api/routes/warehouse.routes.ts';
 import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
 
@@ -63,6 +64,7 @@ export async function createApp() {
   app.use('/api/integrations', integrationsRouter);
   app.use('/api/analytics', analyticsRouter);
   app.use('/api/missed-demand', missedDemandRouter);
+  app.use('/api/taxes', taxesRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {

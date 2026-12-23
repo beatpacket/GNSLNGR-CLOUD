@@ -46,6 +46,11 @@ export const PERMISSION_CODES = [
   'customers.write',
   'finance.read',
   'finance.write',
+  'tax.read',
+  'tax.configure',
+  'tax.recalculate',
+  'tax.export',
+  'tax.period.lock',
   'analytics.read',
   'documents.read',
   'employees.read',
@@ -85,6 +90,11 @@ export const SYSTEM_PERMISSIONS: readonly PermissionDefinition[] = [
   { code: 'customers.write', module: 'customers', description: 'Создание и редактирование карточек покупателей' },
   { code: 'finance.read', module: 'finance', description: 'Просмотр финансового контура, счетов и P&L' },
   { code: 'finance.write', module: 'finance', description: 'Проведение финансовых операций, платежей и кассовых движений' },
+  { code: 'tax.read', module: 'taxes', description: 'Просмотр налогового профиля, режимов, справочника ФФД и журнала Pre-Fiscal Validation' },
+  { code: 'tax.configure', module: 'taxes', description: 'Настройка налогового профиля ИП, режимов, ставок, патентов, атрибутов ФФД и подтверждение NEEDS_REVIEW' },
+  { code: 'tax.recalculate', module: 'taxes', description: 'Запуск пересчёта налоговых регистров и корректировок (Stage 4D)' },
+  { code: 'tax.export', module: 'taxes', description: 'Экспорт налоговых регистров и сверки бухгалтеру (Stage 4D)' },
+  { code: 'tax.period.lock', module: 'taxes', description: 'Закрытие и аудируемая разблокировка налоговых периодов (Stage 4D)' },
   { code: 'analytics.read', module: 'analytics', description: 'Просмотр аналитических отчётов и показателей' },
   { code: 'documents.read', module: 'documents', description: 'Просмотр единого реестра документов' },
   { code: 'employees.read', module: 'employees', description: 'Просмотр списка сотрудников и ролей' },
@@ -117,6 +127,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     'sales.return_without_sale',
     'customers.read',
     'customers.write',
+    'tax.read',
     'analytics.read',
     'documents.read',
     'employees.read',
@@ -150,6 +161,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     'sales.read',
     'finance.read',
     'finance.write',
+    'tax.read',
+    'tax.export',
     'analytics.read',
     'documents.read',
   ],
@@ -165,6 +178,7 @@ export type NavSectionId =
   | 'customers'
   | 'suppliers'
   | 'finance'
+  | 'taxes'
   | 'analytics'
   | 'documents'
   | 'employees'
@@ -305,6 +319,20 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
       'Раздельный учёт хозяйственных документов, обязательств и платежей',
       'Учёт предоплат по онлайн-заказам без искажения выручки',
       'Управленческий отчёт о прибылях и убытках (P&L) и налоговый срез',
+    ],
+  },
+  {
+    id: 'taxes',
+    path: '/taxes',
+    label: 'Налоги и ККТ',
+    group: 'management',
+    permission: 'tax.read',
+    stageLabel: 'Этап 4B.0',
+    summary: 'Налоговый профиль ИП, режимы и совмещения, ставки и НДС, патенты, классификация ФФД (1212) и Pre-Fiscal Validation Gate.',
+    plannedCapabilities: [
+      'Версионируемая настройка режимов ИП РФ, патентов, НДС и нормативного справочника ФФД',
+      'Детерминированный TaxRuleResolver и 15-пунктовый Pre-Fiscal Validation Gate (fail-closed)',
+      'Отдельный не-ККТ маршрут НПД и неизменяемый журнал проверок',
     ],
   },
   {

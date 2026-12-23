@@ -118,6 +118,34 @@ import type {
   UnmetDemandChannel,
   UnmetDemandEntryDto,
   UnmetDemandListResponse,
+  ConfirmNeedsReviewInput,
+  CreateFfdReferenceEntryInput,
+  CreateProductTaxAttributeInput,
+  CreateTaxActivityTypeInput,
+  CreateTaxPatentInput,
+  CreateTaxRegimeAssignmentInput,
+  CreateTaxRegimeVersionInput,
+  CreateTaxVatProfileInput,
+  FfdReferenceEntryDto,
+  FfdRegistryKind,
+  PreFiscalDecision,
+  PreFiscalValidationLogDto,
+  PreFiscalValidationResultDto,
+  ProductTaxAttributeDto,
+  TaxActivityTypeDto,
+  TaxClassificationStatus,
+  TaxOverviewResponse,
+  TaxPatentDto,
+  TaxpayerProfileDto,
+  TaxRegimeAssignmentDto,
+  TaxRegimeDto,
+  TaxRegimeVersionDto,
+  TaxResolutionRequestInput,
+  TaxResolutionResultDto,
+  TaxVatProfileDto,
+  UpdateTaxActivityTypeInput,
+  UpdateTaxPatentStatusInput,
+  UpsertTaxpayerProfileInput,
   UnmetDemandReasonCode,
   UnmetDemandSummaryResponse,
   UpdateProductPriceResponse,
@@ -1984,4 +2012,170 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  // --- Stage 4B.0: Tax Configuration, FFD Reference Registry & Pre-Fiscal Gate (/api/taxes/*) ---
+
+  getTaxOverview: (asOfDate?: string) => {
+    const qs = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
+    return request<TaxOverviewResponse>(`/api/taxes/overview${qs}`);
+  },
+
+  getTaxLookups: () =>
+    request<{
+      warehouses: Array<{ id: string; name: string; code: string | null }>;
+      categories: Array<{ id: string; name: string; code: string | null }>;
+    }>('/api/taxes/lookups'),
+
+  getTaxpayerProfile: () =>
+    request<{ profile: TaxpayerProfileDto | null }>('/api/taxes/profile'),
+
+  upsertTaxpayerProfile: (body: UpsertTaxpayerProfileInput) =>
+    request<{ profile: TaxpayerProfileDto }>('/api/taxes/profile', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  listTaxRegimes: () => request<{ items: TaxRegimeDto[] }>('/api/taxes/regimes'),
+
+  listTaxRegimeVersions: (taxRegimeId?: string) => {
+    const qs = taxRegimeId ? `?taxRegimeId=${encodeURIComponent(taxRegimeId)}` : '';
+    return request<{ items: TaxRegimeVersionDto[] }>(`/api/taxes/regime-versions${qs}`);
+  },
+
+  createTaxRegimeVersion: (body: CreateTaxRegimeVersionInput) =>
+    request<{ item: TaxRegimeVersionDto }>('/api/taxes/regime-versions', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listTaxVatProfiles: () => request<{ items: TaxVatProfileDto[] }>('/api/taxes/vat-profiles'),
+
+  createTaxVatProfile: (body: CreateTaxVatProfileInput) =>
+    request<{ item: TaxVatProfileDto }>('/api/taxes/vat-profiles', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listTaxActivityTypes: () =>
+    request<{ items: TaxActivityTypeDto[] }>('/api/taxes/activity-types'),
+
+  createTaxActivityType: (body: CreateTaxActivityTypeInput) =>
+    request<{ item: TaxActivityTypeDto }>('/api/taxes/activity-types', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateTaxActivityType: (id: string, body: UpdateTaxActivityTypeInput) =>
+    request<{ item: TaxActivityTypeDto }>(`/api/taxes/activity-types/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  listTaxPatents: () => request<{ items: TaxPatentDto[] }>('/api/taxes/patents'),
+
+  createTaxPatent: (body: CreateTaxPatentInput) =>
+    request<{ item: TaxPatentDto }>('/api/taxes/patents', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateTaxPatentStatus: (id: string, body: UpdateTaxPatentStatusInput) =>
+    request<{ item: TaxPatentDto }>(`/api/taxes/patents/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  listTaxRegimeAssignments: () =>
+    request<{ items: TaxRegimeAssignmentDto[] }>('/api/taxes/assignments'),
+
+  createTaxRegimeAssignment: (body: CreateTaxRegimeAssignmentInput) =>
+    request<{ item: TaxRegimeAssignmentDto }>('/api/taxes/assignments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  closeTaxRegimeAssignment: (id: string, effectiveTo: string) =>
+    request<{ id: string; effectiveTo: string }>(
+      `/api/taxes/assignments/${encodeURIComponent(id)}/close`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ effectiveTo }),
+      },
+    ),
+
+  listProductTaxAttributes: (params: {
+    classificationStatus?: TaxClassificationStatus;
+    productId?: string;
+    categoryId?: string;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.classificationStatus) search.set('classificationStatus', params.classificationStatus);
+    if (params.productId) search.set('productId', params.productId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    const qs = search.toString();
+    return request<{ items: ProductTaxAttributeDto[] }>(
+      `/api/taxes/product-attributes${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createProductTaxAttribute: (body: CreateProductTaxAttributeInput) =>
+    request<{ item: ProductTaxAttributeDto }>('/api/taxes/product-attributes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFfdReferenceRegistry: (params: {
+    registryKind?: FfdRegistryKind;
+    tagNumber?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.registryKind) search.set('registryKind', params.registryKind);
+    if (params.tagNumber !== undefined) search.set('tagNumber', String(params.tagNumber));
+    const qs = search.toString();
+    return request<{ items: FfdReferenceEntryDto[] }>(
+      `/api/taxes/ffd-registry${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createFfdReferenceEntry: (body: CreateFfdReferenceEntryInput) =>
+    request<{ item: FfdReferenceEntryDto }>('/api/taxes/ffd-registry', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  previewTaxResolution: (body: TaxResolutionRequestInput) =>
+    request<TaxResolutionResultDto>('/api/taxes/resolve', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  runPreFiscalValidation: (body: TaxResolutionRequestInput) =>
+    request<PreFiscalValidationResultDto>('/api/taxes/pre-fiscal-validate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listPreFiscalValidationLogs: (params: {
+    decision?: PreFiscalDecision;
+    documentId?: string;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.decision) search.set('decision', params.decision);
+    if (params.documentId) search.set('documentId', params.documentId);
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: PreFiscalValidationLogDto[] }>(
+      `/api/taxes/validation-logs${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  confirmNeedsReviewValidation: (logId: string, body: ConfirmNeedsReviewInput) =>
+    request<{ item: PreFiscalValidationLogDto }>(
+      `/api/taxes/validation-logs/${encodeURIComponent(logId)}/confirm-review`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
 };

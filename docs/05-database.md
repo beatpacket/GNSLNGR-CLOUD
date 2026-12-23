@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.11 (`2026-12-23` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.12: переработан независимый налоговый контур ИП РФ — **Контур Н** (`17` сущностей: `10` в `Stage 4B.0` + `7` в `Stage 4D`) и добавлены `2` фискальные сущности в **Контур М** (`Stage 4B`: `kkt_registrations`, `fiscal_attempts`), итого **`19` новых проектируемых сущностей**, **НЕ созданы в БД**; снят `DEFAULT 1` для тега `1212`, разделены `1055`/`1062` и биты/маски ФФД, добавлен `npd_income_receipts`; `0001`–`0014` и схема `Stage 4A` не изменены)  
-**Статус:** Согласованная целевая архитектура БД (`0001`–`0014` развёрнуты на живой Neon PostgreSQL 18.7; `0015+` планируются поэтапно в `Stage 4B.0` / `4B` / `4C` / `4D` / `5`)  
-**Основание:** `00_MASTER_PLAN.md` (v2.12), `01-concept-and-requirements.md` (v0.3), `02-business-processes-and-transition.md` (v0.7), `03-functional-map.md` (v0.8), `04-architecture.md` (v0.8), `06-business-rules.md` (v0.10), `07_ANALYTICS.md` (v2.5), `09_MODULES.md` (v2.11)  
-**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0014`) и **целевых** таблиц (`0015+`).
+**Версия:** 0.12 (`2026-12-23` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.13: **Stage 4B.0 реализован в коде** — добавлена SQL-миграция `backend/src/db/migrations/0015_stage4b0_tax_config_ffd_prefiscal.sql` и Drizzle-схема `backend/src/db/schema/taxes.ts` на **`10` таблиц Контура Н.1**, `4` триггера защиты/непересечения/append-only и нормативные сиды; миграция `0015` **ожидает применения на Neon PostgreSQL**; таблицы `Stage 4B` (`kkt_registrations`, `fiscal_attempts`) и `Stage 4D` (`7` таблиц) остаются только в проекте; `0001`–`0014` и схема `Stage 4A` не изменены)  
+**Статус:** Согласованная целевая архитектура БД (`0001`–`0014` развёрнуты на живой Neon PostgreSQL 18.7; `0015` подготовлена в коде и ожидает применения на Neon; `0016+` планируются поэтапно в `Stage 4B` / `4C` / `4D` / `5`)  
+**Основание:** `00_MASTER_PLAN.md` (v2.13), `01-concept-and-requirements.md` (v0.4), `02-business-processes-and-transition.md` (v0.8), `03-functional-map.md` (v0.9), `04-architecture.md` (v0.9), `06-business-rules.md` (v0.11), `07_ANALYTICS.md` (v2.5), `09_MODULES.md` (v2.12)  
+**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0014`), **реализованных в коде миграций** (`0015`) и **целевых** таблиц (`0016+`).
 
 ---
 
@@ -1240,7 +1240,7 @@ Server-to-server авторизация интернет-магазина (от�
 
 ---
 
-# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0014`) vs ПЛАН (`0015+`, синхронизировано с `00_MASTER_PLAN.md v2.12`)
+# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0014`) vs РЕАЛИЗОВАНО В КОДЕ (`0015`) vs ПЛАН (`0016+`, синхронизировано с `00_MASTER_PLAN.md v2.13`)
 
 ### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0014` — 70 доменных/аналитических таблиц + `schema_migrations` = 71 базовая таблица, 1 `VIEW`, 4 пользовательских триггера)
 - **Этап 1 (`0001`–`0002`, 45 таблиц + `v_documents_registry` + 3 триггера):**
@@ -1261,13 +1261,19 @@ Server-to-server авторизация интернет-магазина (от�
 - **Stage 4A.1 (`0014`, без новых таблиц, `28` прав RBAC):**
   - Аддитивное расширение `sales`, `sale_items` (`chk_sale_items_unit_price_nonneg` `NOT VALID`), `returns`, `return_items` (`original_sale_item_id` `ON DELETE RESTRICT`), `customers` (`is_pre_cutover_test`, `version`, `created_by_user_id`, `erp_managed_fields`), `inventory_cost_allocations` (`settled_queue_id` FK `-> inventory_negative_stock_queue`) + права `customers.write`, `sales.price_override`, `sales.return_without_sale`.
 
-### Б. Целевые миграции операционной ERP (`0015+`, НЕ созданы в БД на `2026-12-23`)
-- **Stage 4A.2–4A.4 (Покупатели, продажи и возвраты ERP):** реализованы в коде, API и UI и опубликованы в GitHub (`4f4b55728ee0b489a8d14d8db105f6bb63880207`) поверх схемы `0014` и FIFO-ядра `Stage 3A/3C/3D/4A.1` (дополнительные таблицы/миграции не требуются; отдельный подэтап `4A.5` отсутствует — раннее обозначение `4A.2–4A.5` было временным диапазоном-заглушкой). Финальная приёмка: **`PASS WITH LIMITATIONS`** (ожидается прогон live-PG тестов `stage4a1`–`4a4` на Neon `0009`–`0014`).
-- **Stage 4B.0 (Налоговая конфигурация, нормативный реестр ФФД и `Pre-Fiscal Validation Gate` — спроектирован, НЕ создан):** **`10` сущностей Контура Н** (`taxpayer_profiles`, `tax_regimes`, `tax_regime_versions`, `tax_vat_profiles`, `tax_activity_types`, `tax_patents`, `tax_regime_assignments`, `product_tax_attributes` без `DEFAULT 1` для `1212` и без `1214`, `ffd_reference_registry`, `pre_fiscal_validation_logs`) + RBAC-права `tax.read`, `tax.configure`.
+### Б. Реализовано в коде (миграция `0015` подготовлена, НЕ применена на Neon из контейнера на `2026-12-23`)
+- **Stage 4A.2–4A.4 (Покупатели, продажи и возвраты ERP):** реализованы в коде, API и UI поверх схемы `0014` и FIFO-ядра `Stage 3A/3C/3D/4A.1` (дополнительные таблицы/миграции не требуются). Финальная приёмка: **`PASS WITH LIMITATIONS`** (ожидается прогон live-PG тестов `stage4a1`–`4a4` на Neon `0009`–`0014`).
+- **Stage 4B.0 (`0015_stage4b0_tax_config_ffd_prefiscal.sql` + `backend/src/db/schema/taxes.ts`, `10` таблиц Контура Н.1, `4` триггера, `33` права RBAC):**
+  - **Таблицы:** `taxpayer_profiles`, `tax_regimes` (`ffd_sno_bit_index`, `ffd_sno_bitmask`, `ffd_sno_effective_from`, `uses_kkt`, `experiment_ends_at`), `tax_regime_versions`, `tax_vat_profiles`, `tax_activity_types`, `tax_patents`, `tax_regime_assignments`, `product_tax_attributes` (**без `DEFAULT 1` для `1212` и без колонки `1214`**), `ffd_reference_registry`, `pre_fiscal_validation_logs`.
+  - **Триггеры PostgreSQL в `0015`:** неизменяемость исторических `tax_regime_versions`, защита непересечения периодов `tax_vat_profiles` (`ERRCODE '23P01'`), неизменяемость `ffd_reference_registry`, строгий append-only режим `pre_fiscal_validation_logs`.
+  - **Сиды в `0015`:** `8` режимов РФ (`osno`, `usn_income`, `usn_income_expense`, `eshn`, `psn`, `ausn_income`, `ausn_income_expense`, `npd`), федеральные `tax_regime_versions` с раздельным отражением порогов УСН НДС (`ст. 145` / `228-ФЗ`) и ПСН (`п. 6 ст. 346.45` / `425-ФЗ`), полный `ffd_reference_registry` (включая АУСН `64`/`128` с `effective_from = 2027-03-01`), `5` прав RBAC (`tax.read`, `tax.configure`, `tax.recalculate`, `tax.export`, `tax.period.lock`); фиктивный `taxpayer_profiles` намеренно **не создаётся**.
+  - **Статус БД:** миграция `0015` **ожидает применения на Neon PostgreSQL** (`npm run db:migrate && npm run db:seed-rbac`) и последующего live-PG прогона `tests/stage4b0-tax-config.test.ts` (в sandbox-контейнере подключена legacy Cloud SQL без `NEON_MIGRATION_URL`).
+
+### В. Целевые миграции операционной ERP (`0016+`, НЕ реализованы и НЕ созданы в БД на `2026-12-23`)
 - **Stage 4B (Промышленная касса POS-1 и надёжная фискализация):** `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, **`kkt_registrations`**, `fiscal_receipts` (вкл. 16-элементный `tax_snapshot_json`), **`fiscal_attempts`** (transactional outbox, `unknown_outcome`), `fiscal_jobs` + FK `sales.cash_shift_id` и `tax_regime_assignments.cash_register_id`.
 - **Stage 4C (Финансовый контур `/finance`, строго управленческий):** `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries` (`accounting_scope = 'management'`) + расширение `v_documents_registry`. *(Старая заглушка `tax_rules` исключена — заменена Контуром Н.)*
-- **Stage 4D (Независимый налоговый контур ИП РФ `/taxes` и отдельный маршрут НПД — спроектирован, НЕ создан):** **`7` сущностей Контура Н** (`tax_periods`, `tax_events`, `tax_calculation_runs`, `tax_registers`, `tax_register_entries`, `tax_reconciliations`, **`npd_income_receipts`**) + RBAC-права `tax.recalculate`, `tax.export`, `tax.period.lock`.
-- **Pre-Production Gate (`4B.0`–`4D` → День X):** 7 обязательных проверочных ворот перед боевым запуском (`00_MASTER_PLAN.md v2.12`).
+- **Stage 4D (Независимый налоговый контур ИП РФ `/taxes` и отдельный маршрут НПД — спроектирован, НЕ создан):** **`7` сущностей Контура Н.2** (`tax_periods`, `tax_events`, `tax_calculation_runs`, `tax_registers`, `tax_register_entries`, `tax_reconciliations`, **`npd_income_receipts`**).
+- **Pre-Production Gate (`4B.0`–`4D` → День X):** 7 обязательных проверочных ворот перед боевым запуском (`00_MASTER_PLAN.md v2.13`).
 - **Stage 5 (Расширенная аналитика и действующий сайт):** `product_relations`, `product_storefront`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry`.
 
 ---

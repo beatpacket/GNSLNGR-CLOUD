@@ -22,6 +22,7 @@ import { ReturnsPage } from '../pages/ReturnsPage.tsx';
 import { SalesPage } from '../pages/SalesPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { SuppliersPage } from '../pages/SuppliersPage.tsx';
+import { TaxesPage } from '../pages/TaxesPage.tsx';
 import { apiClient } from '../services/api.ts';
 import { AuthProvider, useAuth } from './AuthContext.tsx';
 import { ThemeProvider } from './ThemeContext.tsx';
@@ -166,6 +167,8 @@ function ErpShell() {
         return <EmployeesPage />;
       case 'settings':
         return <SettingsPage onSystemChanged={refreshOverview} />;
+      case 'taxes':
+        return <TaxesPage />;
       default:
         return (
           <ModulePlaceholderPage

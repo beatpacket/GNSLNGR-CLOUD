@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 10. `10_DEVELOPMENT_RULES.md` — Единый инженерный стандарт разработки и сопровождения
 
-**Версия:** 1.3  
+**Версия:** 1.4  
 **Дата актуализации:** 2026-12-23  
 **Статус:** Обязательный действующий регламент для всех участников проекта  
-**Основание:** `docs/00_MASTER_PLAN.md` (`v2.12`), `docs/01-concept-and-requirements.md` (`v0.3`), `docs/02-business-processes-and-transition.md` (`v0.7`), `docs/03-functional-map.md` (`v0.8`), `docs/04-architecture.md` (`v0.8`), `docs/05-database.md` (`v0.11`), `docs/06-business-rules.md` (`v0.10`), `docs/07_ANALYTICS.md` (`v2.5`), `docs/08-cloudshop-api.md` (`v4.1`), `docs/09_MODULES.md` (`v2.11`).
+**Основание:** `docs/00_MASTER_PLAN.md` (`v2.13`), `docs/01-concept-and-requirements.md` (`v0.4`), `docs/02-business-processes-and-transition.md` (`v0.8`), `docs/03-functional-map.md` (`v0.9`), `docs/04-architecture.md` (`v0.9`), `docs/05-database.md` (`v0.12`), `docs/06-business-rules.md` (`v0.11`), `docs/07_ANALYTICS.md` (`v2.5`), `docs/08-cloudshop-api.md` (`v4.1`), `docs/09_MODULES.md` (`v2.12`).
 
 ---
 

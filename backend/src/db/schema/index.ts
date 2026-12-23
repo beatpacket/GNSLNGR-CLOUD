@@ -8,4 +8,4 @@ export * from './customers.ts';
 export * from './documents.ts';
 export * from './media.ts';
 export * from './analytics.ts';
-
+export * from './taxes.ts';
