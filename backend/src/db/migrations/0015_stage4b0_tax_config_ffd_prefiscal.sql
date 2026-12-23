@@ -172,7 +172,7 @@ CREATE INDEX IF NOT EXISTS idx_tax_regime_versions_lookup
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tax_regime_versions_identity
   ON tax_regime_versions (
     tax_regime_id,
-    COALESCE(region_code, '__FEDERAL__'),
+    (COALESCE(region_code, '__FEDERAL__')),
     effective_from,
     version_number
   );
@@ -933,8 +933,7 @@ SELECT * FROM (
     1,
     'verified'
 ) AS seed_versions
-ON CONFLICT (tax_regime_id, COALESCE(region_code, '__FEDERAL__'), effective_from, version_number)
-DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- SEED 3: FFD Reference Registry (Verified FNS Orders)

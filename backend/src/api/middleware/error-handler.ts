@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import type { ApiErrorEnvelope } from '../../../../shared/types.ts';
 import {
   DatabaseError,
+  extractMissingSchemaInfo,
   isTransientDatabaseConnectionError,
 } from '../../infrastructure/database/pool.ts';
 import { logger } from '../../infrastructure/logging/logger.ts';
@@ -74,6 +75,26 @@ export function errorHandlerMiddleware(
       },
     };
     res.status(503).json(body);
+    return;
+  }
+
+  const missingSchema = extractMissingSchemaInfo(err);
+  if (missingSchema) {
+    logger.warn('Database schema migration required for requested endpoint', {
+      requestId,
+      method: req.method,
+      path: req.path,
+      pgCode: missingSchema.pgCode,
+    });
+    const body: ApiErrorEnvelope = {
+      error: {
+        code: 'SCHEMA_MIGRATION_REQUIRED',
+        message:
+          'Схема подключённой базы данных не обновлена для этого раздела (миграции Stage 4B/4C не применены). Подключите целевую Neon PostgreSQL и выполните npm run db:migrate && npm run db:seed-rbac.',
+        requestId,
+      },
+    };
+    res.status(412).json(body);
     return;
   }
 

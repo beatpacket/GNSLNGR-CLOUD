@@ -5,11 +5,33 @@ import { Pool } from 'pg';
 import { appConfig } from '../infrastructure/config/env.ts';
 import { buildPostgresSslOption } from '../infrastructure/database/ssl.ts';
 import { logger } from '../infrastructure/logging/logger.ts';
+import {
+  evaluateNeonCliConfigGuard,
+  runNeonLivePreflight,
+} from './neon-cli-guard.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function runMigrations(): Promise<void> {
+  const dryRun =
+    process.argv.includes('--dry-run') || process.env['MIGRATE_DRY_RUN'] === 'true';
+
+  const configCheck = evaluateNeonCliConfigGuard(appConfig, 'migrate');
+  if (!configCheck.passed) {
+    logger.error('Fail-closed Neon CLI guard blocked db:migrate before connecting', {
+      dryRun,
+      hostMasked: configCheck.hostMasked,
+      database: configCheck.database,
+      sslMode: configCheck.sslMode,
+      checks: configCheck.checks,
+      failures: configCheck.failures,
+    });
+    throw new Error(
+      `db:migrate заблокирован fail-closed защитой Neon:\n- ${configCheck.failures.join('\n- ')}`,
+    );
+  }
+
   const host = appConfig.db.migrationHost || appConfig.db.host;
   const database = appConfig.db.migrationDatabase || appConfig.db.database;
   const user = appConfig.db.adminUser || appConfig.db.user;
@@ -18,7 +40,7 @@ async function runMigrations(): Promise<void> {
 
   if (!host || !database || !user) {
     throw new Error(
-      'Missing PostgreSQL environment variables (NEON_MIGRATION_URL / NEON_DATABASE_URL or SQL_HOST, SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER).',
+      'Missing PostgreSQL environment variables (NEON_MIGRATION_URL / NEON_DATABASE_URL).',
     );
   }
 
@@ -37,6 +59,46 @@ async function runMigrations(): Promise<void> {
 
   const client = await pool.connect();
   try {
+    const preflight = await runNeonLivePreflight(client, appConfig, 'migrate', dryRun);
+    const migrationsDir = path.resolve(__dirname, 'migrations');
+    const files = (await fs.readdir(migrationsDir))
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+
+    let applied = new Set<string>();
+    const hasMigTable = preflight.liveChecks.appliedMigrationsCount > 0;
+    if (hasMigTable) {
+      const appliedRes = await client.query<{ filename: string }>(
+        'SELECT filename FROM schema_migrations',
+      );
+      applied = new Set(appliedRes.rows.map((r) => r.filename));
+    }
+    const pendingMigrations = files.filter((f) => !applied.has(f));
+
+    logger.info('Neon CLI pre-flight check result (db:migrate)', {
+      passed: preflight.passed,
+      dryRun,
+      hostMasked: preflight.hostMasked,
+      sslMode: preflight.sslMode,
+      checks: preflight.checks,
+      liveChecks: preflight.liveChecks,
+      pendingMigrations,
+      failures: preflight.failures,
+    });
+
+    if (!preflight.passed) {
+      throw new Error(
+        `db:migrate остановлен live pre-flight защитой Neon:\n- ${preflight.failures.join('\n- ')}`,
+      );
+    }
+
+    if (dryRun) {
+      logger.info('db:migrate --dry-run completed with ZERO database changes', {
+        pendingMigrations,
+      });
+      return;
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         filename TEXT PRIMARY KEY,
@@ -44,15 +106,10 @@ async function runMigrations(): Promise<void> {
       );
     `);
 
-    const migrationsDir = path.resolve(__dirname, 'migrations');
-    const files = (await fs.readdir(migrationsDir))
-      .filter((f) => f.endsWith('.sql'))
-      .sort();
-
     const appliedRes = await client.query<{ filename: string }>(
       'SELECT filename FROM schema_migrations',
     );
-    const applied = new Set(appliedRes.rows.map((r) => r.filename));
+    applied = new Set(appliedRes.rows.map((r) => r.filename));
 
     for (const filename of files) {
       if (applied.has(filename)) {
@@ -86,7 +143,7 @@ async function runMigrations(): Promise<void> {
 
 runMigrations()
   .then(() => {
-    logger.info('All SQL migrations completed');
+    logger.info('db:migrate finished cleanly');
     process.exit(0);
   })
   .catch((error) => {

@@ -700,3 +700,64 @@ test('Stage 4C.14 — loadConfig separates NEON_DATABASE_URL (runtime) and NEON_
   assert.equal(cfg.db.ssl.mode, 'verify-full');
 });
 
+test('Stage 4C.15 — extractMissingSchemaInfo detects Drizzle-wrapped 42P01 missing table errors cleanly', async () => {
+  const { extractMissingSchemaInfo } = await import(
+    '../backend/src/infrastructure/database/pool.ts'
+  );
+  const pgErr = Object.assign(new Error('relation "financial_accounts" does not exist'), {
+    code: '42P01',
+  });
+  const drizzleWrapped = new Error('Failed query: SELECT ... FROM financial_accounts', {
+    cause: pgErr,
+  });
+
+  const detected = extractMissingSchemaInfo(drizzleWrapped);
+  assert.deepEqual(detected, {
+    pgCode: '42P01',
+    message: 'relation "financial_accounts" does not exist',
+  });
+  assert.equal(extractMissingSchemaInfo(new Error('unrelated error')), null);
+});
+
+test('Stage 4C.16 — Fail-closed Neon CLI guard blocks legacy Cloud SQL and accepts Neon verify-full', async () => {
+  const { evaluateNeonCliConfigGuard, maskDbHostForLog } = await import(
+    '../backend/src/db/neon-cli-guard.ts'
+  );
+
+  // 1. Legacy Cloud SQL env without NEON_* MUST be blocked fail-closed
+  const legacyEnv = {
+    NODE_ENV: 'development',
+    SQL_HOST: '/app/cloudsql/demo:europe-west1:instance',
+    SQL_DB_NAME: 'cloud_sql_development_database',
+    SQL_USER: 'ai_studio_app_user',
+    SQL_PASSWORD: 'secret',
+  } as NodeJS.ProcessEnv;
+  const legacyCfg = loadConfig(legacyEnv);
+  const legacyCheck = evaluateNeonCliConfigGuard(legacyCfg, 'migrate', legacyEnv);
+  assert.equal(legacyCheck.passed, false);
+  assert.equal(legacyCheck.checks.neonEnvPresent, false);
+  assert.equal(legacyCheck.checks.neonHostAndTls, false);
+  assert.equal(legacyCheck.checks.notLegacyDatabaseName, false);
+  assert.equal(legacyCheck.hostMasked, 'UNIX_SOCKET_REDACTED');
+
+  // 2. Valid Neon env MUST pass config pre-flight with masked host suffix (no endpoint leak)
+  const neonEnv = {
+    NODE_ENV: 'production',
+    APP_URL: 'https://erp.example.com',
+    NEON_DATABASE_URL:
+      'postgresql://neondb_owner:pass@ep-cool-forest-12345-pooler.eu-central-1.aws.neon.tech:5432/neondb',
+    NEON_MIGRATION_URL:
+      'postgresql://neondb_owner:pass@ep-cool-forest-12345.eu-central-1.aws.neon.tech:5432/neondb',
+  } as NodeJS.ProcessEnv;
+  const neonCfg = loadConfig(neonEnv);
+  const neonCheck = evaluateNeonCliConfigGuard(neonCfg, 'migrate', neonEnv);
+  assert.equal(neonCheck.passed, true);
+  assert.equal(neonCheck.checks.neonEnvPresent, true);
+  assert.equal(neonCheck.checks.neonHostAndTls, true);
+  assert.equal(neonCheck.checks.notLegacyDatabaseName, true);
+  assert.equal(neonCheck.hostMasked, '***.aws.neon.tech');
+  assert.equal(maskDbHostForLog('ep-secret.eu-central-1.aws.neon.tech'), '***.aws.neon.tech');
+});
+
+
+

@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { Pool } from 'pg';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   SYSTEM_PERMISSIONS,
@@ -10,8 +11,14 @@ import {
   roles,
   systemSettings,
 } from './schema/index.ts';
+import { appConfig } from '../infrastructure/config/env.ts';
 import { closePool, db, type DbExecutor } from '../infrastructure/database/pool.ts';
+import { buildPostgresSslOption } from '../infrastructure/database/ssl.ts';
 import { logger } from '../infrastructure/logging/logger.ts';
+import {
+  evaluateNeonCliConfigGuard,
+  runNeonLivePreflight,
+} from './neon-cli-guard.ts';
 
 const DEFAULT_SYSTEM_SETTINGS: Array<{
   key: string;
@@ -128,14 +135,77 @@ export async function ensureSystemRbacAndSettings(executor: DbExecutor = db): Pr
   }
 }
 
+async function runSeedRbacCli(): Promise<void> {
+  const dryRun =
+    process.argv.includes('--dry-run') || process.env['SEED_DRY_RUN'] === 'true';
+
+  const configCheck = evaluateNeonCliConfigGuard(appConfig, 'seed-rbac');
+  if (!configCheck.passed) {
+    logger.error('Fail-closed Neon CLI guard blocked db:seed-rbac before connecting', {
+      dryRun,
+      hostMasked: configCheck.hostMasked,
+      database: configCheck.database,
+      sslMode: configCheck.sslMode,
+      checks: configCheck.checks,
+      failures: configCheck.failures,
+    });
+    throw new Error(
+      `db:seed-rbac заблокирован fail-closed защитой Neon:\n- ${configCheck.failures.join('\n- ')}`,
+    );
+  }
+
+  const pool = new Pool({
+    host: appConfig.db.host,
+    ...(appConfig.db.port && Number.isFinite(appConfig.db.port) ? { port: appConfig.db.port } : {}),
+    database: appConfig.db.database,
+    user: appConfig.db.user,
+    password: appConfig.db.password,
+    ssl: buildPostgresSslOption(appConfig.db.ssl),
+    max: 2,
+    connectionTimeoutMillis: 15000,
+  });
+
+  const client = await pool.connect();
+  try {
+    const preflight = await runNeonLivePreflight(client, appConfig, 'seed-rbac', dryRun);
+    logger.info('Neon CLI pre-flight check result (db:seed-rbac)', {
+      passed: preflight.passed,
+      dryRun,
+      hostMasked: preflight.hostMasked,
+      sslMode: preflight.sslMode,
+      checks: preflight.checks,
+      liveChecks: preflight.liveChecks,
+      expectedRolesCount: SYSTEM_ROLES.length,
+      expectedPermissionsCount: SYSTEM_PERMISSIONS.length,
+      failures: preflight.failures,
+    });
+
+    if (!preflight.passed) {
+      throw new Error(
+        `db:seed-rbac остановлен live pre-flight защитой Neon:\n- ${preflight.failures.join('\n- ')}`,
+      );
+    }
+
+    if (dryRun) {
+      logger.info('db:seed-rbac --dry-run completed with ZERO database changes');
+      return;
+    }
+  } finally {
+    client.release();
+    await pool.end();
+  }
+
+  await ensureSystemRbacAndSettings();
+  logger.info('System roles, permissions, and default settings ensured');
+}
+
 const isDirectExecution =
   typeof process.argv[1] === 'string' &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isDirectExecution) {
-  ensureSystemRbacAndSettings()
+  runSeedRbacCli()
     .then(async () => {
-      logger.info('System roles, permissions, and default settings ensured');
       await closePool();
       process.exit(0);
     })

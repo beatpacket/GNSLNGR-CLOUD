@@ -92,6 +92,20 @@ export function isTransientDatabaseConnectionError(error: unknown): boolean {
   return false;
 }
 
+export function extractMissingSchemaInfo(
+  error: unknown,
+): { pgCode: '42P01' | '42703'; message: string } | null {
+  for (const item of extractErrorChain(error)) {
+    const code = 'code' in (item as object) ? String((item as { code?: unknown }).code ?? '') : '';
+    if (code === '42P01' || code === '42703') {
+      const message =
+        'message' in (item as object) ? String((item as { message?: unknown }).message ?? '') : '';
+      return { pgCode: code, message };
+    }
+  }
+  return null;
+}
+
 export async function withTransientDbRetry<T>(
   operation: () => Promise<T>,
   options: { maxRetries?: number; retryDelayMs?: number } = {},
