@@ -16,6 +16,7 @@ import { IntegrationsPage } from '../pages/IntegrationsPage.tsx';
 import { InventoryPage } from '../pages/InventoryPage.tsx';
 import { MissedDemandPage } from '../pages/MissedDemandPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
+import { PosPage } from '../pages/PosPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { PurchasesPage } from '../pages/PurchasesPage.tsx';
 import { ReturnsPage } from '../pages/ReturnsPage.tsx';
@@ -109,6 +110,7 @@ function ErpShell() {
   }
 
   const isReturnsRoute = normalizePath(pathname) === '/returns';
+  const isPosAdminRoute = normalizePath(pathname) === '/pos/admin';
 
   const renderPage = () => {
     if (isReturnsRoute) {
@@ -123,7 +125,38 @@ function ErpShell() {
       return <ReturnsPage onNavigate={navigate} />;
     }
 
-    if (!hasPermission(activeSection.permission)) {
+    if (isPosAdminRoute) {
+      if (
+        !hasPermission('pos.kkt.manage') &&
+        !hasPermission('pos.fiscal.read') &&
+        !hasPermission('pos.fiscal.reconcile')
+      ) {
+        return (
+          <PageHeader
+            title="Доступ ограничен"
+            description="У вашей текущей роли нет прав для администрирования ККТ и сверки фискализации."
+          />
+        );
+      }
+      return <PosPage initialTab="admin" onNavigate={navigate} />;
+    }
+
+    if (
+      activeSection.id === 'pos' &&
+      !hasPermission('pos.operate') &&
+      !hasPermission('pos.fiscal.read') &&
+      !hasPermission('pos.kkt.manage') &&
+      !hasPermission('pos.fiscal.reconcile')
+    ) {
+      return (
+        <PageHeader
+          title="Доступ ограничен"
+          description="У вашей текущей роли нет прав для доступа к разделу «Касса (POS)»."
+        />
+      );
+    }
+
+    if (activeSection.id !== 'pos' && !hasPermission(activeSection.permission)) {
       return (
         <PageHeader
           title="Доступ ограничен"
@@ -151,6 +184,8 @@ function ErpShell() {
         return <DocumentsPage scope="all" onNavigate={navigate} />;
       case 'sales':
         return <SalesPage onNavigate={navigate} />;
+      case 'pos':
+        return <PosPage onNavigate={navigate} />;
       case 'missed-demand':
         return <MissedDemandPage onNavigate={navigate} />;
       case 'purchases':
@@ -181,9 +216,15 @@ function ErpShell() {
 
   return (
     <AppLayout
-      activeSectionId={isReturnsRoute ? 'sales' : activeSection.id}
-      activePath={isReturnsRoute ? '/returns' : activeSection.path}
-      pageTitle={isReturnsRoute ? 'Возвраты покупателей' : activeSection.label}
+      activeSectionId={isReturnsRoute ? 'sales' : isPosAdminRoute ? 'pos' : activeSection.id}
+      activePath={isReturnsRoute ? '/returns' : isPosAdminRoute ? '/pos' : activeSection.path}
+      pageTitle={
+        isReturnsRoute
+          ? 'Возвраты покупателей'
+          : isPosAdminRoute
+            ? 'ККТ и сверка фискализации'
+            : activeSection.label
+      }
       onNavigate={navigate}
     >
       {renderPage()}

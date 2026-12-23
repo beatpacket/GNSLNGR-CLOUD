@@ -152,12 +152,34 @@ import type {
   UpdateStrategicRoleBody,
   UpdateStrategicRoleResponse,
   CancelWarehouseDocumentInput,
+  CashRegisterDto,
+  CashShiftDto,
+  CashShiftOperationDto,
+  CloseCashShiftInput,
   CreateAdjustmentInput,
+  CreateCashRegisterInput,
+  CreateCashShiftOperationInput,
   CreateInventoryCountInput,
+  CreateKktRegistrationInput,
   CreateReceiptInput,
   CreateTransferInput,
   CreateWarehouseInput,
+  FiscalAttemptDto,
+  FiscalizeExistingDocumentInput,
+  FiscalReceiptDto,
+  KktRegistrationDto,
+  OpenCashShiftInput,
   PopulateInventoryCountInput,
+  PosCheckoutResultDto,
+  PosCheckoutReturnInput,
+  PosCheckoutSaleInput,
+  PosOperationFiscalFilter,
+  PosOperationListItemDto,
+  PosWorkspaceContextResponse,
+  ReconcileFiscalAttemptInput,
+  RetryFiscalReceiptInput,
+  UpdateCashRegisterInput,
+  UpdateKktRegistrationInput,
   PostWarehouseDocumentInput,
   ReviewDiscrepancyInput,
   UpdateAdjustmentInput,
@@ -2178,4 +2200,221 @@ export const apiClient = {
         body: JSON.stringify(body),
       },
     ),
+
+  // --- Stage 4B: POS + KKT / Fiscalization Contour (/api/v1/pos/*) ---
+
+  getPosContext: (cashRegisterId?: string) => {
+    const qs = cashRegisterId ? `?cashRegisterId=${encodeURIComponent(cashRegisterId)}` : '';
+    return request<PosWorkspaceContextResponse>(`/api/v1/pos/context${qs}`);
+  },
+
+  searchPosProducts: (params: { warehouseId: string; q?: string; limit?: number }) => {
+    const search = new URLSearchParams();
+    search.set('warehouseId', params.warehouseId);
+    if (params.q !== undefined) search.set('q', params.q);
+    if (params.limit) search.set('limit', String(params.limit));
+    return request<{ items: SalesProductSearchItemDto[] }>(
+      `/api/v1/pos/products/search?${search.toString()}`,
+    );
+  },
+
+  searchPosCustomers: (params: { q?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q !== undefined) search.set('q', params.q);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: SalesCustomerSearchItemDto[] }>(
+      `/api/v1/pos/customers/search${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getPosReturnableSale: (saleId: string) =>
+    request<ReturnableSaleDetailDto>(
+      `/api/v1/pos/sales/${encodeURIComponent(saleId)}/returnable`,
+    ),
+
+  listPosRegisters: () => request<{ items: CashRegisterDto[] }>('/api/v1/pos/registers'),
+
+  createPosRegister: (body: CreateCashRegisterInput) =>
+    request<{ register: CashRegisterDto }>('/api/v1/pos/registers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updatePosRegister: (id: string, body: UpdateCashRegisterInput) =>
+    request<{ register: CashRegisterDto }>(`/api/v1/pos/registers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  listKktRegistrations: (params: { cashRegisterId?: string; status?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.cashRegisterId) search.set('cashRegisterId', params.cashRegisterId);
+    if (params.status) search.set('status', params.status);
+    const qs = search.toString();
+    return request<{ items: KktRegistrationDto[] }>(
+      `/api/v1/pos/kkt-registrations${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createKktRegistration: (body: CreateKktRegistrationInput) =>
+    request<{ registration: KktRegistrationDto }>('/api/v1/pos/kkt-registrations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateKktRegistration: (id: string, body: UpdateKktRegistrationInput) =>
+    request<{ registration: KktRegistrationDto }>(
+      `/api/v1/pos/kkt-registrations/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  checkKktHealth: (id: string) =>
+    request<{
+      registration: KktRegistrationDto;
+      health: {
+        status: 'online' | 'offline' | 'error' | 'not_configured';
+        message: string;
+        checkedAt: string;
+      };
+    }>(`/api/v1/pos/kkt-registrations/${encodeURIComponent(id)}/health-check`, {
+      method: 'POST',
+    }),
+
+  listPosShifts: (params: { cashRegisterId?: string; status?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.cashRegisterId) search.set('cashRegisterId', params.cashRegisterId);
+    if (params.status) search.set('status', params.status);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: CashShiftDto[] }>(`/api/v1/pos/shifts${qs ? `?${qs}` : ''}`);
+  },
+
+  getPosShiftDetail: (id: string) =>
+    request<{ shift: CashShiftDto }>(`/api/v1/pos/shifts/${encodeURIComponent(id)}`),
+
+  openPosShift: (body: OpenCashShiftInput) =>
+    request<{ shift: CashShiftDto; idempotentReplay: boolean; kktNotice: string | null }>(
+      '/api/v1/pos/shifts/open',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  addPosShiftOperation: (shiftId: string, body: CreateCashShiftOperationInput) =>
+    request<{ operation: CashShiftOperationDto; shift: CashShiftDto; idempotentReplay: boolean }>(
+      `/api/v1/pos/shifts/${encodeURIComponent(shiftId)}/operations`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  closePosShift: (shiftId: string, body: CloseCashShiftInput) =>
+    request<{ shift: CashShiftDto; kktNotice: string | null }>(
+      `/api/v1/pos/shifts/${encodeURIComponent(shiftId)}/close`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  listPosOperations: (params: {
+    fiscalFilter?: PosOperationFiscalFilter;
+    documentType?: 'all' | 'sale' | 'return';
+    cashShiftId?: string;
+    search?: string;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.fiscalFilter) search.set('fiscalFilter', params.fiscalFilter);
+    if (params.documentType) search.set('documentType', params.documentType);
+    if (params.cashShiftId) search.set('cashShiftId', params.cashShiftId);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: PosOperationListItemDto[] }>(
+      `/api/v1/pos/operations${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  checkoutPosSale: (body: PosCheckoutSaleInput) =>
+    request<PosCheckoutResultDto>('/api/v1/pos/checkout/sale', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  checkoutPosReturn: (body: PosCheckoutReturnInput) =>
+    request<PosCheckoutResultDto>('/api/v1/pos/checkout/return', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  dispatchPosFiscal: (body: FiscalizeExistingDocumentInput) =>
+    request<{
+      receipt: FiscalReceiptDto;
+      latestAttempt: FiscalAttemptDto | null;
+      preFiscalValidation: PreFiscalValidationResultDto | null;
+      fiscalNotice: string | null;
+      idempotentReplay: boolean;
+    }>('/api/v1/pos/fiscal/dispatch', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFiscalReceipts: (params: {
+    status?: string;
+    documentType?: string;
+    cashShiftId?: string;
+    onlyReconciliationQueue?: boolean;
+    limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.status) search.set('status', params.status);
+    if (params.documentType) search.set('documentType', params.documentType);
+    if (params.cashShiftId) search.set('cashShiftId', params.cashShiftId);
+    if (params.onlyReconciliationQueue) search.set('onlyReconciliationQueue', 'true');
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: FiscalReceiptDto[] }>(
+      `/api/v1/pos/fiscal/receipts${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getFiscalReceiptDetail: (id: string) =>
+    request<{ receipt: FiscalReceiptDto }>(
+      `/api/v1/pos/fiscal/receipts/${encodeURIComponent(id)}`,
+    ),
+
+  retryFiscalReceipt: (id: string, body: RetryFiscalReceiptInput) =>
+    request<{
+      receipt: FiscalReceiptDto;
+      latestAttempt: FiscalAttemptDto | null;
+      fiscalNotice: string | null;
+    }>(`/api/v1/pos/fiscal/receipts/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  reconcileFiscalAttempt: (attemptId: string, body: ReconcileFiscalAttemptInput) =>
+    request<{ receipt: FiscalReceiptDto }>(
+      `/api/v1/pos/fiscal/attempts/${encodeURIComponent(attemptId)}/reconcile`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  queryFiscalAttemptStatus: (attemptId: string) =>
+    request<{
+      receipt: FiscalReceiptDto;
+      queriedState: string;
+      message: string;
+    }>(`/api/v1/pos/fiscal/attempts/${encodeURIComponent(attemptId)}/query-status`, {
+      method: 'POST',
+    }),
 };

@@ -42,6 +42,11 @@ export const PERMISSION_CODES = [
   'sales.cancel',
   'sales.price_override',
   'sales.return_without_sale',
+  'pos.operate',
+  'pos.shift.manage',
+  'pos.fiscal.read',
+  'pos.kkt.manage',
+  'pos.fiscal.reconcile',
   'customers.read',
   'customers.write',
   'finance.read',
@@ -86,6 +91,11 @@ export const SYSTEM_PERMISSIONS: readonly PermissionDefinition[] = [
   { code: 'sales.cancel', module: 'sales', description: 'Отмена и сторнирование проведённых продаж и возвратов' },
   { code: 'sales.price_override', module: 'sales', description: 'Ручное изменение цены и произвольная скидка в продажах' },
   { code: 'sales.return_without_sale', module: 'sales', description: 'Оформление возврата покупателя без исходной продажи' },
+  { code: 'pos.operate', module: 'pos', description: 'Работа кассира в POS: корзина, поиск товаров, оформление розничной продажи и просмотр текущей смены' },
+  { code: 'pos.shift.manage', module: 'pos', description: 'Открытие и закрытие кассовых смен, внесение и изъятие наличных, сверка смены' },
+  { code: 'pos.fiscal.read', module: 'pos', description: 'Просмотр фискальных чеков, попыток фискализации, статусов ККТ и очереди сверки' },
+  { code: 'pos.kkt.manage', module: 'pos', description: 'Регистрация и настройка касс, карточек ККТ (1062/ФФД/ФН) и проверка состояния связи ККТ' },
+  { code: 'pos.fiscal.reconcile', module: 'pos', description: 'Разбор и сверка неопределённых исходов ККТ (unknown_outcome), запуск безопасного повтора' },
   { code: 'customers.read', module: 'customers', description: 'Просмотр профилей покупателей и истории покупок' },
   { code: 'customers.write', module: 'customers', description: 'Создание и редактирование карточек покупателей' },
   { code: 'finance.read', module: 'finance', description: 'Просмотр финансового контура, счетов и P&L' },
@@ -125,6 +135,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     'sales.cancel',
     'sales.price_override',
     'sales.return_without_sale',
+    'pos.operate',
+    'pos.shift.manage',
+    'pos.fiscal.read',
     'customers.read',
     'customers.write',
     'tax.read',
@@ -140,6 +153,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     'sales.read',
     'sales.write',
     'sales.post',
+    'pos.operate',
+    'pos.shift.manage',
     'customers.read',
     'customers.write',
     'documents.read',
@@ -159,6 +174,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     'dashboard.read',
     'purchases.read',
     'sales.read',
+    'pos.fiscal.read',
+    'pos.fiscal.reconcile',
     'finance.read',
     'finance.write',
     'tax.read',
@@ -170,6 +187,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
 
 export type NavSectionId =
   | 'home'
+  | 'pos'
   | 'products'
   | 'inventory'
   | 'purchases'
@@ -249,6 +267,20 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
       'Импорт истории поступлений и закупочных цен из CloudShop',
       'Реестр поставщиков и контроль условий поставки',
       'Собственные заказы поставщикам и приёмка с доп. расходами',
+    ],
+  },
+  {
+    id: 'pos',
+    path: '/pos',
+    label: 'Касса (POS)',
+    group: 'operations',
+    permission: 'pos.operate',
+    stageLabel: 'Этап 4B',
+    summary: 'Рабочее место кассира, кассовые смены, фискализация через ККТ/ОФД, сверка неопределённых исходов и администрирование касс.',
+    plannedCapabilities: [
+      'Быстрое рабочее место кассира поверх продаж (4A.3) и возвратов (4A.4)',
+      'Fail-closed Pre-Fiscal Validation Gate (4B.0) и transactional outbox (fiscal_attempts)',
+      'Управление ККТ (1062/ФФД/ФН), кассовые смены и очередь сверки unknown_outcome',
     ],
   },
   {

@@ -9,3 +9,4 @@ export * from './documents.ts';
 export * from './media.ts';
 export * from './analytics.ts';
 export * from './taxes.ts';
+export * from './pos.ts';
