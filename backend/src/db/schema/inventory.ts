@@ -536,6 +536,10 @@ export const inventoryCostAllocations = pgTable(
     allocatedQty: numeric('allocated_qty', { precision: 14, scale: 3 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 14, scale: 2 }).notNull(),
     totalCost: numeric('total_cost', { precision: 14, scale: 2 }).notNull(),
+    settledQueueId: uuid('settled_queue_id').references(
+      (): AnyPgColumn => inventoryNegativeStockQueue.id,
+      { onDelete: 'set null' },
+    ),
     isReversed: boolean('is_reversed').notNull().default(false),
     reversedByMovementId: uuid('reversed_by_movement_id').references(() => stockMovements.id),
     reversedAt: timestamp('reversed_at', { withTimezone: true }),
@@ -554,6 +558,9 @@ export const inventoryCostAllocations = pgTable(
     ),
     index('idx_inventory_cost_allocations_outflow').on(table.outflowMovementId),
     index('idx_inventory_cost_allocations_layer').on(table.costLayerId),
+    index('idx_inventory_cost_allocations_settled_queue')
+      .on(table.settledQueueId)
+      .where(sql`${table.settledQueueId} IS NOT NULL`),
     index('idx_inventory_cost_allocations_pre_cutover_test')
       .on(table.id)
       .where(sql`${table.isPreCutoverTest} = TRUE`),

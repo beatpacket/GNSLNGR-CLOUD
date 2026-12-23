@@ -39,6 +39,8 @@ export async function getCustomersSummary(
   return {
     totalCustomers: raw.totalCustomers,
     activeCustomers: raw.activeCustomers,
+    archivedCustomers: raw.archivedCustomers,
+    mergedCustomers: raw.mergedCustomers,
     inactiveCustomers: raw.inactiveCustomers,
     withPhoneCount: raw.withPhoneCount,
     withEmailCount: raw.withEmailCount,
@@ -138,6 +140,16 @@ export async function getCustomerDetail(
     limitations.push('У вашей текущей роли нет прав на просмотр истории продаж покупателя.');
   }
 
+  if (c.mergedIntoCustomerId) {
+    limitations.push(
+      'Эта карточка объединена с другим покупателем. Все продажи, возвраты и внешние связки перенесены в целевую карточку.',
+    );
+  } else if (!c.isActive) {
+    limitations.push(
+      'Карточка покупателя находится в архиве. Исторические документы и аналитические показатели сохранены.',
+    );
+  }
+
   return {
     id: c.id,
     fullName: c.fullName,
@@ -151,6 +163,11 @@ export async function getCustomerDetail(
     notes: c.notes,
     isActive: c.isActive,
     archivedAt: c.archivedAt,
+    mergedIntoCustomerId: c.mergedIntoCustomerId,
+    mergedIntoCustomerName: c.mergedIntoCustomerName,
+    mergedFromCount: c.mergedFromCount,
+    version: c.version,
+    erpManagedFields: c.erpManagedFields,
     source: c.source,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,

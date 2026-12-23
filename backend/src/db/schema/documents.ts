@@ -1,9 +1,11 @@
 import { desc, sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -167,6 +169,12 @@ export const sales = pgTable(
     cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
     cancelReason: text('cancel_reason'),
     isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    idempotencyKey: text('idempotency_key'),
+    version: integer('version').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    copiedFromId: uuid('copied_from_id').references((): AnyPgColumn => sales.id, {
+      onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -196,9 +204,20 @@ export const sales = pgTable(
       'chk_sales_pre_cutover_erp_only',
       sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
     ),
+    check('chk_sales_version_pos', sql`${table.version} >= 1`),
+    check('chk_sales_subtotal_nonneg', sql`${table.subtotalAmount} >= 0`),
+    check('chk_sales_discount_nonneg', sql`${table.discountAmount} >= 0`),
+    check('chk_sales_total_amount_nonneg', sql`${table.totalAmount} >= 0`),
+    check(
+      'chk_sales_total_cost_nonneg',
+      sql`${table.totalCost} IS NULL OR ${table.totalCost} >= 0`,
+    ),
     uniqueIndex('uq_sales_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    uniqueIndex('uq_sales_idempotency_key')
+      .on(table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
     index('idx_sales_pre_cutover_test')
       .on(table.id)
       .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
@@ -225,13 +244,32 @@ export const saleItems = pgTable(
     skuSnapshot: text('sku_snapshot'),
     qty: numeric('qty', { precision: 14, scale: 3 }).notNull(),
     unitPrice: numeric('unit_price', { precision: 14, scale: 2 }).notNull(),
+    baseUnitPrice: numeric('base_unit_price', { precision: 14, scale: 2 }),
+    discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }),
     discountAmount: numeric('discount_amount', { precision: 14, scale: 2 }).notNull().default('0'),
     lineTotal: numeric('line_total', { precision: 14, scale: 2 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 14, scale: 2 }),
     costSource: text('cost_source').notNull().default('unknown'),
+    priceOverrideReason: text('price_override_reason'),
+    note: text('note'),
   },
   (table) => [
     check('chk_sale_items_qty', sql`${table.qty} > 0`),
+    check('chk_sale_items_unit_price_nonneg', sql`${table.unitPrice} >= 0`),
+    check('chk_sale_items_discount_nonneg', sql`${table.discountAmount} >= 0`),
+    check('chk_sale_items_line_total_nonneg', sql`${table.lineTotal} >= 0`),
+    check(
+      'chk_sale_items_unit_cost_nonneg',
+      sql`${table.unitCost} IS NULL OR ${table.unitCost} >= 0`,
+    ),
+    check(
+      'chk_sale_items_base_unit_price_nonneg',
+      sql`${table.baseUnitPrice} IS NULL OR ${table.baseUnitPrice} >= 0`,
+    ),
+    check(
+      'chk_sale_items_discount_percent_bounds',
+      sql`${table.discountPercent} IS NULL OR (${table.discountPercent} >= 0 AND ${table.discountPercent} <= 100)`,
+    ),
     check(
       'chk_sale_items_cost_source',
       sql`${table.costSource} IN ('cloudshop_movement', 'erp_calculated', 'estimated', 'unknown')`,
@@ -256,10 +294,14 @@ export const returns = pgTable(
     ),
     customerId: uuid('customer_id').references(() => customers.id),
     supplierId: uuid('supplier_id').references(() => suppliers.id),
+    cashShiftId: uuid('cash_shift_id'),
     status: text('status').notNull(),
     returnedAt: timestamp('returned_at', { withTimezone: true }).notNull(),
     postedAt: timestamp('posted_at', { withTimezone: true }),
     totalAmount: numeric('total_amount', { precision: 14, scale: 2 }).notNull().default('0'),
+    totalCost: numeric('total_cost', { precision: 14, scale: 2 }),
+    costCompleteness: text('cost_completeness').notNull().default('missing'),
+    refundMethodSummary: text('refund_method_summary'),
     reasonCode: text('reason_code'),
     reasonNote: text('reason_note'),
     source: text('source').notNull(),
@@ -271,6 +313,12 @@ export const returns = pgTable(
     cancelledByUserId: uuid('cancelled_by_user_id').references(() => users.id),
     cancelReason: text('cancel_reason'),
     isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    idempotencyKey: text('idempotency_key'),
+    version: integer('version').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    copiedFromId: uuid('copied_from_id').references((): AnyPgColumn => returns.id, {
+      onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -291,9 +339,26 @@ export const returns = pgTable(
       'chk_returns_pre_cutover_erp_only',
       sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
     ),
+    check('chk_returns_version_pos', sql`${table.version} >= 1`),
+    check('chk_returns_total_amount_nonneg', sql`${table.totalAmount} >= 0`),
+    check(
+      'chk_returns_total_cost_nonneg',
+      sql`${table.totalCost} IS NULL OR ${table.totalCost} >= 0`,
+    ),
+    check(
+      'chk_returns_cost_completeness',
+      sql`${table.costCompleteness} IN ('full', 'partial', 'missing')`,
+    ),
+    check(
+      'chk_returns_refund_method_summary',
+      sql`${table.refundMethodSummary} IS NULL OR ${table.refundMethodSummary} IN ('cash', 'card', 'sbp', 'mixed', 'unknown')`,
+    ),
     uniqueIndex('uq_returns_source_ext')
       .on(table.source, table.externalId)
       .where(sql`${table.externalId} IS NOT NULL`),
+    uniqueIndex('uq_returns_idempotency_key')
+      .on(table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
     index('idx_returns_pre_cutover_test')
       .on(table.id)
       .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
@@ -311,18 +376,35 @@ export const returnItems = pgTable(
     returnId: uuid('return_id')
       .notNull()
       .references(() => returns.id, { onDelete: 'cascade' }),
+    originalSaleItemId: uuid('original_sale_item_id').references(() => saleItems.id, {
+      onDelete: 'restrict',
+    }),
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id),
+    productNameSnapshot: text('product_name_snapshot'),
+    skuSnapshot: text('sku_snapshot'),
     qty: numeric('qty', { precision: 14, scale: 3 }).notNull(),
     unitPrice: numeric('unit_price', { precision: 14, scale: 2 }).notNull(),
     lineTotal: numeric('line_total', { precision: 14, scale: 2 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 14, scale: 2 }),
+    costSource: text('cost_source').notNull().default('unknown'),
     itemCondition: text('item_condition').notNull().default('unknown'),
     restockDecision: text('restock_decision').notNull().default('restock'),
+    note: text('note'),
   },
   (table) => [
     check('chk_return_items_qty', sql`${table.qty} > 0`),
+    check('chk_return_items_unit_price_nonneg', sql`${table.unitPrice} >= 0`),
+    check('chk_return_items_line_total_nonneg', sql`${table.lineTotal} >= 0`),
+    check(
+      'chk_return_items_unit_cost_nonneg',
+      sql`${table.unitCost} IS NULL OR ${table.unitCost} >= 0`,
+    ),
+    check(
+      'chk_return_items_cost_source',
+      sql`${table.costSource} IN ('cloudshop_movement', 'erp_calculated', 'estimated', 'unknown')`,
+    ),
     check(
       'chk_return_items_condition',
       sql`${table.itemCondition} IN ('sellable', 'damaged', 'defective', 'unknown')`,
@@ -333,6 +415,9 @@ export const returnItems = pgTable(
     ),
     index('idx_return_items_return').on(table.returnId),
     index('idx_return_items_product').on(table.productId),
+    index('idx_return_items_original_sale_item')
+      .on(table.originalSaleItemId)
+      .where(sql`${table.originalSaleItemId} IS NOT NULL`),
   ],
 );
 

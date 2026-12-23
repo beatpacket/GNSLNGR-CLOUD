@@ -48,6 +48,9 @@ import type {
   CustomerActivityFilter,
   CustomerContactFilter,
   CustomerDetailResponse,
+  CustomerDuplicateCheckResponse,
+  CustomerMergePreviewResponse,
+  CustomerMergeResultResponse,
   CustomerSortBy,
   CustomersListResponse,
   CustomersSummaryResponse,
@@ -165,6 +168,18 @@ import type {
   WarehouseSupplierOptionDto,
   WorkerHealthResponse,
   XyzClass,
+  CancelSaleInput,
+  CreateSaleInput,
+  PostSaleInput,
+  PostSaleResponse,
+  SaleDetailDto,
+  SaleLifecycleActionInput,
+  SalesCustomerSearchItemDto,
+  SalesListQueryInput,
+  SalesListResponse,
+  SalesProductSearchItemDto,
+  SalesSummaryResponse,
+  UpdateSaleInput,
 } from '../../../shared/index.ts';
 
 // Kept strictly in JS memory (never persisted to localStorage/sessionStorage)
@@ -774,6 +789,88 @@ export const apiClient = {
 
   getCustomerDetail: (id: string) =>
     request<CustomerDetailResponse>(`/api/customers/${encodeURIComponent(id)}`),
+
+  checkCustomerDuplicates: (body: {
+    phone?: string | null;
+    email?: string | null;
+    excludeCustomerId?: string | null;
+  }) =>
+    request<CustomerDuplicateCheckResponse>('/api/customers/check-duplicates', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  createCustomer: (body: {
+    fullName: string;
+    phone?: string | null;
+    email?: string | null;
+    gender?: 'male' | 'female' | 'other' | null;
+    birthday?: string | null;
+    personalDiscountPct?: string | number | null;
+    customerGroupCode?: string | null;
+    notes?: string | null;
+    allowDuplicate?: boolean;
+  }) =>
+    request<CustomerDetailResponse>('/api/customers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateCustomer: (
+    id: string,
+    body: {
+      expectedVersion: number;
+      fullName?: string;
+      phone?: string | null;
+      email?: string | null;
+      gender?: 'male' | 'female' | 'other' | null;
+      birthday?: string | null;
+      personalDiscountPct?: string | number | null;
+      customerGroupCode?: string | null;
+      notes?: string | null;
+      allowDuplicate?: boolean;
+    },
+  ) =>
+    request<CustomerDetailResponse>(`/api/customers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveCustomer: (
+    id: string,
+    body: { expectedVersion?: number; reason?: string | null } = {},
+  ) =>
+    request<CustomerDetailResponse>(`/api/customers/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  restoreCustomer: (
+    id: string,
+    body: { expectedVersion?: number; reason?: string | null } = {},
+  ) =>
+    request<CustomerDetailResponse>(`/api/customers/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  previewCustomerMerge: (body: { sourceCustomerId: string; targetCustomerId: string }) =>
+    request<CustomerMergePreviewResponse>('/api/customers/merge/preview', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  executeCustomerMerge: (body: {
+    sourceCustomerId: string;
+    targetCustomerId: string;
+    expectedSourceVersion?: number;
+    expectedTargetVersion?: number;
+    reason?: string | null;
+  }) =>
+    request<CustomerMergeResultResponse>('/api/customers/merge', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   getSuppliersSummary: () => request<SuppliersSummaryResponse>('/api/suppliers/summary'),
 
@@ -1696,4 +1793,94 @@ export const apiClient = {
         body: JSON.stringify(body),
       },
     ),
+
+  // --- Stage 4A.3: Operational Sales Contour (/api/sales/*) ---
+
+  getSalesSummary: () => request<SalesSummaryResponse>('/api/sales/summary'),
+
+  getSalesWarehouses: () =>
+    request<{ items: WarehouseRecordDto[] }>('/api/sales/warehouses'),
+
+  searchSalesProducts: (params: { q?: string; warehouseId?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q !== undefined) search.set('q', params.q);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: SalesProductSearchItemDto[] }>(
+      `/api/sales/products/search${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  searchSalesCustomers: (params: { q?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q !== undefined) search.set('q', params.q);
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: SalesCustomerSearchItemDto[] }>(
+      `/api/sales/customers/search${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getSalesList: (params: SalesListQueryInput = {}) => {
+    const search = new URLSearchParams();
+    if (params.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params.status) search.set('status', params.status);
+    if (params.source) search.set('source', params.source);
+    if (params.channel) search.set('channel', params.channel);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.customerId) search.set('customerId', params.customerId);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<SalesListResponse>(`/api/sales${qs ? `?${qs}` : ''}`);
+  },
+
+  getSaleDetail: (id: string) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}`),
+
+  createSale: (body: CreateSaleInput) =>
+    request<{ sale: SaleDetailDto; idempotentReplay: boolean }>('/api/sales', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateSale: (id: string, body: UpdateSaleInput) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  copySale: (id: string) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}/copy`, {
+      method: 'POST',
+    }),
+
+  submitSaleForReview: (id: string, body: SaleLifecycleActionInput = {}) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  returnSaleToDraft: (id: string, body: SaleLifecycleActionInput = {}) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}/return-draft`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  postSale: (id: string, body: PostSaleInput = {}) =>
+    request<PostSaleResponse>(`/api/sales/${encodeURIComponent(id)}/post`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  cancelSale: (id: string, body: CancelSaleInput) =>
+    request<SaleDetailDto>(`/api/sales/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };

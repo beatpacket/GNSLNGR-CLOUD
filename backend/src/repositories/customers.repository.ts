@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import type {
+  CustomerDuplicateCandidateDto,
   CustomerExternalLinkItem,
   CustomerListItem,
   CustomerOperationHistoryItem,
@@ -6,7 +8,8 @@ import type {
   CustomersQueryInput,
   DocumentStatus,
 } from '../../../shared/index.ts';
-import { pool } from '../infrastructure/database/pool.ts';
+import { normalizeCustomerPhoneInput } from '../../../shared/index.ts';
+import { pool, type DbExecutor } from '../infrastructure/database/pool.ts';
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
@@ -32,6 +35,8 @@ function toNullableDateStr(value: unknown): string | null {
 export interface CustomersSummaryRaw {
   totalCustomers: number;
   activeCustomers: number;
+  archivedCustomers: number;
+  mergedCustomers: number;
   inactiveCustomers: number;
   withPhoneCount: number;
   withEmailCount: number;
@@ -55,6 +60,11 @@ export interface CustomerDetailRow {
   notes: string | null;
   isActive: boolean;
   archivedAt: string | null;
+  mergedIntoCustomerId: string | null;
+  mergedIntoCustomerName: string | null;
+  mergedFromCount: number;
+  version: number;
+  erpManagedFields: string[];
   source: string;
   createdAt: string;
   updatedAt: string;
@@ -70,6 +80,8 @@ export async function getCustomersSummaryRepo(): Promise<CustomersSummaryRaw> {
     pool.query<{
       total_customers: number;
       active_customers: number;
+      archived_customers: number;
+      merged_customers: number;
       inactive_customers: number;
       with_phone: number;
       with_email: number;
@@ -79,10 +91,13 @@ export async function getCustomersSummaryRepo(): Promise<CustomersSummaryRaw> {
         SELECT DISTINCT customer_id
         FROM sales
         WHERE customer_id IS NOT NULL
+          AND status = 'posted'
       )
       SELECT
         count(*)::int AS total_customers,
-        count(*) FILTER (WHERE c.is_active = true)::int AS active_customers,
+        count(*) FILTER (WHERE c.is_active = true AND c.merged_into_customer_id IS NULL)::int AS active_customers,
+        count(*) FILTER (WHERE c.is_active = false AND c.merged_into_customer_id IS NULL)::int AS archived_customers,
+        count(*) FILTER (WHERE c.merged_into_customer_id IS NOT NULL)::int AS merged_customers,
         count(*) FILTER (WHERE c.is_active = false)::int AS inactive_customers,
         count(*) FILTER (WHERE c.phone_normalized IS NOT NULL AND btrim(c.phone_normalized) <> '')::int AS with_phone,
         count(*) FILTER (WHERE c.email IS NOT NULL AND btrim(c.email) <> '')::int AS with_email,
@@ -100,6 +115,7 @@ export async function getCustomersSummaryRepo(): Promise<CustomersSummaryRaw> {
         count(*) FILTER (WHERE customer_id IS NOT NULL)::int AS linked_sales,
         count(*) FILTER (WHERE customer_id IS NULL)::int AS anonymous_sales
       FROM sales
+      WHERE status = 'posted'
     `),
   ]);
 
@@ -111,6 +127,8 @@ export async function getCustomersSummaryRepo(): Promise<CustomersSummaryRaw> {
   return {
     totalCustomers,
     activeCustomers: Number(cRow?.active_customers ?? 0),
+    archivedCustomers: Number(cRow?.archived_customers ?? 0),
+    mergedCustomers: Number(cRow?.merged_customers ?? 0),
     inactiveCustomers: Number(cRow?.inactive_customers ?? 0),
     withPhoneCount: Number(cRow?.with_phone ?? 0),
     withEmailCount: Number(cRow?.with_email ?? 0),
@@ -129,7 +147,11 @@ export async function listCustomersRepo(
   const params: unknown[] = [];
 
   if (query.status === 'active') {
-    conditions.push('c.is_active = true');
+    conditions.push('c.is_active = true AND c.merged_into_customer_id IS NULL');
+  } else if (query.status === 'archived') {
+    conditions.push('c.is_active = false AND c.merged_into_customer_id IS NULL');
+  } else if (query.status === 'merged') {
+    conditions.push('c.merged_into_customer_id IS NOT NULL');
   } else if (query.status === 'inactive') {
     conditions.push('c.is_active = false');
   }
@@ -153,10 +175,19 @@ export async function listCustomersRepo(
   if (query.q) {
     params.push(`%${escapeLike(query.q)}%`);
     const pIdx = params.length;
+    const phoneParsed = normalizeCustomerPhoneInput(query.q);
+    const phoneOrClause =
+      phoneParsed.ok && phoneParsed.value
+        ? (() => {
+            params.push(phoneParsed.value);
+            return `OR c.phone_normalized = $${params.length}`;
+          })()
+        : '';
     conditions.push(`(
       c.full_name ILIKE $${pIdx} ESCAPE '\\'
       OR COALESCE(c.phone_normalized, '') ILIKE $${pIdx} ESCAPE '\\'
       OR COALESCE(c.email, '') ILIKE $${pIdx} ESCAPE '\\'
+      ${phoneOrClause}
       OR EXISTS (
         SELECT 1
         FROM customer_external_links cel_q
@@ -194,6 +225,7 @@ export async function listCustomersRepo(
         MAX(sold_at) AS last_sale_at
       FROM sales
       WHERE customer_id IS NOT NULL
+        AND status = 'posted'
       GROUP BY customer_id
     ),
     returns_agg AS (
@@ -203,6 +235,7 @@ export async function listCustomersRepo(
       FROM returns
       WHERE customer_id IS NOT NULL
         AND return_type = 'customer_return'
+        AND status = 'posted'
       GROUP BY customer_id
     )
   `;
@@ -233,6 +266,9 @@ export async function listCustomersRepo(
     personal_discount_pct: string | null;
     loyalty_bonus_balance: string;
     is_active: boolean;
+    archived_at: Date | string | null;
+    merged_into_customer_id: string | null;
+    version: number;
     source: string;
     external_ids: string[] | null;
     sales_count: number;
@@ -251,6 +287,9 @@ export async function listCustomersRepo(
         c.personal_discount_pct::text AS personal_discount_pct,
         c.loyalty_bonus_balance::text AS loyalty_bonus_balance,
         c.is_active,
+        c.archived_at,
+        c.merged_into_customer_id,
+        c.version,
         c.source,
         COALESCE(
           (
@@ -284,6 +323,9 @@ export async function listCustomersRepo(
     discountPercent: row.personal_discount_pct,
     bonusBalance: row.loyalty_bonus_balance,
     isActive: row.is_active,
+    archivedAt: toNullableIso(row.archived_at),
+    mergedIntoCustomerId: row.merged_into_customer_id,
+    version: Number(row.version ?? 1),
     source: row.source,
     externalIds: Array.isArray(row.external_ids) ? row.external_ids : [],
     salesCount: Number(row.sales_count ?? 0),
@@ -316,6 +358,11 @@ export async function getCustomerDetailByIdRepo(id: string): Promise<{
     notes: string | null;
     is_active: boolean;
     archived_at: Date | string | null;
+    merged_into_customer_id: string | null;
+    merged_into_customer_name: string | null;
+    merged_from_count: number;
+    version: number;
+    erp_managed_fields: string[] | null;
     source: string;
     created_at: Date | string;
     updated_at: Date | string;
@@ -339,19 +386,25 @@ export async function getCustomerDetailByIdRepo(id: string): Promise<{
         c.notes,
         c.is_active,
         c.archived_at,
+        c.merged_into_customer_id,
+        mt.full_name AS merged_into_customer_name,
+        (SELECT count(*)::int FROM customers ch WHERE ch.merged_into_customer_id = c.id) AS merged_from_count,
+        c.version,
+        c.erp_managed_fields,
         c.source,
         c.created_at,
         c.updated_at,
-        (SELECT count(*)::int FROM sales s WHERE s.customer_id = c.id) AS sales_count,
+        (SELECT count(*)::int FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS sales_count,
         (
           SELECT count(*)::int
           FROM returns r
-          WHERE r.customer_id = c.id AND r.return_type = 'customer_return'
+          WHERE r.customer_id = c.id AND r.return_type = 'customer_return' AND r.status = 'posted'
         ) AS returns_count,
-        (SELECT SUM(s.total_amount)::numeric(14, 2)::text FROM sales s WHERE s.customer_id = c.id) AS sales_total,
-        (SELECT MIN(s.sold_at) FROM sales s WHERE s.customer_id = c.id) AS first_sale_at,
-        (SELECT MAX(s.sold_at) FROM sales s WHERE s.customer_id = c.id) AS last_sale_at
+        (SELECT SUM(s.total_amount)::numeric(14, 2)::text FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS sales_total,
+        (SELECT MIN(s.sold_at) FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS first_sale_at,
+        (SELECT MAX(s.sold_at) FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS last_sale_at
       FROM customers c
+      LEFT JOIN customers mt ON mt.id = c.merged_into_customer_id
       WHERE c.id = $1
       LIMIT 1
     `,
@@ -460,6 +513,7 @@ export async function getCustomerDetailByIdRepo(id: string): Promise<{
         JOIN sale_items si ON si.sale_id = s.id
         JOIN products p ON p.id = si.product_id
         WHERE s.customer_id = $1
+          AND s.status = 'posted'
         GROUP BY p.id, p.name, p.sku, p.unit, p.is_active
         ORDER BY SUM(si.line_total) DESC, SUM(si.qty) DESC, lower(p.name) ASC
         LIMIT 25
@@ -482,6 +536,11 @@ export async function getCustomerDetailByIdRepo(id: string): Promise<{
       notes: row.notes,
       isActive: row.is_active,
       archivedAt: toNullableIso(row.archived_at),
+      mergedIntoCustomerId: row.merged_into_customer_id,
+      mergedIntoCustomerName: row.merged_into_customer_name ?? null,
+      mergedFromCount: Number(row.merged_from_count ?? 0),
+      version: Number(row.version ?? 1),
+      erpManagedFields: Array.isArray(row.erp_managed_fields) ? row.erp_managed_fields : [],
       source: row.source,
       createdAt: toIso(row.created_at),
       updatedAt: toIso(row.updated_at),
@@ -520,4 +579,132 @@ export async function getCustomerDetailByIdRepo(id: string): Promise<{
       lastPurchasedAt: toIso(p.last_purchased_at),
     })),
   };
+}
+
+function normalizeExecuteRows<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (result && typeof result === 'object' && 'rows' in result && Array.isArray(result.rows)) {
+    return result.rows as T[];
+  }
+  return [];
+}
+
+/**
+ * Finds active, unmerged customers matching a normalized phone and/or lowercase email.
+ * Archived and merged customers are intentionally excluded from active duplicate warnings.
+ */
+export async function findDuplicateCustomersRepo(
+  executor: DbExecutor | null,
+  params: {
+    normalizedPhone: string | null;
+    comparisonEmail: string | null;
+    excludeCustomerId?: string | null;
+  },
+): Promise<CustomerDuplicateCandidateDto[]> {
+  const { normalizedPhone, comparisonEmail, excludeCustomerId } = params;
+  if (!normalizedPhone && !comparisonEmail) {
+    return [];
+  }
+
+  const phoneMatch = normalizedPhone ? sql`c.phone_normalized = ${normalizedPhone}` : sql`FALSE`;
+  const emailMatch = comparisonEmail ? sql`lower(c.email) = ${comparisonEmail}` : sql`FALSE`;
+  const excludeClause = excludeCustomerId ? sql`AND c.id <> ${excludeCustomerId}::uuid` : sql``;
+
+  const querySql = sql`
+    SELECT
+      c.id,
+      c.full_name,
+      c.phone_normalized,
+      c.email,
+      c.source,
+      (SELECT count(*)::int FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS sales_count,
+      (SELECT MAX(s.sold_at) FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS last_sale_at,
+      (${phoneMatch}) AS matched_phone,
+      (${emailMatch}) AS matched_email
+    FROM customers c
+    WHERE c.is_active = TRUE
+      AND c.merged_into_customer_id IS NULL
+      ${excludeClause}
+      AND ((${phoneMatch}) OR (${emailMatch}))
+    ORDER BY lower(c.full_name) ASC, c.id ASC
+    LIMIT 20
+  `;
+
+  let rows: Array<{
+    id: string;
+    full_name: string;
+    phone_normalized: string | null;
+    email: string | null;
+    source: string;
+    sales_count: number;
+    last_sale_at: Date | string | null;
+    matched_phone: boolean;
+    matched_email: boolean;
+  }>;
+
+  if (executor) {
+    rows = normalizeExecuteRows(await executor.execute(querySql));
+  } else {
+    const conds: string[] = [];
+    const args: unknown[] = [];
+    let phoneExpr = 'FALSE';
+    let emailExpr = 'FALSE';
+
+    if (normalizedPhone) {
+      args.push(normalizedPhone);
+      phoneExpr = `c.phone_normalized = $${args.length}`;
+      conds.push(phoneExpr);
+    }
+    if (comparisonEmail) {
+      args.push(comparisonEmail);
+      emailExpr = `lower(c.email) = $${args.length}`;
+      conds.push(emailExpr);
+    }
+
+    let excludeSql = '';
+    if (excludeCustomerId) {
+      args.push(excludeCustomerId);
+      excludeSql = `AND c.id <> $${args.length}::uuid`;
+    }
+
+    const res = await pool.query(
+      `
+        SELECT
+          c.id,
+          c.full_name,
+          c.phone_normalized,
+          c.email,
+          c.source,
+          (SELECT count(*)::int FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS sales_count,
+          (SELECT MAX(s.sold_at) FROM sales s WHERE s.customer_id = c.id AND s.status = 'posted') AS last_sale_at,
+          (${phoneExpr}) AS matched_phone,
+          (${emailExpr}) AS matched_email
+        FROM customers c
+        WHERE c.is_active = TRUE
+          AND c.merged_into_customer_id IS NULL
+          ${excludeSql}
+          AND (${conds.join(' OR ')})
+        ORDER BY lower(c.full_name) ASC, c.id ASC
+        LIMIT 20
+      `,
+      args,
+    );
+    rows = res.rows;
+  }
+
+  return rows.map((row) => {
+    const matchedBy: Array<'phone' | 'email'> = [];
+    if (row.matched_phone) matchedBy.push('phone');
+    if (row.matched_email) matchedBy.push('email');
+    return {
+      id: row.id,
+      fullName: row.full_name,
+      phone: row.phone_normalized,
+      email: row.email,
+      source: row.source,
+      salesCount: Number(row.sales_count ?? 0),
+      lastSaleAt: toNullableIso(row.last_sale_at),
+      matchedBy,
+    };
+  });
 }

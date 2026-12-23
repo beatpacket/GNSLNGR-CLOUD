@@ -443,6 +443,7 @@ export async function rebuildForecastsForRun(params: {
         FROM inventory_discrepancies
         WHERE status = 'open'
           AND severity = 'critical'
+          AND is_pre_cutover_test = false
       `,
     );
     const criticalDiscProducts = new Set<string>(discRes.rows.map((r) => r.product_id));

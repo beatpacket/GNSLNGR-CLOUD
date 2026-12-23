@@ -230,6 +230,7 @@ export async function queryReconciliationReport(params: {
           FROM sales s
           LEFT JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
           GROUP BY s.id, s.sale_number, s.external_id, s.total_amount
         )
         SELECT
@@ -266,6 +267,7 @@ export async function queryReconciliationReport(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
         ),
         r_totals AS (
           SELECT
@@ -278,6 +280,7 @@ export async function queryReconciliationReport(params: {
           JOIN return_items ri ON ri.return_id = r.id
           WHERE r.status = 'posted'
             AND r.return_type = 'customer_return'
+            AND r.is_pre_cutover_test = false
         )
         SELECT
           s_totals.std_sales::text AS gross_sales_std,
@@ -328,6 +331,27 @@ export async function queryReconciliationReport(params: {
       ledger_sum: string;
       open_discrepancies_cnt: string;
     }>(`
+      WITH pre_cutover_test_deltas AS (
+        SELECT
+          warehouse_id,
+          product_id,
+          COALESCE(SUM(qty_delta), 0) AS test_net_delta
+        FROM stock_movements
+        WHERE is_pre_cutover_test = true
+        GROUP BY 1, 2
+      ),
+      adj_balances AS (
+        SELECT
+          ib.external_sync_status,
+          ib.physical_qty - COALESCE(ptd.test_net_delta, 0) AS physical_qty,
+          ib.ledger_qty - COALESCE(ptd.test_net_delta, 0) AS ledger_qty
+        FROM inventory_balances ib
+        JOIN warehouses w ON w.id = ib.warehouse_id
+        LEFT JOIN pre_cutover_test_deltas ptd
+          ON ptd.warehouse_id = ib.warehouse_id
+         AND ptd.product_id = ib.product_id
+        WHERE w.is_pre_cutover_test = false
+      )
       SELECT
         count(*)::text AS total_rows,
         count(*) FILTER (WHERE external_sync_status = 'ok')::text AS ok_rows,
@@ -335,8 +359,8 @@ export async function queryReconciliationReport(params: {
         count(*) FILTER (WHERE external_sync_status = 'ok' AND physical_qty <> ledger_qty)::text AS mismatch_rows,
         COALESCE(SUM(physical_qty) FILTER (WHERE external_sync_status = 'ok'), 0)::text AS physical_sum,
         COALESCE(SUM(ledger_qty) FILTER (WHERE external_sync_status = 'ok'), 0)::text AS ledger_sum,
-        (SELECT count(*) FROM inventory_discrepancies WHERE status IN ('open', 'in_review'))::text AS open_discrepancies_cnt
-      FROM inventory_balances
+        (SELECT count(*) FROM inventory_discrepancies WHERE status IN ('open', 'in_review') AND is_pre_cutover_test = false)::text AS open_discrepancies_cnt
+      FROM adj_balances
     `),
     pool.query<{
       all_moves_qty: string;
@@ -351,6 +375,7 @@ export async function queryReconciliationReport(params: {
           count(*)::text AS all_moves_cnt,
           count(*) FILTER (WHERE NOT (id = ANY($1::uuid[])))::text AS std_moves_cnt
         FROM stock_movements
+        WHERE is_pre_cutover_test = false
       `,
       [exclMovementIds],
     ),
@@ -384,6 +409,7 @@ export async function queryReconciliationReport(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
           GROUP BY s.id, s.customer_id, s.total_amount
         )
         SELECT
@@ -399,7 +425,7 @@ export async function queryReconciliationReport(params: {
           COALESCE(SUM(all_lines_amt) FILTER (WHERE customer_id IS NOT NULL), 0)::numeric(14,2)::text AS all_ident_sales_rev,
           COALESCE(SUM(all_lines_amt) FILTER (WHERE customer_id IS NULL), 0)::numeric(14,2)::text AS all_anon_sales_rev,
           COALESCE(SUM(header_amt), 0)::numeric(14,2)::text AS all_headers_rev,
-          (SELECT count(*) FROM customers)::text AS customers_cnt,
+          (SELECT count(*) FROM customers WHERE is_pre_cutover_test = false)::text AS customers_cnt,
           (SELECT count(*) FROM customer_metrics WHERE $1::uuid IS NOT NULL AND calc_run_id = $1::uuid)::text AS rfm_customers_cnt
         FROM per_sale
       `,
@@ -418,7 +444,8 @@ export async function queryReconciliationReport(params: {
           COALESCE(SUM(qty_delta), 0)::text AS anomaly_net_all,
           COALESCE(SUM(qty_delta) FILTER (WHERE NOT (id = ANY($1::uuid[]))), 0)::text AS anomaly_net_std
         FROM stock_movements
-        WHERE (occurred_at AT TIME ZONE $2)::date = DATE '2019-07-23'
+        WHERE is_pre_cutover_test = false
+          AND (occurred_at AT TIME ZONE $2)::date = DATE '2019-07-23'
           AND abs(qty_delta) >= 1000000
       `,
       [exclMovementIds, tz],
@@ -441,6 +468,7 @@ export async function queryReconciliationReport(params: {
                 FROM sales s
                 JOIN sale_items si ON si.sale_id = s.id
                 WHERE s.status = 'posted'
+                  AND s.is_pre_cutover_test = false
                   AND NOT (s.id = ANY($1::uuid[]))
                   AND NOT (si.id = ANY($2::uuid[]))
                 GROUP BY 1
@@ -462,7 +490,7 @@ export async function queryReconciliationReport(params: {
                 FULL OUTER JOIN mart_by_day m ON m.metric_date = r.metric_date
               )
               SELECT
-                (SELECT count(*) FROM sales WHERE status = 'posted' AND (sold_at AT TIME ZONE 'UTC')::date <> (sold_at AT TIME ZONE $3)::date)::text AS shifted_sales_cnt,
+                (SELECT count(*) FROM sales WHERE status = 'posted' AND is_pre_cutover_test = false AND (sold_at AT TIME ZONE 'UTC')::date <> (sold_at AT TIME ZONE $3)::date)::text AS shifted_sales_cnt,
                 count(*)::text AS total_days,
                 count(*) FILTER (WHERE abs(r_rev - m_rev) > 0.005)::text AS mismatched_days
               FROM joined
@@ -480,7 +508,7 @@ export async function queryReconciliationReport(params: {
       }>(
         `
           SELECT
-            (SELECT count(*) FROM sale_items WHERE unit_cost IS NULL)::text AS null_cost_sale_items,
+            (SELECT count(*) FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE si.unit_cost IS NULL AND s.is_pre_cutover_test = false)::text AS null_cost_sale_items,
             (SELECT count(*) FROM analytics_assortment_snapshots
               WHERE $1::uuid IS NOT NULL AND calc_run_id = $1::uuid
                 AND cost_coverage_pct = 0
@@ -538,6 +566,7 @@ export async function queryReconciliationReport(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
         `,
         [params.rfmRun?.id ?? null, exclSaleDocIds, exclSaleItemIds],
       ),
@@ -1259,19 +1288,41 @@ export async function queryMethodologyStatus(): Promise<AnalyticsMethodologyStat
       active_exclusions: string;
       unmet_demand_cnt: string;
     }>(`
+      WITH pre_cutover_test_deltas AS (
+        SELECT
+          warehouse_id,
+          product_id,
+          COALESCE(SUM(qty_delta), 0) AS test_net_delta
+        FROM stock_movements
+        WHERE is_pre_cutover_test = true
+        GROUP BY 1, 2
+      ),
+      adj_balances AS (
+        SELECT
+          ib.product_id,
+          ib.external_sync_status,
+          ib.physical_qty - COALESCE(ptd.test_net_delta, 0) AS physical_qty,
+          ib.ledger_qty - COALESCE(ptd.test_net_delta, 0) AS ledger_qty
+        FROM inventory_balances ib
+        JOIN warehouses w ON w.id = ib.warehouse_id
+        LEFT JOIN pre_cutover_test_deltas ptd
+          ON ptd.warehouse_id = ib.warehouse_id
+         AND ptd.product_id = ib.product_id
+        WHERE w.is_pre_cutover_test = false
+      )
       SELECT
-        (SELECT count(*) FROM sale_items)::text AS total_sale_items,
-        (SELECT count(*) FROM sale_items WHERE unit_cost IS NULL)::text AS missing_cost_sale_items,
-        (SELECT COALESCE(ROUND(100.0 * count(*) FILTER (WHERE unit_cost IS NULL) / NULLIF(count(*), 0), 2), 0) FROM sale_items)::text AS missing_cost_pct,
-        (SELECT count(*) FROM returns)::text AS total_returns,
-        (SELECT count(*) FROM returns WHERE original_sale_id IS NULL AND original_purchase_receipt_id IS NULL)::text AS unlinked_returns,
-        (SELECT count(*) FROM sales WHERE status = 'posted')::text AS total_sales,
-        (SELECT count(*) FROM sales WHERE status = 'posted' AND customer_id IS NULL)::text AS anon_sales,
-        (SELECT count(*) FROM sales WHERE status = 'posted' AND (payment_method_summary IS NULL OR payment_method_summary = 'unknown'))::text AS unknown_payment_sales,
-        (SELECT count(*) FROM inventory_balances WHERE external_sync_status <> 'ok')::text AS stock_unknown_balances,
-        (SELECT count(*) FROM inventory_balances WHERE external_sync_status = 'ok' AND physical_qty <> ledger_qty)::text AS mismatch_balances,
-        (SELECT count(*) FROM inventory_discrepancies WHERE status IN ('open', 'in_review'))::text AS open_gaps,
-        (SELECT count(*) FROM inventory_balances ib JOIN products p ON p.id = ib.product_id WHERE (p.is_active = false OR p.is_deleted_externally = true) AND ib.external_sync_status = 'ok' AND ib.physical_qty > 0)::text AS archived_with_stock,
+        (SELECT count(*) FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.is_pre_cutover_test = false)::text AS total_sale_items,
+        (SELECT count(*) FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE si.unit_cost IS NULL AND s.is_pre_cutover_test = false)::text AS missing_cost_sale_items,
+        (SELECT COALESCE(ROUND(100.0 * count(*) FILTER (WHERE si.unit_cost IS NULL) / NULLIF(count(*), 0), 2), 0) FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.is_pre_cutover_test = false)::text AS missing_cost_pct,
+        (SELECT count(*) FROM returns WHERE is_pre_cutover_test = false)::text AS total_returns,
+        (SELECT count(*) FROM returns WHERE is_pre_cutover_test = false AND original_sale_id IS NULL AND original_purchase_receipt_id IS NULL)::text AS unlinked_returns,
+        (SELECT count(*) FROM sales WHERE status = 'posted' AND is_pre_cutover_test = false)::text AS total_sales,
+        (SELECT count(*) FROM sales WHERE status = 'posted' AND is_pre_cutover_test = false AND customer_id IS NULL)::text AS anon_sales,
+        (SELECT count(*) FROM sales WHERE status = 'posted' AND is_pre_cutover_test = false AND (payment_method_summary IS NULL OR payment_method_summary = 'unknown'))::text AS unknown_payment_sales,
+        (SELECT count(*) FROM adj_balances WHERE external_sync_status <> 'ok')::text AS stock_unknown_balances,
+        (SELECT count(*) FROM adj_balances WHERE external_sync_status = 'ok' AND physical_qty <> ledger_qty)::text AS mismatch_balances,
+        (SELECT count(*) FROM inventory_discrepancies WHERE status IN ('open', 'in_review') AND is_pre_cutover_test = false)::text AS open_gaps,
+        (SELECT count(*) FROM adj_balances ab JOIN products p ON p.id = ab.product_id WHERE (p.is_active = false OR p.is_deleted_externally = true) AND ab.external_sync_status = 'ok' AND ab.physical_qty > 0)::text AS archived_with_stock,
         (SELECT count(*) FROM products WHERE is_active = true AND is_deleted_externally = false AND category_id IS NULL)::text AS no_category_products,
         (SELECT count(*) FROM analytics_excluded_documents WHERE is_active = true)::text AS active_exclusions,
         (SELECT count(*) FROM unmet_demand_entries)::text AS unmet_demand_cnt
@@ -1808,18 +1859,32 @@ export async function queryProductBreakdownData(params: {
       updated_at: Date;
     }>(
       `
+        WITH pre_cutover_test_deltas AS (
+          SELECT
+            warehouse_id,
+            product_id,
+            COALESCE(SUM(qty_delta), 0) AS test_net_delta
+          FROM stock_movements
+          WHERE is_pre_cutover_test = true
+            AND product_id = $1::uuid
+          GROUP BY 1, 2
+        )
         SELECT
           ib.warehouse_id::text,
           w.name AS warehouse_name,
-          ib.physical_qty::text,
-          ib.ledger_qty::text,
+          (ib.physical_qty - COALESCE(ptd.test_net_delta, 0))::text AS physical_qty,
+          (ib.ledger_qty - COALESCE(ptd.test_net_delta, 0))::text AS ledger_qty,
           ib.reserved_qty::text,
           ib.pending_external_outflow_qty::text,
           ib.external_sync_status,
           ib.updated_at
         FROM inventory_balances ib
         JOIN warehouses w ON w.id = ib.warehouse_id
+        LEFT JOIN pre_cutover_test_deltas ptd
+          ON ptd.warehouse_id = ib.warehouse_id
+         AND ptd.product_id = ib.product_id
         WHERE ib.product_id = $1::uuid
+          AND w.is_pre_cutover_test = false
         ORDER BY w.is_default DESC, w.name ASC
       `,
       [params.productId],
@@ -1830,6 +1895,7 @@ export async function queryProductBreakdownData(params: {
         FROM inventory_discrepancies
         WHERE product_id = $1::uuid
           AND status IN ('open', 'in_review')
+          AND is_pre_cutover_test = false
       `,
       [params.productId],
     ),

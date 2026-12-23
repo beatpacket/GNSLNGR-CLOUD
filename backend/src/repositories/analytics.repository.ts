@@ -664,14 +664,14 @@ export async function rebuildDailyMetricsForRun(params: {
       `
         SELECT
           LEAST(
-            (SELECT MIN((s.sold_at AT TIME ZONE $1)::date) FROM sales s WHERE s.status = 'posted'),
-            (SELECT MIN((r.returned_at AT TIME ZONE $1)::date) FROM returns r WHERE r.status = 'posted' AND r.return_type = 'customer_return'),
-            (SELECT MIN((sm.occurred_at AT TIME ZONE $1)::date) FROM stock_movements sm)
+            (SELECT MIN((s.sold_at AT TIME ZONE $1)::date) FROM sales s WHERE s.status = 'posted' AND s.is_pre_cutover_test = false),
+            (SELECT MIN((r.returned_at AT TIME ZONE $1)::date) FROM returns r WHERE r.status = 'posted' AND r.return_type = 'customer_return' AND r.is_pre_cutover_test = false),
+            (SELECT MIN((sm.occurred_at AT TIME ZONE $1)::date) FROM stock_movements sm WHERE sm.is_pre_cutover_test = false)
           )::text AS min_date,
           GREATEST(
-            (SELECT MAX((s.sold_at AT TIME ZONE $1)::date) FROM sales s WHERE s.status = 'posted'),
-            (SELECT MAX((r.returned_at AT TIME ZONE $1)::date) FROM returns r WHERE r.status = 'posted' AND r.return_type = 'customer_return'),
-            (SELECT MAX((sm.occurred_at AT TIME ZONE $1)::date) FROM stock_movements sm),
+            (SELECT MAX((s.sold_at AT TIME ZONE $1)::date) FROM sales s WHERE s.status = 'posted' AND s.is_pre_cutover_test = false),
+            (SELECT MAX((r.returned_at AT TIME ZONE $1)::date) FROM returns r WHERE r.status = 'posted' AND r.return_type = 'customer_return' AND r.is_pre_cutover_test = false),
+            (SELECT MAX((sm.occurred_at AT TIME ZONE $1)::date) FROM stock_movements sm WHERE sm.is_pre_cutover_test = false),
             (now() AT TIME ZONE $1)::date
           )::text AS max_date,
           (now() AT TIME ZONE $1)::date::text AS today_local
@@ -825,6 +825,7 @@ export async function rebuildDailyMetricsForRun(params: {
           COUNT(*) FILTER (WHERE probable_cause = 'movement_chain_gap')::int AS open_gaps
         FROM inventory_discrepancies
         WHERE status = 'open'
+          AND is_pre_cutover_test = false
       `,
     );
     const openDiscrepanciesCount = Number(discCountRes.rows[0]?.open_total ?? 0);
@@ -856,6 +857,7 @@ export async function rebuildDailyMetricsForRun(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND (s.sold_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
             AND NOT (s.id = ANY($9::uuid[]))
             AND NOT (si.id = ANY($10::uuid[]))
@@ -872,20 +874,39 @@ export async function rebuildDailyMetricsForRun(params: {
           JOIN return_items ri ON ri.return_id = r.id
           WHERE r.status = 'posted'
             AND r.return_type = 'customer_return'
+            AND r.is_pre_cutover_test = false
             AND (r.returned_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
             AND NOT (r.id = ANY($11::uuid[]))
             AND NOT (ri.id = ANY($12::uuid[]))
           GROUP BY 1, 2, 3
         ),
+        pre_cutover_test_deltas AS (
+          SELECT
+            sm.warehouse_id,
+            sm.product_id,
+            COALESCE(SUM(sm.qty_delta), 0) AS test_net_delta
+          FROM stock_movements sm
+          WHERE sm.is_pre_cutover_test = true
+          GROUP BY 1, 2
+        ),
         balance_anchors AS (
           SELECT
             ib.warehouse_id,
             ib.product_id,
-            ib.physical_qty,
+            CASE
+              WHEN ib.physical_qty IS NOT NULL
+                THEN ib.physical_qty - COALESCE(ptd.test_net_delta, 0)
+              ELSE NULL
+            END AS physical_qty,
             ib.external_sync_status,
             GREATEST(COALESCE($5::timestamptz, ib.updated_at), ib.updated_at) AS anchor_ts,
             (GREATEST(COALESCE($5::timestamptz, ib.updated_at), ib.updated_at) AT TIME ZONE $2)::date AS anchor_date
           FROM inventory_balances ib
+          JOIN warehouses w ON w.id = ib.warehouse_id
+          LEFT JOIN pre_cutover_test_deltas ptd
+            ON ptd.warehouse_id = ib.warehouse_id
+           AND ptd.product_id = ib.product_id
+          WHERE w.is_pre_cutover_test = false
         ),
         gap_cutoffs AS (
           SELECT
@@ -895,6 +916,7 @@ export async function rebuildDailyMetricsForRun(params: {
           FROM inventory_discrepancies d
           LEFT JOIN stock_movements sm ON sm.id = d.related_movement_id
           WHERE d.status = 'open'
+            AND d.is_pre_cutover_test = false
             AND d.probable_cause = 'movement_chain_gap'
           GROUP BY 1, 2
         ),
@@ -907,7 +929,8 @@ export async function rebuildDailyMetricsForRun(params: {
           FROM stock_movements sm
           LEFT JOIN balance_anchors ba
             ON ba.warehouse_id = sm.warehouse_id AND ba.product_id = sm.product_id
-          WHERE NOT (sm.id = ANY($13::uuid[]))
+          WHERE sm.is_pre_cutover_test = false
+            AND NOT (sm.id = ANY($13::uuid[]))
             AND NOT (sm.document_id IS NOT NULL AND (sm.document_type || ':' || sm.document_id::text) = ANY($14::text[]))
             AND NOT (
               sm.document_item_id IS NOT NULL
@@ -1129,6 +1152,7 @@ export async function rebuildDailyMetricsForRun(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND (s.sold_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
             AND NOT (s.id = ANY($5::uuid[]))
             AND NOT (si.id = ANY($6::uuid[]))
@@ -1147,6 +1171,7 @@ export async function rebuildDailyMetricsForRun(params: {
           LEFT JOIN sales orig ON orig.id = r.original_sale_id
           WHERE r.status = 'posted'
             AND r.return_type = 'customer_return'
+            AND r.is_pre_cutover_test = false
             AND (r.returned_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
             AND NOT (r.id = ANY($7::uuid[]))
             AND NOT (ri.id = ANY($8::uuid[]))
@@ -1166,6 +1191,7 @@ export async function rebuildDailyMetricsForRun(params: {
               s.id
             FROM sales s
             WHERE s.status = 'posted'
+              AND s.is_pre_cutover_test = false
               AND s.id = ANY($5::uuid[])
               AND (s.sold_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
             UNION ALL
@@ -1178,6 +1204,7 @@ export async function rebuildDailyMetricsForRun(params: {
             LEFT JOIN sales orig ON orig.id = r.original_sale_id
             WHERE r.status = 'posted'
               AND r.return_type = 'customer_return'
+              AND r.is_pre_cutover_test = false
               AND r.id = ANY($7::uuid[])
               AND (r.returned_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
           ) x

@@ -924,7 +924,7 @@ export interface DocumentDetailResponse {
 /* Stage 2A.5 — Read-Only Counterparties (Customers & Suppliers) DTOs         */
 /* -------------------------------------------------------------------------- */
 
-export type CustomerStatusFilter = 'all' | 'active' | 'inactive';
+export type CustomerStatusFilter = 'all' | 'active' | 'archived' | 'merged' | 'inactive';
 export type CustomerActivityFilter = 'all' | 'with_sales' | 'without_sales';
 export type CustomerContactFilter = 'all' | 'with_contacts' | 'missing_contacts';
 export type CustomerSortBy = 'full_name' | 'sales_count' | 'sales_total' | 'last_sale_at' | 'updated_at';
@@ -932,6 +932,8 @@ export type CustomerSortBy = 'full_name' | 'sales_count' | 'sales_total' | 'last
 export interface CustomersSummaryResponse {
   totalCustomers: number;
   activeCustomers: number;
+  archivedCustomers: number;
+  mergedCustomers: number;
   inactiveCustomers: number;
   withPhoneCount: number;
   withEmailCount: number;
@@ -951,6 +953,9 @@ export interface CustomerListItem {
   discountPercent: string | null;
   bonusBalance: string;
   isActive: boolean;
+  archivedAt: string | null;
+  mergedIntoCustomerId: string | null;
+  version: number;
   source: string;
   externalIds: string[];
   salesCount: number;
@@ -1022,6 +1027,11 @@ export interface CustomerDetailResponse {
   notes: string | null;
   isActive: boolean;
   archivedAt: string | null;
+  mergedIntoCustomerId: string | null;
+  mergedIntoCustomerName: string | null;
+  mergedFromCount: number;
+  version: number;
+  erpManagedFields: string[];
   source: string;
   createdAt: string;
   updatedAt: string;

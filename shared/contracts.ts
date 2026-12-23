@@ -225,7 +225,7 @@ const optionalSafeToken = (errorMessage: string) =>
 
 export const customersQuerySchema = z.object({
   q: optionalTrimmedSearch,
-  status: z.enum(['all', 'active', 'inactive']).default('all'),
+  status: z.enum(['all', 'active', 'archived', 'merged', 'inactive']).default('all'),
   activity: z.enum(['all', 'with_sales', 'without_sales']).default('all'),
   contacts: z.enum(['all', 'with_contacts', 'missing_contacts']).default('all'),
   sortBy: z

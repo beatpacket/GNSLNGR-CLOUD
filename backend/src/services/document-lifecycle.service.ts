@@ -140,6 +140,28 @@ interface LockedDocumentHeader {
   source: string;
   return_type: ReturnDocumentKind | null;
   is_pre_cutover_test: boolean;
+  version: number | null;
+}
+
+export function assertExpectedDocumentVersion(
+  actualVersion: number,
+  expectedVersion: number | undefined,
+  docType: OperationalDocumentType,
+  documentId: string,
+): void {
+  if (expectedVersion !== undefined && actualVersion !== expectedVersion) {
+    throw new AppError(
+      409,
+      'DOCUMENT_VERSION_CONFLICT',
+      'Документ был изменён другой операцией. Обновите данные и повторите действие.',
+      {
+        docType,
+        documentId,
+        expectedVersion,
+        currentVersion: actualVersion,
+      },
+    );
+  }
 }
 
 async function lockDocumentHeaderForUpdate(
@@ -159,7 +181,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           NULL::text AS return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          NULL::integer AS version
         FROM purchase_receipts
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -173,7 +196,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           NULL::text AS return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          version
         FROM sales
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -187,7 +211,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          version
         FROM returns
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -201,7 +226,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           NULL::text AS return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          NULL::integer AS version
         FROM stock_adjustments
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -215,7 +241,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           NULL::text AS return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          NULL::integer AS version
         FROM stock_transfers
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -229,7 +256,8 @@ async function lockDocumentHeaderForUpdate(
           status,
           source,
           NULL::text AS return_type,
-          is_pre_cutover_test
+          is_pre_cutover_test,
+          NULL::integer AS version
         FROM inventory_counts
         WHERE id = ${docId}::uuid
         FOR UPDATE
@@ -241,7 +269,10 @@ async function lockDocumentHeaderForUpdate(
   if (!row) {
     throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'Документ не найден.', { docType, docId });
   }
-  return row;
+  return {
+    ...row,
+    version: row.version !== null && row.version !== undefined ? Number(row.version) : null,
+  };
 }
 
 function assertErpMutableDocument(header: LockedDocumentHeader, docType: OperationalDocumentType): void {
@@ -281,6 +312,7 @@ export interface DocumentActorContext {
 export interface SimpleDocumentTransitionInput extends DocumentActorContext {
   docType: OperationalDocumentType;
   documentId: string;
+  expectedVersion?: number;
   note?: string;
 }
 
@@ -290,6 +322,7 @@ export interface DocumentTransitionResult {
   documentNumber: string;
   previousStatus: DocumentLifecycleStatus;
   newStatus: DocumentLifecycleStatus;
+  version?: number;
   auditLogId: string;
 }
 
@@ -310,14 +343,14 @@ async function updateSimpleDocumentStatusInTx(
     case 'sale':
       await tx.execute(sql`
         UPDATE sales
-        SET status = ${newStatus}
+        SET status = ${newStatus}, version = version + 1, updated_at = now()
         WHERE id = ${documentId}::uuid
       `);
       break;
     case 'return':
       await tx.execute(sql`
         UPDATE returns
-        SET status = ${newStatus}
+        SET status = ${newStatus}, version = version + 1, updated_at = now()
         WHERE id = ${documentId}::uuid
       `);
       break;
@@ -356,9 +389,13 @@ export async function submitErpDocumentForReviewInTx(
   const header = await lockDocumentHeaderForUpdate(tx, input.docType, input.documentId);
   assertDocumentActionPermission(input.userPermissions, input.docType, 'write', header.return_type);
   assertErpMutableDocument(header, input.docType);
+  if (header.version !== null) {
+    assertExpectedDocumentVersion(header.version, input.expectedVersion, input.docType, header.id);
+  }
   assertValidDocumentTransition(header.status, 'pending_review');
 
   await updateSimpleDocumentStatusInTx(tx, input.docType, header.id, 'pending_review');
+  const nextVersion = header.version !== null ? header.version + 1 : undefined;
 
   const audit = await writeAuditLogStrict(
     {
@@ -367,8 +404,15 @@ export async function submitErpDocumentForReviewInTx(
       action: 'document.submitted_for_review',
       entityType: input.docType,
       entityId: header.id,
-      oldValues: { status: header.status },
-      newValues: { status: 'pending_review', ...(input.note ? { note: input.note } : {}) },
+      oldValues: {
+        status: header.status,
+        ...(header.version !== null ? { version: header.version } : {}),
+      },
+      newValues: {
+        status: 'pending_review',
+        ...(nextVersion !== undefined ? { version: nextVersion } : {}),
+        ...(input.note ? { note: input.note } : {}),
+      },
       result: 'success',
       requestId: input.requestId ?? null,
     },
@@ -381,6 +425,7 @@ export async function submitErpDocumentForReviewInTx(
     documentNumber: header.document_number,
     previousStatus: header.status,
     newStatus: 'pending_review',
+    ...(nextVersion !== undefined ? { version: nextVersion } : {}),
     auditLogId: audit.id,
   };
 }
@@ -396,9 +441,13 @@ export async function returnErpDocumentToDraftInTx(
   const header = await lockDocumentHeaderForUpdate(tx, input.docType, input.documentId);
   assertDocumentActionPermission(input.userPermissions, input.docType, 'write', header.return_type);
   assertErpMutableDocument(header, input.docType);
+  if (header.version !== null) {
+    assertExpectedDocumentVersion(header.version, input.expectedVersion, input.docType, header.id);
+  }
   assertValidDocumentTransition(header.status, 'draft');
 
   await updateSimpleDocumentStatusInTx(tx, input.docType, header.id, 'draft');
+  const nextVersion = header.version !== null ? header.version + 1 : undefined;
 
   const audit = await writeAuditLogStrict(
     {
@@ -407,8 +456,15 @@ export async function returnErpDocumentToDraftInTx(
       action: 'document.returned_to_draft',
       entityType: input.docType,
       entityId: header.id,
-      oldValues: { status: header.status },
-      newValues: { status: 'draft', ...(input.note ? { note: input.note } : {}) },
+      oldValues: {
+        status: header.status,
+        ...(header.version !== null ? { version: header.version } : {}),
+      },
+      newValues: {
+        status: 'draft',
+        ...(nextVersion !== undefined ? { version: nextVersion } : {}),
+        ...(input.note ? { note: input.note } : {}),
+      },
       result: 'success',
       requestId: input.requestId ?? null,
     },
@@ -421,6 +477,7 @@ export async function returnErpDocumentToDraftInTx(
     documentNumber: header.document_number,
     previousStatus: header.status,
     newStatus: 'draft',
+    ...(nextVersion !== undefined ? { version: nextVersion } : {}),
     auditLogId: audit.id,
   };
 }
@@ -428,6 +485,7 @@ export async function returnErpDocumentToDraftInTx(
 export interface MarkDocumentPostedInput extends DocumentActorContext {
   docType: OperationalDocumentType;
   documentId: string;
+  expectedVersion?: number;
   postedAt?: Date;
 }
 
@@ -444,6 +502,9 @@ export async function markErpDocumentPostedInTx(
   const header = await lockDocumentHeaderForUpdate(tx, input.docType, input.documentId);
   assertDocumentActionPermission(input.userPermissions, input.docType, 'post', header.return_type);
   assertErpMutableDocument(header, input.docType);
+  if (header.version !== null) {
+    assertExpectedDocumentVersion(header.version, input.expectedVersion, input.docType, header.id);
+  }
   assertValidDocumentTransition(header.status, 'posted');
 
   const postedAt = input.postedAt ?? new Date();
@@ -460,14 +521,14 @@ export async function markErpDocumentPostedInTx(
     case 'sale':
       await tx.execute(sql`
         UPDATE sales
-        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid
+        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid, version = version + 1, updated_at = now()
         WHERE id = ${header.id}::uuid
       `);
       break;
     case 'return':
       await tx.execute(sql`
         UPDATE returns
-        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid
+        SET status = 'posted', posted_at = ${postedAtIso}::timestamptz, posted_by_user_id = ${input.actorUserId}::uuid, version = version + 1, updated_at = now()
         WHERE id = ${header.id}::uuid
       `);
       break;
@@ -494,6 +555,8 @@ export async function markErpDocumentPostedInTx(
       break;
   }
 
+  const nextVersion = header.version !== null ? header.version + 1 : undefined;
+
   const audit = await writeAuditLogStrict(
     {
       actorUserId: input.actorUserId,
@@ -501,8 +564,16 @@ export async function markErpDocumentPostedInTx(
       action: 'document.posted',
       entityType: input.docType,
       entityId: header.id,
-      oldValues: { status: header.status },
-      newValues: { status: 'posted', postedAt: postedAtIso, documentNumber: header.document_number },
+      oldValues: {
+        status: header.status,
+        ...(header.version !== null ? { version: header.version } : {}),
+      },
+      newValues: {
+        status: 'posted',
+        postedAt: postedAtIso,
+        documentNumber: header.document_number,
+        ...(nextVersion !== undefined ? { version: nextVersion } : {}),
+      },
       result: 'success',
       requestId: input.requestId ?? null,
     },
@@ -515,6 +586,7 @@ export async function markErpDocumentPostedInTx(
     documentNumber: header.document_number,
     previousStatus: header.status,
     newStatus: 'posted',
+    ...(nextVersion !== undefined ? { version: nextVersion } : {}),
     postedAt,
     auditLogId: audit.id,
   };
@@ -523,6 +595,7 @@ export async function markErpDocumentPostedInTx(
 export interface CancelDocumentInput extends DocumentActorContext {
   docType: OperationalDocumentType;
   documentId: string;
+  expectedVersion?: number;
   cancelReason: string;
   cancelledAt?: Date;
   allowNoMovementsOnPosted?: boolean;
@@ -574,6 +647,9 @@ export async function cancelErpDocumentInTx(
   }
 
   assertErpMutableDocument(header, input.docType);
+  if (header.version !== null) {
+    assertExpectedDocumentVersion(header.version, input.expectedVersion, input.docType, header.id);
+  }
   assertValidDocumentTransition(header.status, 'cancelled');
 
   const cancelledAt = input.cancelledAt ?? new Date();
@@ -613,7 +689,9 @@ export async function cancelErpDocumentInTx(
           status = 'cancelled',
           cancelled_at = ${cancelledAtIso}::timestamptz,
           cancelled_by_user_id = ${input.actorUserId}::uuid,
-          cancel_reason = ${cancelReason}
+          cancel_reason = ${cancelReason},
+          version = version + 1,
+          updated_at = now()
         WHERE id = ${header.id}::uuid
       `);
       break;
@@ -624,7 +702,9 @@ export async function cancelErpDocumentInTx(
           status = 'cancelled',
           cancelled_at = ${cancelledAtIso}::timestamptz,
           cancelled_by_user_id = ${input.actorUserId}::uuid,
-          cancel_reason = ${cancelReason}
+          cancel_reason = ${cancelReason},
+          version = version + 1,
+          updated_at = now()
         WHERE id = ${header.id}::uuid
       `);
       break;
@@ -666,6 +746,8 @@ export async function cancelErpDocumentInTx(
       break;
   }
 
+  const nextVersion = header.version !== null ? header.version + 1 : undefined;
+
   const audit = await writeAuditLogStrict(
     {
       actorUserId: input.actorUserId,
@@ -673,11 +755,16 @@ export async function cancelErpDocumentInTx(
       action: 'document.cancelled',
       entityType: input.docType,
       entityId: header.id,
-      oldValues: { status: header.status, documentNumber: header.document_number },
+      oldValues: {
+        status: header.status,
+        documentNumber: header.document_number,
+        ...(header.version !== null ? { version: header.version } : {}),
+      },
       newValues: {
         status: 'cancelled',
         cancelledAt: cancelledAtIso,
         cancelReason,
+        ...(nextVersion !== undefined ? { version: nextVersion } : {}),
         reversalsCount: reversals.length,
         reversalMovementIds: reversals.map((r) => r.reversalMovementId),
       },
@@ -693,6 +780,7 @@ export async function cancelErpDocumentInTx(
     documentNumber: header.document_number,
     previousStatus: header.status,
     newStatus: 'cancelled',
+    ...(nextVersion !== undefined ? { version: nextVersion } : {}),
     cancelledAt,
     cancelReason,
     reversals,

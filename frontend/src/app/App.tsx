@@ -18,6 +18,7 @@ import { MissedDemandPage } from '../pages/MissedDemandPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { PurchasesPage } from '../pages/PurchasesPage.tsx';
+import { SalesPage } from '../pages/SalesPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { SuppliersPage } from '../pages/SuppliersPage.tsx';
 import { apiClient } from '../services/api.ts';
@@ -133,7 +134,7 @@ function ErpShell() {
       case 'documents':
         return <DocumentsPage scope="all" onNavigate={navigate} />;
       case 'sales':
-        return <DocumentsPage scope="sales" onNavigate={navigate} />;
+        return <SalesPage onNavigate={navigate} />;
       case 'missed-demand':
         return <MissedDemandPage onNavigate={navigate} />;
       case 'purchases':

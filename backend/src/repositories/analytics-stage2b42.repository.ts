@@ -787,7 +787,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
 
     // Fetch default/active warehouses.
     const whRes = await client.query<{ id: string }>(
-      `SELECT id FROM warehouses WHERE is_active = true ORDER BY is_default DESC, created_at ASC`,
+      `SELECT id FROM warehouses WHERE is_active = true AND is_pre_cutover_test = false ORDER BY is_default DESC, created_at ASC`,
     );
     const primaryWarehouseId = whRes.rows[0]?.id;
     if (!primaryWarehouseId) {
@@ -907,6 +907,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND (s.sold_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
             AND si.product_id IS NOT NULL
             AND NOT (s.id = ANY($4::uuid[]))
@@ -944,6 +945,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
         FROM sales s
         JOIN sale_items si ON si.sale_id = s.id
         WHERE s.status = 'posted'
+          AND s.is_pre_cutover_test = false
           AND (s.sold_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
           AND si.product_id IS NOT NULL
           AND NOT (s.id = ANY($4::uuid[]))
@@ -977,6 +979,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
         SELECT DISTINCT warehouse_id, product_id
         FROM inventory_discrepancies
         WHERE status = 'open'
+          AND is_pre_cutover_test = false
           AND probable_cause = 'physical_vs_ledger_mismatch'
       `,
     );
@@ -984,7 +987,8 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       mismatchRes.rows.map((m) => `${m.warehouse_id}:${m.product_id}`),
     );
 
-    // Fetch current inventory balances for anchor reconstruction and multi-warehouse aggregation.
+    // Fetch current inventory balances for anchor reconstruction and multi-warehouse aggregation,
+    // subtracting net pre-cutover test movement deltas (Decision 5A).
     const balancesRes = await client.query<{
       warehouse_id: string;
       product_id: string;
@@ -994,8 +998,28 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       updated_at: Date;
     }>(
       `
-        SELECT warehouse_id, product_id, physical_qty::text, reserved_qty::text, external_sync_status, updated_at
-        FROM inventory_balances
+        WITH pre_cutover_test_deltas AS (
+          SELECT
+            warehouse_id,
+            product_id,
+            COALESCE(SUM(qty_delta), 0) AS test_net_delta
+          FROM stock_movements
+          WHERE is_pre_cutover_test = true
+          GROUP BY 1, 2
+        )
+        SELECT
+          ib.warehouse_id,
+          ib.product_id,
+          (ib.physical_qty - COALESCE(ptd.test_net_delta, 0))::text AS physical_qty,
+          ib.reserved_qty::text,
+          ib.external_sync_status,
+          ib.updated_at
+        FROM inventory_balances ib
+        JOIN warehouses w ON w.id = ib.warehouse_id
+        LEFT JOIN pre_cutover_test_deltas ptd
+          ON ptd.warehouse_id = ib.warehouse_id
+         AND ptd.product_id = ib.product_id
+        WHERE w.is_pre_cutover_test = false
       `,
     );
     const balanceByKey = new Map<
@@ -1105,7 +1129,8 @@ export async function rebuildAssortmentSnapshotForRun(params: {
             WHERE movement_type IN ('purchase_receipt', 'transfer_in') AND qty_delta > 0
           )::text AS last_inflow_date
         FROM stock_movements
-        WHERE NOT (id = ANY($2::uuid[]))
+        WHERE is_pre_cutover_test = false
+          AND NOT (id = ANY($2::uuid[]))
           AND (occurred_at AT TIME ZONE $1)::date <= $3::date
         GROUP BY product_id
       `,
@@ -1158,6 +1183,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
         FROM inventory_discrepancies d
         LEFT JOIN stock_movements sm ON sm.id = d.related_movement_id
         WHERE d.status = 'open'
+          AND d.is_pre_cutover_test = false
           AND d.probable_cause = 'movement_chain_gap'
         GROUP BY d.warehouse_id, d.product_id
       `,
@@ -1169,7 +1195,7 @@ export async function rebuildAssortmentSnapshotForRun(params: {
 
     // Open discrepancies total count for run metadata.
     const openDiscRes = await client.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM inventory_discrepancies WHERE status = 'open'`,
+      `SELECT COUNT(*)::int AS cnt FROM inventory_discrepancies WHERE status = 'open' AND is_pre_cutover_test = false`,
     );
     const openDiscrepanciesCount = Number(openDiscRes.rows[0]?.cnt ?? 0);
 
@@ -1221,7 +1247,8 @@ export async function rebuildAssortmentSnapshotForRun(params: {
       `
         SELECT warehouse_id, product_id, occurred_at, qty_delta::text
         FROM stock_movements
-        WHERE occurred_at >= $1::timestamptz
+        WHERE is_pre_cutover_test = false
+          AND occurred_at >= $1::timestamptz
           AND NOT (id = ANY($2::uuid[]))
         ORDER BY warehouse_id, product_id, occurred_at DESC, created_at DESC, id DESC
       `,
@@ -2217,6 +2244,7 @@ export async function rebuildBasketPairsForRun(params: {
           MAX((sold_at AT TIME ZONE $1)::date)::text AS max_date
         FROM sales
         WHERE status = 'posted'
+          AND is_pre_cutover_test = false
       `,
       [tz],
     );
@@ -2292,6 +2320,7 @@ export async function rebuildBasketPairsForRun(params: {
           JOIN sale_items si ON si.sale_id = s.id
           JOIN products p ON p.id = si.product_id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND (s.sold_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
             AND NOT (s.id = ANY($4::uuid[]))
             AND NOT (si.id = ANY($5::uuid[]))
@@ -2339,6 +2368,7 @@ export async function rebuildBasketPairsForRun(params: {
           JOIN sale_items si ON si.sale_id = s.id
           JOIN products p ON p.id = si.product_id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND (s.sold_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
             AND NOT (s.id = ANY($4::uuid[]))
             AND NOT (si.id = ANY($5::uuid[]))
@@ -2368,19 +2398,36 @@ export async function rebuildBasketPairsForRun(params: {
           GROUP BY a.product_id, b.product_id
           HAVING COUNT(*) >= $9
         ),
+        pre_cutover_test_deltas AS (
+          SELECT
+            warehouse_id,
+            product_id,
+            COALESCE(SUM(qty_delta), 0) AS test_net_delta
+          FROM stock_movements
+          WHERE is_pre_cutover_test = true
+          GROUP BY 1, 2
+        ),
         stock_now AS (
           SELECT
             ib.product_id,
             CASE
-              WHEN bool_and(ib.external_sync_status = 'ok') THEN SUM(ib.physical_qty)
+              WHEN bool_and(ib.external_sync_status = 'ok')
+                THEN SUM(ib.physical_qty - COALESCE(ptd.test_net_delta, 0))
               ELSE NULL
             END AS qty_now,
             CASE
-              WHEN bool_and(ib.external_sync_status = 'ok') THEN (SUM(ib.physical_qty) > 0)
+              WHEN bool_and(ib.external_sync_status = 'ok')
+                THEN (SUM(ib.physical_qty - COALESCE(ptd.test_net_delta, 0)) > 0)
               ELSE NULL
             END AS in_stock_now
           FROM inventory_balances ib
-          JOIN warehouses w ON w.id = ib.warehouse_id AND w.is_active = true
+          JOIN warehouses w
+            ON w.id = ib.warehouse_id
+           AND w.is_active = true
+           AND w.is_pre_cutover_test = false
+          LEFT JOIN pre_cutover_test_deltas ptd
+            ON ptd.warehouse_id = ib.warehouse_id
+           AND ptd.product_id = ib.product_id
           GROUP BY ib.product_id
         ),
         inserted AS (
@@ -2479,7 +2526,7 @@ export async function rebuildBasketPairsForRun(params: {
     }
 
     const openDiscRes = await client.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM inventory_discrepancies WHERE status = 'open'`,
+      `SELECT COUNT(*)::int AS cnt FROM inventory_discrepancies WHERE status = 'open' AND is_pre_cutover_test = false`,
     );
     const openDiscrepanciesCount = Number(openDiscRes.rows[0]?.cnt ?? 0);
 

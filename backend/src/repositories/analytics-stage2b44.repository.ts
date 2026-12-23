@@ -238,6 +238,7 @@ export async function loadDualMarginInputsForWindow(params: {
             FROM purchase_receipt_items pri
             JOIN purchase_receipts pr ON pr.id = pri.receipt_id
             WHERE pr.status = 'posted'
+              AND pr.is_pre_cutover_test = false
               AND pri.product_id = si.product_id
               AND pri.unit_price > 0
               AND pr.received_at <= s.sold_at
@@ -247,6 +248,7 @@ export async function loadDualMarginInputsForWindow(params: {
         FROM sales s
         JOIN sale_items si ON si.sale_id = s.id
         WHERE s.status = 'posted'
+          AND s.is_pre_cutover_test = false
           AND si.product_id IS NOT NULL
           AND (s.sold_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
           AND NOT (s.id = ANY($4::uuid[]))
@@ -294,6 +296,7 @@ export async function loadDualMarginInputsForWindow(params: {
             FROM purchase_receipt_items pri
             JOIN purchase_receipts pr ON pr.id = pri.receipt_id
             WHERE pr.status = 'posted'
+              AND pr.is_pre_cutover_test = false
               AND pri.product_id = ri.product_id
               AND pri.unit_price > 0
               AND pr.received_at <= r.returned_at
@@ -304,6 +307,7 @@ export async function loadDualMarginInputsForWindow(params: {
         JOIN return_items ri ON ri.return_id = r.id
         WHERE r.status = 'posted'
           AND r.return_type = 'customer_return'
+          AND r.is_pre_cutover_test = false
           AND ri.product_id IS NOT NULL
           AND (r.returned_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
           AND NOT (r.id = ANY($4::uuid[]))
@@ -442,6 +446,7 @@ export async function rebuildRfmMetricsForRun(params: {
           MAX((sold_at AT TIME ZONE $1)::date)::text AS max_date
         FROM sales
         WHERE status = 'posted'
+          AND is_pre_cutover_test = false
       `,
       [tz],
     );
@@ -514,6 +519,7 @@ export async function rebuildRfmMetricsForRun(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND NOT (s.id = ANY($1::uuid[]))
             AND NOT (si.id = ANY($2::uuid[]))
           GROUP BY s.id, s.customer_id
@@ -527,6 +533,7 @@ export async function rebuildRfmMetricsForRun(params: {
           JOIN return_items ri ON ri.return_id = r.id
           WHERE r.status = 'posted'
             AND r.return_type = 'customer_return'
+            AND r.is_pre_cutover_test = false
             AND NOT (r.id = ANY($3::uuid[]))
             AND NOT (ri.id = ANY($4::uuid[]))
           GROUP BY r.id, r.customer_id
@@ -541,7 +548,7 @@ export async function rebuildRfmMetricsForRun(params: {
           (SELECT COALESCE(SUM(ret_amt), 0)::numeric(14,2)::text FROM clean_returns) AS total_returns,
           (SELECT COUNT(*) FILTER (WHERE customer_id IS NULL)::int FROM clean_returns) AS unlinked_returns_cnt,
           (SELECT COALESCE(SUM(ret_amt) FILTER (WHERE customer_id IS NULL), 0)::numeric(14,2)::text FROM clean_returns) AS unlinked_returns_amt,
-          (SELECT COUNT(*)::int FROM customers WHERE merged_into_customer_id IS NOT NULL) AS merged_customers_cnt
+          (SELECT COUNT(*)::int FROM customers WHERE merged_into_customer_id IS NOT NULL AND is_pre_cutover_test = false) AS merged_customers_cnt
       `,
       [exclSaleDocIds, exclSaleItemIds, exclReturnDocIds, exclReturnItemIds],
     );
@@ -580,6 +587,7 @@ export async function rebuildRfmMetricsForRun(params: {
           FROM sales s
           JOIN sale_items si ON si.sale_id = s.id
           WHERE s.status = 'posted'
+            AND s.is_pre_cutover_test = false
             AND s.customer_id IS NOT NULL
             AND NOT (s.id = ANY($1::uuid[]))
             AND NOT (si.id = ANY($2::uuid[]))
@@ -594,6 +602,7 @@ export async function rebuildRfmMetricsForRun(params: {
           JOIN return_items ri ON ri.return_id = r.id
           WHERE r.status = 'posted'
             AND r.return_type = 'customer_return'
+            AND r.is_pre_cutover_test = false
             AND r.customer_id IS NOT NULL
             AND NOT (r.id = ANY($3::uuid[]))
             AND NOT (ri.id = ANY($4::uuid[]))
@@ -619,6 +628,7 @@ export async function rebuildRfmMetricsForRun(params: {
         LEFT JOIN cust_sales cs ON cs.customer_id = c.id
         LEFT JOIN cust_returns cr ON cr.customer_id = c.id
         WHERE c.merged_into_customer_id IS NULL
+          AND c.is_pre_cutover_test = false
         ORDER BY c.id ASC
       `,
       [exclSaleDocIds, exclSaleItemIds, exclReturnDocIds, exclReturnItemIds, asOfDate, tz],

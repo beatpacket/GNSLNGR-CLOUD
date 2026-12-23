@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { AuthUser, PermissionCode } from '../../../../shared/index.ts';
+import type { AuthUser, PermissionCode, RoleCode } from '../../../../shared/index.ts';
 import { SESSION_COOKIE_NAME } from '../../infrastructure/auth/session.ts';
 import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import {
@@ -117,3 +117,35 @@ export function requirePermission(permission: PermissionCode) {
     next();
   };
 }
+
+export function requireAnyRole(allowedRoles: readonly RoleCode[]) {
+  return async (
+    req: AuthenticatedRequest,
+    _res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    const user = req.authUser;
+    if (!user) {
+      next(new AppError(401, 'UNAUTHORIZED', 'Требуется вход в систему'));
+      return;
+    }
+
+    const hasAllowed = user.roles.some((r) => allowedRoles.includes(r.code));
+    if (!hasAllowed) {
+      await writeAuditLog({
+        actorUserId: user.id,
+        source: 'api',
+        action: `permission.denied:role:${allowedRoles.join(',')}`,
+        entityType: 'route',
+        newValues: { method: req.method, path: req.path },
+        result: 'denied',
+        requestId: req.requestId,
+      });
+      next(new AppError(403, 'FORBIDDEN', 'Недостаточно прав для выполнения этого действия'));
+      return;
+    }
+
+    next();
+  };
+}
+

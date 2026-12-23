@@ -1,10 +1,10 @@
 # GUNSLINGER ERP
 ## Документ 05. DATABASE.md — Структура базы данных и модель данных
 
-**Версия:** 0.7 (`2026-12-22` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.5 и фактическим состоянием живой Neon PostgreSQL 18.7: применены миграции `0001`–`0013`, развёрнуты `70` доменных/аналитических таблиц + `schema_migrations` = `71` базовая таблица, расширено представление `v_documents_registry` типом `purchase_order`; закрыты `Stage 3A`, `Stage 3B`, `Stage 3C` и `Stage 3D`)  
-**Статус:** Согласованная целевая архитектура БД (`0001`–`0013` развёрнуты на живой Neon PostgreSQL 18.7; `0014+` планируются поэтапно в `Stage 4A`–`5`)  
-**Основание:** `00_MASTER_PLAN.md` (v2.5), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.5), `04_ARCHITECTURE.md` (v0.5), `06_BUSINESS_RULES.md` (v0.6), `07_ANALYTICS.md` (v2.5)  
-**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0013`) и **целевых** таблиц (`0014+`).
+**Версия:** 0.8 (`2026-12-22` — синхронизировано с `docs/00_MASTER_PLAN.md` v2.6 и фактическим состоянием живой Neon PostgreSQL 18.7: применены миграции `0001`–`0014`, развёрнуты `70` доменных/аналитических таблиц + `schema_migrations` = `71` базовая таблица, `28` прав RBAC; закрыты `Stage 3A`–`3D` и фундамент `Stage 4A.1`)  
+**Статус:** Согласованная целевая архитектура БД (`0001`–`0014` развёрнуты на живой Neon PostgreSQL 18.7; `0015+` планируются поэтапно в `Stage 4B`–`5`)  
+**Основание:** `00_MASTER_PLAN.md` (v2.6), `01_CONCEPT.md` (v0.1), `02_BUSINESS_PROCESSES.md` (v0.4), `03_FUNCTIONAL_MAP.md` (v0.5), `04_ARCHITECTURE.md` (v0.5), `06_BUSINESS_RULES.md` (v0.7), `07_ANALYTICS.md` (v2.5)  
+**Назначение:** Определить полную целевую реляционную модель данных GUNSLINGER ERP в PostgreSQL (под реализацию через Drizzle ORM и контролируемые SQL-миграции) с жёстким разграничением **фактически развёрнутых** таблиц (`0001`–`0014`) и **целевых** таблиц (`0015+`).
 
 ---
 
@@ -792,6 +792,12 @@ erDiagram
 - **`returns`**: `id UUID PK`, `return_number TEXT NOT NULL`, `return_type TEXT NOT NULL` (`customer_return` | `supplier_return`), `warehouse_id UUID NOT NULL FK -> warehouses(id)`, `original_sale_id UUID NULL FK -> sales(id)`, `original_purchase_receipt_id UUID NULL FK -> purchase_receipts(id)`, `customer_id UUID NULL FK -> customers(id)`, `supplier_id UUID NULL FK -> suppliers(id)`, `status TEXT NOT NULL` (4 состояния), `returned_at TIMESTAMPTZ NOT NULL`, `posted_at TIMESTAMPTZ NULL`, `total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0`, `reason_code TEXT NULL`, `reason_note TEXT NULL` (текстовый комментарий из CloudShop `note` или ERP), `source TEXT NOT NULL`, `external_id TEXT NULL`, `raw_payload_id UUID NULL FK -> cloudshop_raw_records(id)`, `created_by_user_id UUID NULL FK -> users(id)`, `created_at TIMESTAMPTZ`.
 - **`return_items`**: `id UUID PK`, `return_id UUID NOT NULL FK -> returns(id) ON DELETE CASCADE`, `product_id UUID NOT NULL FK -> products(id)`, `qty NUMERIC(14, 3) NOT NULL CHECK (qty > 0)`, `unit_price NUMERIC(14, 2) NOT NULL`, `line_total NUMERIC(14, 2) NOT NULL`, `unit_cost NUMERIC(14, 2) NULL`, `item_condition TEXT NOT NULL DEFAULT 'unknown'` (`sellable`, `damaged`, `defective`, `unknown`), `restock_decision TEXT NOT NULL DEFAULT 'restock'` (`restock`, `write_off`, `no_stock_effect`).
 - **Ограничения и индексы:** `UNIQUE returns(source, external_id) WHERE external_id IS NOT NULL`; `INDEX returns(original_sale_id) WHERE original_sale_id IS NOT NULL`; `INDEX returns(returned_at DESC, return_type)`; `INDEX return_items(return_id)`; `INDEX return_items(product_id)`.
+- **Расширения `Stage 4A.1` (миграция `0014`, применена на живой Neon `2026-12-22`):**
+  - `sales`: `idempotency_key TEXT NULL` (`UNIQUE WHERE idempotency_key IS NOT NULL`), `version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `copied_from_id UUID NULL FK -> sales(id) ON DELETE SET NULL`, неотрицательные `CHECK` для денежных сумм.
+  - `sale_items`: `base_unit_price NUMERIC(14, 2) NULL`, `discount_percent NUMERIC(5, 2) NULL CHECK (0..100)`, `price_override_reason TEXT NULL`, `note TEXT NULL`, неотрицательные `CHECK` (`chk_sale_items_unit_price_nonneg` добавлен `NOT VALID` для совместимости с 1 исторической строкой CloudShop `-765.00`, действует на все новые/обновляемые строки).
+  - `returns`: `idempotency_key`, `version >= 1`, `updated_at`, `copied_from_id FK -> returns(id) ON DELETE SET NULL`, `cash_shift_id UUID NULL`, `refund_method_summary TEXT NULL`, `total_cost NUMERIC(14, 2) NULL`, `cost_completeness TEXT NOT NULL DEFAULT 'missing'`, неотрицательные `CHECK`.
+  - `return_items`: `original_sale_item_id UUID NULL FK -> sale_items(id) ON DELETE RESTRICT` (+ частичный индекс), `product_name_snapshot TEXT NULL`, `sku_snapshot TEXT NULL`, `cost_source TEXT NOT NULL DEFAULT 'unknown'`, `note TEXT NULL`, неотрицательные `CHECK`.
+  - `inventory_cost_allocations`: добавлено `settled_queue_id UUID NULL FK -> inventory_negative_stock_queue(id) ON DELETE SET NULL` (+ индекс) для детерминированного отслеживания погашения очереди `BR-022` и безопасного отката при отмене возврата (политика `4A`/`E.4`).
 
 ---
 
@@ -907,6 +913,7 @@ Server-to-server авторизация интернет-магазина (от�
 Единый профиль покупателя без паролей/сессий сайта и без CRM-воронки.
 - `id UUID PK`, `full_name TEXT NOT NULL`, `phone_normalized TEXT NULL`, `email TEXT NULL`, `gender TEXT NULL` (`male`, `female`, `other`), `birthday DATE NULL`, `personal_discount_pct NUMERIC(5, 2) NULL`, `loyalty_bonus_balance NUMERIC(14, 2) NOT NULL DEFAULT 0`, `customer_group_code TEXT NULL`, `notes TEXT NULL`, `is_active BOOLEAN NOT NULL DEFAULT TRUE`, `archived_at TIMESTAMPTZ NULL`, `merged_into_customer_id UUID NULL FK -> customers(id)`, `source TEXT NOT NULL`, `last_raw_record_id UUID NULL FK -> cloudshop_raw_records(id)`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`.
 - **Индексы:** `INDEX (phone_normalized) WHERE phone_normalized IS NOT NULL`; `INDEX (lower(email)) WHERE email IS NOT NULL`; `GIN (full_name gin_trgm_ops)` — поиск покупателя; `INDEX (is_active)` — фильтрация активных профилей. *(Объединение профилей никогда не выполняется автоматически по совпадению имени; поля `archived_at` и `merged_into_customer_id` обеспечивают безопасную архивацию и будущее ручное объединение дублей без физического удаления.)*
+- **Расширения `Stage 4A.1` (миграция `0014`, применена на живой Neon `2026-12-22`):** `is_pre_cutover_test BOOLEAN NOT NULL DEFAULT FALSE` (`CHECK (NOT is_pre_cutover_test OR source = 'erp')`, частичный индекс `idx_customers_pre_cutover_test`), `version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`, `created_by_user_id UUID NULL FK -> users(id)`, `erp_managed_fields TEXT[] NOT NULL DEFAULT '{}'`, `CHECK (personal_discount_pct IS NULL OR personal_discount_pct BETWEEN 0 AND 100)`.
 
 ### `customer_external_links` (Этап 1)
 - `id UUID PK`, `customer_id UUID NOT NULL FK -> customers(id) ON DELETE CASCADE`, `source TEXT NOT NULL` (`cloudshop`, `storefront`), `external_id TEXT NOT NULL`, `external_uuid TEXT NULL`, `created_at TIMESTAMPTZ`.
@@ -1200,9 +1207,9 @@ Server-to-server авторизация интернет-магазина (от�
 
 ---
 
-# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0013`) vs ПЛАН (`0014+`, синхронизировано с `00_MASTER_PLAN.md v2.5`)
+# 9. Разделение таблиц: ФАКТИЧЕСКИ РАЗВЁРНУТО (`0001`–`0014`) vs ПЛАН (`0015+`, синхронизировано с `00_MASTER_PLAN.md v2.6`)
 
-### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0013` — 70 доменных/аналитических таблиц + `schema_migrations` = 71 базовая таблица, 1 `VIEW`, 4 пользовательских триггера)
+### А. Фактически развёрнуто в живой Neon PostgreSQL 18.7 (`0001`–`0014` — 70 доменных/аналитических таблиц + `schema_migrations` = 71 базовая таблица, 1 `VIEW`, 4 пользовательских триггера)
 - **Этап 1 (`0001`–`0002`, 45 таблиц + `v_documents_registry` + 3 триггера):**
   - Доступ и настройки (8): `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_sessions`, `audit_logs`, `system_settings`.
   - Каталог и файлы (10): `categories`, `product_tags`, `product_tag_links`, `products`, `product_barcodes`, `product_external_links`, `product_price_history`, `media_files`, `product_images`, `document_attachments`.
@@ -1218,9 +1225,11 @@ Server-to-server авторизация интернет-магазина (от�
   - `stock_transfers`, `stock_transfer_items`, `inventory_counts`, `inventory_count_items`; nullable `unit_cost` и перенос происхождения слоёв (`source_cost_layer_id`, `source_allocation_id`) в `inventory_cost_layers`, nullable `unit_cost`/`total_cost` в `inventory_cost_allocations`, поля разбора в `inventory_discrepancies`, `warehouses.is_pre_cutover_test`, пересоздание `v_documents_registry` с `stock_transfer` и `inventory_count`.
 - **Stage 3D (`0013`, +4 таблицы + расширение `v_documents_registry`):**
   - `product_suppliers`, `purchase_orders`, `purchase_order_items`, `purchase_receipt_expenses`; расширение `suppliers`, `purchase_receipts` (FK `purchase_order_id`, `invoice_number`, `invoice_date`, `extra_cost_allocation_method`, `supplier_payable_amount`, `third_party_expenses_amount`, `over_delivery_confirmed`), `purchase_receipt_items` (`purchase_order_item_id`, `ordered_qty`, `base_unit_cost`, `extra_unit_cost`, `extra_cost_allocated`, `effective_unit_cost`, `is_extra_product`), `inventory_cost_layers` (`base_unit_cost`, `extra_unit_cost`), `product_price_history` (`supplier_id`, `extra_cost_per_unit`, `landed_unit_cost`), пересоздание `v_documents_registry` с `purchase_order`.
+- **Stage 4A.1 (`0014`, без новых таблиц, `28` прав RBAC):**
+  - Аддитивное расширение `sales`, `sale_items` (`chk_sale_items_unit_price_nonneg` `NOT VALID`), `returns`, `return_items` (`original_sale_item_id` `ON DELETE RESTRICT`), `customers` (`is_pre_cutover_test`, `version`, `created_by_user_id`, `erp_managed_fields`), `inventory_cost_allocations` (`settled_queue_id` FK `-> inventory_negative_stock_queue`) + права `customers.write`, `sales.price_override`, `sales.return_without_sale`.
 
-### Б. Целевые миграции операционной ERP (`0014+`, НЕ созданы в БД на `2026-12-22`)
-- **Stage 4A (Продажи, возвраты и клиенты ERP):** использует таблицы `sales`/`returns`/`customers` + FIFO-ядро `Stage 3A/3C/3D` (при необходимости — вспомогательные индексы под расчёт маржи и возвратов).
+### Б. Целевые миграции операционной ERP (`0015+`, НЕ созданы в БД на `2026-12-22`)
+- **Stage 4A.2–4A.5 (Продажи, возвраты и клиенты ERP):** реализуются поверх схемы `0014` и FIFO-ядра `Stage 3A/3C/3D/4A.1` (доп. таблицы не требуются).
 - **Stage 4B (Промышленная касса POS):** `cash_registers`, `cash_shifts`, `cash_shift_operations`, `pos_payment_transactions`, `fiscal_receipts`, `fiscal_jobs` + FK `sales.cash_shift_id`.
 - **Stage 4C (Финансовый контур `/finance`):** `financial_accounts`, `financial_categories`, `financial_obligations`, `payments`, `payment_allocations`, `financial_entries`, `tax_rules` + расширение `v_documents_registry`.
 - **Stage 5 (Расширенная аналитика и действующий сайт):** `product_relations`, `product_storefront`, `storefront_api_keys`, `online_orders`, `online_order_items`, `online_order_status_history`, `reservations`, `reservation_status_history` + расширение `v_documents_registry`.

@@ -155,6 +155,185 @@ interface LockedNegQueueRow {
   is_pre_cutover_test: boolean;
 }
 
+interface SettleQueueFromLayerInput {
+  layerId: string;
+  warehouseId: string;
+  productId: string;
+  availableQtyMilli: bigint;
+  unitCostCents: bigint | null;
+  isPreCutoverTest: boolean;
+  actorUserId?: string | null;
+  auditSource?: ReversalAuditSource;
+  requestId?: string | null;
+  trigger: 'layer_created' | 'outflow_reversed';
+}
+
+interface SettleQueueFromLayerResult {
+  remainingQtyMilli: bigint;
+  settledDeficits: SettledNegativeStockEntry[];
+  settlementAuditLogId: string | null;
+}
+
+/**
+ * Settles open / partially_settled BR-022 negative-stock queue rows in strict chronological
+ * FIFO order using available quantity from a single locked cost layer.
+ * Records `settled_queue_id` on each inserted allocation for exact BR-022 provenance.
+ */
+async function settleOpenNegativeQueueFromLayerInTx(
+  tx: DbExecutor,
+  input: SettleQueueFromLayerInput,
+): Promise<SettleQueueFromLayerResult> {
+  if (input.availableQtyMilli <= 0n) {
+    return {
+      remainingQtyMilli: input.availableQtyMilli,
+      settledDeficits: [],
+      settlementAuditLogId: null,
+    };
+  }
+
+  const unitCostStr =
+    input.unitCostCents !== null ? formatScaledDecimal(input.unitCostCents, 2) : null;
+
+  const openDeficitsRes = await tx.execute(sql`
+    SELECT
+      id,
+      outflow_movement_id,
+      shortage_qty::text AS shortage_qty,
+      settled_qty::text AS settled_qty,
+      is_pre_cutover_test
+    FROM inventory_negative_stock_queue
+    WHERE warehouse_id = ${input.warehouseId}::uuid
+      AND product_id = ${input.productId}::uuid
+      AND status IN ('open', 'partially_settled')
+    ORDER BY occurred_at ASC, created_at ASC, id ASC
+    FOR UPDATE
+  `);
+  const openDeficits = normalizeSqlRows<LockedNegQueueRow>(openDeficitsRes);
+
+  let remainingLayerMilli = input.availableQtyMilli;
+  const settledDeficits: SettledNegativeStockEntry[] = [];
+
+  for (const deficit of openDeficits) {
+    if (remainingLayerMilli <= 0n) break;
+
+    const shortageMilli = parseScaledDecimal(deficit.shortage_qty, 3, 'shortage_qty');
+    const alreadySettledMilli = parseScaledDecimal(deficit.settled_qty, 3, 'settled_qty');
+    const neededMilli = shortageMilli - alreadySettledMilli;
+    if (neededMilli <= 0n) continue;
+
+    const settleMilli = remainingLayerMilli < neededMilli ? remainingLayerMilli : neededMilli;
+    const totalCostCents =
+      input.unitCostCents !== null
+        ? multiplyQtyByUnitCostCents(settleMilli, input.unitCostCents)
+        : null;
+    const settleQtyStr = formatScaledDecimal(settleMilli, 3);
+    const totalCostStr = totalCostCents !== null ? formatScaledDecimal(totalCostCents, 2) : null;
+
+    const allocRes = await tx.execute(sql`
+      INSERT INTO inventory_cost_allocations (
+        cost_layer_id,
+        outflow_movement_id,
+        warehouse_id,
+        product_id,
+        allocated_qty,
+        unit_cost,
+        total_cost,
+        settled_queue_id,
+        is_reversed,
+        is_pre_cutover_test
+      )
+      VALUES (
+        ${input.layerId}::uuid,
+        ${deficit.outflow_movement_id}::uuid,
+        ${input.warehouseId}::uuid,
+        ${input.productId}::uuid,
+        ${settleQtyStr}::numeric(14,3),
+        ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
+        ${totalCostStr !== null ? sql`${totalCostStr}::numeric(14,2)` : sql`NULL`},
+        ${deficit.id}::uuid,
+        FALSE,
+        ${input.isPreCutoverTest || deficit.is_pre_cutover_test}
+      )
+      RETURNING id
+    `);
+    const allocRow = normalizeSqlRows<{ id: string }>(allocRes)[0];
+    if (!allocRow) {
+      throw new AppError(500, 'FIFO_ALLOCATION_FAILED', 'Не удалось записать FIFO-распределение дефицита.');
+    }
+
+    const nextSettledMilli = alreadySettledMilli + settleMilli;
+    const isFullySettled = nextSettledMilli >= shortageMilli;
+    const nextStatus: 'partially_settled' | 'settled' = isFullySettled
+      ? 'settled'
+      : 'partially_settled';
+    const nextSettledStr = formatScaledDecimal(nextSettledMilli, 3);
+
+    await tx.execute(sql`
+      UPDATE inventory_negative_stock_queue
+      SET
+        settled_qty = ${nextSettledStr}::numeric(14,3),
+        status = ${nextStatus},
+        settled_at = ${isFullySettled ? sql`now()` : sql`NULL`},
+        updated_at = now()
+      WHERE id = ${deficit.id}::uuid
+    `);
+
+    remainingLayerMilli -= settleMilli;
+    settledDeficits.push({
+      queueId: deficit.id,
+      outflowMovementId: deficit.outflow_movement_id,
+      allocationId: allocRow.id,
+      settledQty: settleQtyStr,
+      unitCost: unitCostStr,
+      totalCost: totalCostStr,
+      newStatus: nextStatus,
+    });
+  }
+
+  let settlementAuditLogId: string | null = null;
+  if (settledDeficits.length > 0) {
+    const isClosed = remainingLayerMilli === 0n;
+    const finalRemainingStr = formatScaledDecimal(remainingLayerMilli, 3);
+
+    await tx.execute(sql`
+      UPDATE inventory_cost_layers
+      SET
+        remaining_qty = ${finalRemainingStr}::numeric(14,3),
+        is_closed = ${isClosed},
+        updated_at = now()
+      WHERE id = ${input.layerId}::uuid
+    `);
+
+    const audit = await writeAuditLogStrict(
+      {
+        actorUserId: input.actorUserId ?? null,
+        source: input.auditSource ?? 'api',
+        action: 'fifo.negative_stock_settled',
+        entityType: 'inventory_cost_layer',
+        entityId: input.layerId,
+        newValues: {
+          trigger: input.trigger,
+          warehouseId: input.warehouseId,
+          productId: input.productId,
+          settledCount: settledDeficits.length,
+          settledQueueIds: settledDeficits.map((s) => s.queueId),
+          remainingLayerQty: finalRemainingStr,
+        },
+        result: 'success',
+        requestId: input.requestId ?? null,
+      },
+      tx,
+    );
+    settlementAuditLogId = audit.id;
+  }
+
+  return {
+    remainingQtyMilli: remainingLayerMilli,
+    settledDeficits,
+    settlementAuditLogId,
+  };
+}
+
 /**
  * Creates a FIFO inbound cost layer inside `tx` and immediately settles any open
  * BR-022 negative-stock queue entries for `(warehouseId, productId)` in chronological FIFO order.
@@ -254,135 +433,22 @@ export async function createCostLayerAndSettleDeficitsInTx(
     throw new AppError(500, 'COST_LAYER_INSERT_FAILED', 'Не удалось создать партию себестоимости FIFO.');
   }
 
-  // 2. Lock open / partially_settled BR-022 negative-stock queue rows FIFO
-  const openDeficitsRes = await tx.execute(sql`
-    SELECT
-      id,
-      outflow_movement_id,
-      shortage_qty::text AS shortage_qty,
-      settled_qty::text AS settled_qty,
-      is_pre_cutover_test
-    FROM inventory_negative_stock_queue
-    WHERE warehouse_id = ${input.warehouseId}::uuid
-      AND product_id = ${input.productId}::uuid
-      AND status IN ('open', 'partially_settled')
-    ORDER BY occurred_at ASC, created_at ASC, id ASC
-    FOR UPDATE
-  `);
-  const openDeficits = normalizeSqlRows<LockedNegQueueRow>(openDeficitsRes);
+  // 2. Settle any open BR-022 negative-stock queue entries FIFO
+  const settlement = await settleOpenNegativeQueueFromLayerInTx(tx, {
+    layerId: layerRow.id,
+    warehouseId: input.warehouseId,
+    productId: input.productId,
+    availableQtyMilli: originalQtyMilli,
+    unitCostCents,
+    isPreCutoverTest: input.isPreCutoverTest,
+    actorUserId: input.actorUserId ?? null,
+    auditSource: input.auditSource ?? 'api',
+    requestId: input.requestId ?? null,
+    trigger: 'layer_created',
+  });
 
-  let remainingLayerMilli = originalQtyMilli;
-  const settledDeficits: SettledNegativeStockEntry[] = [];
-
-  for (const deficit of openDeficits) {
-    if (remainingLayerMilli <= 0n) break;
-
-    const shortageMilli = parseScaledDecimal(deficit.shortage_qty, 3, 'shortage_qty');
-    const alreadySettledMilli = parseScaledDecimal(deficit.settled_qty, 3, 'settled_qty');
-    const neededMilli = shortageMilli - alreadySettledMilli;
-    if (neededMilli <= 0n) continue;
-
-    const settleMilli = remainingLayerMilli < neededMilli ? remainingLayerMilli : neededMilli;
-    const totalCostCents =
-      unitCostCents !== null ? multiplyQtyByUnitCostCents(settleMilli, unitCostCents) : null;
-    const settleQtyStr = formatScaledDecimal(settleMilli, 3);
-    const totalCostStr = totalCostCents !== null ? formatScaledDecimal(totalCostCents, 2) : null;
-
-    const allocRes = await tx.execute(sql`
-      INSERT INTO inventory_cost_allocations (
-        cost_layer_id,
-        outflow_movement_id,
-        warehouse_id,
-        product_id,
-        allocated_qty,
-        unit_cost,
-        total_cost,
-        is_reversed,
-        is_pre_cutover_test
-      )
-      VALUES (
-        ${layerRow.id}::uuid,
-        ${deficit.outflow_movement_id}::uuid,
-        ${input.warehouseId}::uuid,
-        ${input.productId}::uuid,
-        ${settleQtyStr}::numeric(14,3),
-        ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
-        ${totalCostStr !== null ? sql`${totalCostStr}::numeric(14,2)` : sql`NULL`},
-        FALSE,
-        ${input.isPreCutoverTest || deficit.is_pre_cutover_test}
-      )
-      RETURNING id
-    `);
-    const allocRow = normalizeSqlRows<{ id: string }>(allocRes)[0];
-    if (!allocRow) {
-      throw new AppError(500, 'FIFO_ALLOCATION_FAILED', 'Не удалось записать FIFO-распределение дефицита.');
-    }
-
-    const nextSettledMilli = alreadySettledMilli + settleMilli;
-    const isFullySettled = nextSettledMilli >= shortageMilli;
-    const nextStatus: 'partially_settled' | 'settled' = isFullySettled
-      ? 'settled'
-      : 'partially_settled';
-    const nextSettledStr = formatScaledDecimal(nextSettledMilli, 3);
-
-    await tx.execute(sql`
-      UPDATE inventory_negative_stock_queue
-      SET
-        settled_qty = ${nextSettledStr}::numeric(14,3),
-        status = ${nextStatus},
-        settled_at = ${isFullySettled ? sql`now()` : sql`NULL`},
-        updated_at = now()
-      WHERE id = ${deficit.id}::uuid
-    `);
-
-    remainingLayerMilli -= settleMilli;
-    settledDeficits.push({
-      queueId: deficit.id,
-      outflowMovementId: deficit.outflow_movement_id,
-      allocationId: allocRow.id,
-      settledQty: settleQtyStr,
-      unitCost: unitCostStr,
-      totalCost: totalCostStr,
-      newStatus: nextStatus,
-    });
-  }
-
-  // 3. Persist updated remaining_qty on the layer if any deficits were settled
-  const isClosed = remainingLayerMilli === 0n;
-  const finalRemainingStr = formatScaledDecimal(remainingLayerMilli, 3);
-  let settlementAuditLogId: string | null = null;
-
-  if (settledDeficits.length > 0) {
-    await tx.execute(sql`
-      UPDATE inventory_cost_layers
-      SET
-        remaining_qty = ${finalRemainingStr}::numeric(14,3),
-        is_closed = ${isClosed},
-        updated_at = now()
-      WHERE id = ${layerRow.id}::uuid
-    `);
-
-    const audit = await writeAuditLogStrict(
-      {
-        actorUserId: input.actorUserId ?? null,
-        source: input.auditSource ?? 'api',
-        action: 'fifo.negative_stock_settled',
-        entityType: 'inventory_cost_layer',
-        entityId: layerRow.id,
-        newValues: {
-          warehouseId: input.warehouseId,
-          productId: input.productId,
-          settledCount: settledDeficits.length,
-          settledQueueIds: settledDeficits.map((s) => s.queueId),
-          remainingLayerQty: finalRemainingStr,
-        },
-        result: 'success',
-        requestId: input.requestId ?? null,
-      },
-      tx,
-    );
-    settlementAuditLogId = audit.id;
-  }
+  const isClosed = settlement.remainingQtyMilli === 0n;
+  const finalRemainingStr = formatScaledDecimal(settlement.remainingQtyMilli, 3);
 
   return {
     layerId: layerRow.id,
@@ -391,8 +457,8 @@ export async function createCostLayerAndSettleDeficitsInTx(
     unitCost: unitCostStr,
     costSource: effectiveCostSource,
     isClosed,
-    settledDeficits,
-    settlementAuditLogId,
+    settledDeficits: settlement.settledDeficits,
+    settlementAuditLogId: settlement.settlementAuditLogId,
   };
 }
 
@@ -522,6 +588,7 @@ export async function consumeFifoCostLayersInTx(
         allocated_qty,
         unit_cost,
         total_cost,
+        settled_queue_id,
         is_reversed,
         is_pre_cutover_test
       )
@@ -533,6 +600,7 @@ export async function consumeFifoCostLayersInTx(
         ${takeQtyStr}::numeric(14,3),
         ${unitCostStr !== null ? sql`${unitCostStr}::numeric(14,2)` : sql`NULL`},
         ${allocTotalCostStr !== null ? sql`${allocTotalCostStr}::numeric(14,2)` : sql`NULL`},
+        NULL,
         FALSE,
         ${input.isPreCutoverTest}
       )
@@ -632,23 +700,34 @@ export interface ReverseOutflowCostAllocationsResult {
   reversedAllocationsCount: number;
   restoredQty: string;
   cancelledQueueEntryId: string | null;
+  settledDeficits: SettledNegativeStockEntry[];
 }
 
 /**
  * Reverses all FIFO cost allocations and cancels any open BR-022 negative-stock
  * queue record belonging to an outflow movement being reversed/cancelled.
+ * After restoring `remaining_qty` on originating non-voided FIFO layers, immediately
+ * settles any remaining open/partially_settled BR-022 negative-stock queue rows for the
+ * same `(warehouse_id, product_id)` strictly in FIFO layer and chronological queue order.
+ * Never mutates posted `sale_items.unit_cost`. Idempotent on repeated calls.
  */
 export async function reverseOutflowCostAllocationsInTx(
   tx: DbExecutor,
   input: {
     originalOutflowMovementId: string;
     reversalMovementId: string;
+    actorUserId?: string | null;
+    auditSource?: ReversalAuditSource;
+    requestId?: string | null;
   },
 ): Promise<ReverseOutflowCostAllocationsResult> {
   assertUuid(input.originalOutflowMovementId, 'originalOutflowMovementId');
   assertUuid(input.reversalMovementId, 'reversalMovementId');
+  if (input.actorUserId) {
+    assertUuid(input.actorUserId, 'actorUserId');
+  }
 
-  // 1. Cancel any pending BR-022 queue entry for this outflow
+  // 1. Cancel any pending BR-022 queue entry for this outflow BEFORE re-settling
   const cancelQueueRes = await tx.execute(sql`
     UPDATE inventory_negative_stock_queue
     SET
@@ -680,25 +759,32 @@ export async function reverseOutflowCostAllocationsInTx(
   }>(allocsRes);
 
   let totalRestoredMilli = 0n;
+  const restoredLayerIdSet = new Set<string>();
+
   for (const alloc of allocs) {
     const qtyMilli = parseScaledDecimal(alloc.allocated_qty, 3, 'allocated_qty');
     const qtyStr = formatScaledDecimal(qtyMilli, 3);
 
-    // Lock and restore originating cost layer
-    await tx.execute(sql`
-      SELECT id FROM inventory_cost_layers
+    // Lock and restore originating non-voided cost layer
+    const layerRes = await tx.execute(sql`
+      SELECT id, is_voided
+      FROM inventory_cost_layers
       WHERE id = ${alloc.cost_layer_id}::uuid
       FOR UPDATE
     `);
+    const layerRow = normalizeSqlRows<{ id: string; is_voided: boolean }>(layerRes)[0];
 
-    await tx.execute(sql`
-      UPDATE inventory_cost_layers
-      SET
-        remaining_qty = remaining_qty + (${qtyStr}::numeric(14,3)),
-        is_closed = FALSE,
-        updated_at = now()
-      WHERE id = ${alloc.cost_layer_id}::uuid
-    `);
+    if (layerRow && !layerRow.is_voided) {
+      await tx.execute(sql`
+        UPDATE inventory_cost_layers
+        SET
+          remaining_qty = remaining_qty + (${qtyStr}::numeric(14,3)),
+          is_closed = FALSE,
+          updated_at = now()
+        WHERE id = ${alloc.cost_layer_id}::uuid
+      `);
+      restoredLayerIdSet.add(alloc.cost_layer_id);
+    }
 
     await tx.execute(sql`
       UPDATE inventory_cost_allocations
@@ -712,121 +798,213 @@ export async function reverseOutflowCostAllocationsInTx(
     totalRestoredMilli += qtyMilli;
   }
 
+  // 3. Re-settle open BR-022 negative-stock queue rows using restored layers in strict FIFO order
+  const settledDeficits: SettledNegativeStockEntry[] = [];
+  const restoredLayerIds = Array.from(restoredLayerIdSet);
+  if (restoredLayerIds.length > 0) {
+    const restoredLayersRes = await tx.execute(sql`
+      SELECT
+        id,
+        warehouse_id,
+        product_id,
+        remaining_qty::text AS remaining_qty,
+        unit_cost::text AS unit_cost,
+        is_pre_cutover_test
+      FROM inventory_cost_layers
+      WHERE id IN (${sql.join(
+        restoredLayerIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+        AND is_voided = FALSE
+        AND remaining_qty > 0
+      ORDER BY received_at ASC, created_at ASC, id ASC
+      FOR UPDATE
+    `);
+    const restoredLayers = normalizeSqlRows<{
+      id: string;
+      warehouse_id: string;
+      product_id: string;
+      remaining_qty: string;
+      unit_cost: string | null;
+      is_pre_cutover_test: boolean;
+    }>(restoredLayersRes);
+
+    for (const layer of restoredLayers) {
+      const availMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
+      if (availMilli <= 0n) continue;
+      const unitCostCents =
+        layer.unit_cost !== null ? parseScaledDecimal(layer.unit_cost, 2, 'unit_cost') : null;
+
+      const settlement = await settleOpenNegativeQueueFromLayerInTx(tx, {
+        layerId: layer.id,
+        warehouseId: layer.warehouse_id,
+        productId: layer.product_id,
+        availableQtyMilli: availMilli,
+        unitCostCents,
+        isPreCutoverTest: layer.is_pre_cutover_test,
+        actorUserId: input.actorUserId ?? null,
+        auditSource: input.auditSource ?? 'api',
+        requestId: input.requestId ?? null,
+        trigger: 'outflow_reversed',
+      });
+      settledDeficits.push(...settlement.settledDeficits);
+    }
+  }
+
   return {
     reversedAllocationsCount: allocs.length,
     restoredQty: formatScaledDecimal(totalRestoredMilli, 3),
     cancelledQueueEntryId: cancelledQueueRow?.id ?? null,
+    settledDeficits,
   };
 }
 
+export interface VoidInboundCostLayerInput {
+  sourceMovementId: string;
+  reversalMovementId?: string | null;
+  allowNegativeQueueSettlementRollback?: boolean;
+  actorUserId?: string | null;
+  auditSource?: ReversalAuditSource;
+  requestId?: string | null;
+}
+
+export interface RolledBackQueueSettlementEntry {
+  queueId: string;
+  rolledBackQty: string;
+  newSettledQty: string;
+  newStatus: 'open' | 'partially_settled';
+}
+
+export interface VoidedCostLayerResult {
+  layerId: string;
+  voidedQty: string;
+  rolledBackSettlements?: RolledBackQueueSettlementEntry[];
+}
+
+interface LockedInboundLayerForVoidRow {
+  id: string;
+  warehouse_id: string;
+  product_id: string;
+  layer_kind: CostLayerKind;
+  original_qty: string;
+  remaining_qty: string;
+  is_voided: boolean;
+}
+
+interface LockedLayerAllocationRow {
+  id: string;
+  outflow_movement_id: string;
+  allocated_qty: string;
+  settled_queue_id: string | null;
+}
+
+interface PlannedLayerRollback {
+  layer: LockedInboundLayerForVoidRow;
+  allocationIds: string[];
+  queueRollbacks: Array<{
+    queueId: string;
+    rollbackMilli: bigint;
+    nextSettledMilli: bigint;
+    nextStatus: 'open' | 'partially_settled';
+  }>;
+}
+
 /**
- * Voids an inbound FIFO cost layer when its originating receipt/inbound movement is cancelled.
- * Rejects with 409 COST_LAYER_ALREADY_CONSUMED if any quantity from the layer is currently allocated.
+ * Internal Policy 4A validator & executor for voiding one or more locked inbound cost layers.
+ * - If a layer is untouched (`remaining_qty == original_qty`), voids it directly.
+ * - If a layer has active allocations:
+ *   - When `allowNegativeQueueSettlementRollback` is enabled (default `true` for `customer_return`
+ *     layers, `false` for all other layer kinds) AND EVERY active allocation on the layer is a
+ *     BR-022 negative-stock queue settlement (`settled_queue_id IS NOT NULL`) with no subsequent
+ *     outflow consumption, atomically rolls back those queue settlements (`settled_qty`, `status`,
+ *     `settled_at`), marks the allocations `is_reversed = TRUE`, voids the layer, and writes
+ *     a strict audit log entry.
+ *   - Otherwise (any subsequent outflow consumption or non-return layer), rejects with
+ *     HTTP 409 `COST_LAYER_ALREADY_CONSUMED` before mutating anything.
  */
-export async function voidInboundCostLayerInTx(
+async function validateAndVoidInboundLayersInTx(
   tx: DbExecutor,
-  input: {
-    sourceMovementId: string;
-  },
-): Promise<{ layerId: string; voidedQty: string } | null> {
-  assertUuid(input.sourceMovementId, 'sourceMovementId');
-
-  const layerRes = await tx.execute(sql`
-    SELECT
-      id,
-      original_qty::text AS original_qty,
-      remaining_qty::text AS remaining_qty,
-      is_voided
-    FROM inventory_cost_layers
-    WHERE source_movement_id = ${input.sourceMovementId}::uuid
-    FOR UPDATE
-  `);
-  const layer = normalizeSqlRows<{
-    id: string;
-    original_qty: string;
-    remaining_qty: string;
-    is_voided: boolean;
-  }>(layerRes)[0];
-
-  if (!layer || layer.is_voided) {
-    return null;
+  activeLayers: LockedInboundLayerForVoidRow[],
+  input: VoidInboundCostLayerInput,
+  conflictMessage: string,
+): Promise<VoidedCostLayerResult[]> {
+  if (activeLayers.length === 0) {
+    return [];
   }
 
-  const origMilli = parseScaledDecimal(layer.original_qty, 3, 'original_qty');
-  const remMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
-  if (remMilli < origMilli) {
-    const consumedStr = formatScaledDecimal(origMilli - remMilli, 3);
-    throw new AppError(
-      409,
-      'COST_LAYER_ALREADY_CONSUMED',
-      `Невозможно отменить поступление: часть партии (${consumedStr}) уже списана в расходах FIFO.`,
-      {
+  if (input.reversalMovementId) {
+    assertUuid(input.reversalMovementId, 'reversalMovementId');
+  }
+  if (input.actorUserId) {
+    assertUuid(input.actorUserId, 'actorUserId');
+  }
+
+  // Phase 1: Validate all active layers & lock all involved allocations/queue rows before any mutation
+  const plans: PlannedLayerRollback[] = [];
+  const queueDeltaById = new Map<string, bigint>();
+  const layerQueueDeltas = new Map<string, Map<string, bigint>>();
+  const layerAllocIds = new Map<string, string[]>();
+
+  for (const layer of activeLayers) {
+    const origMilli = parseScaledDecimal(layer.original_qty, 3, 'original_qty');
+    const remMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
+
+    if (remMilli >= origMilli) {
+      layerAllocIds.set(layer.id, []);
+      layerQueueDeltas.set(layer.id, new Map());
+      continue;
+    }
+
+    const consumedMilli = origMilli - remMilli;
+    const consumedStr = formatScaledDecimal(consumedMilli, 3);
+    const canRollbackSettlement =
+      input.allowNegativeQueueSettlementRollback ?? layer.layer_kind === 'customer_return';
+
+    if (!canRollbackSettlement) {
+      throw new AppError(409, 'COST_LAYER_ALREADY_CONSUMED', `${conflictMessage} (${consumedStr}).`, {
         layerId: layer.id,
         originalQty: layer.original_qty,
         remainingQty: layer.remaining_qty,
         consumedQty: consumedStr,
-      },
-    );
-  }
+      });
+    }
 
-  await tx.execute(sql`
-    UPDATE inventory_cost_layers
-    SET
-      remaining_qty = 0,
-      is_closed = TRUE,
-      is_voided = TRUE,
-      updated_at = now()
-    WHERE id = ${layer.id}::uuid
-  `);
+    const activeAllocsRes = await tx.execute(sql`
+      SELECT
+        id,
+        outflow_movement_id,
+        allocated_qty::text AS allocated_qty,
+        settled_queue_id
+      FROM inventory_cost_allocations
+      WHERE cost_layer_id = ${layer.id}::uuid
+        AND is_reversed = FALSE
+      ORDER BY id ASC
+      FOR UPDATE
+    `);
+    const activeAllocs = normalizeSqlRows<LockedLayerAllocationRow>(activeAllocsRes);
 
-  return {
-    layerId: layer.id,
-    voidedQty: layer.original_qty,
-  };
-}
+    let sumAllocMilli = 0n;
+    const perLayerQueueMap = new Map<string, bigint>();
+    let hasNonSettlementConsumption = false;
 
-/**
- * Plural-safe inbound cost layer voider for movements that may have generated
- * multiple FIFO layers (such as inter-warehouse transfer_in preserving multiple
- * source batches). Rejects with 409 COST_LAYER_ALREADY_CONSUMED if ANY layer
- * has already been partially or fully consumed.
- */
-export async function voidInboundCostLayersByMovementInTx(
-  tx: DbExecutor,
-  input: {
-    sourceMovementId: string;
-  },
-): Promise<Array<{ layerId: string; voidedQty: string }>> {
-  assertUuid(input.sourceMovementId, 'sourceMovementId');
+    for (const alloc of activeAllocs) {
+      const allocMilli = parseScaledDecimal(alloc.allocated_qty, 3, 'allocated_qty');
+      sumAllocMilli += allocMilli;
+      if (!alloc.settled_queue_id) {
+        hasNonSettlementConsumption = true;
+      } else {
+        perLayerQueueMap.set(
+          alloc.settled_queue_id,
+          (perLayerQueueMap.get(alloc.settled_queue_id) ?? 0n) + allocMilli,
+        );
+      }
+    }
 
-  const layersRes = await tx.execute(sql`
-    SELECT
-      id,
-      original_qty::text AS original_qty,
-      remaining_qty::text AS remaining_qty,
-      is_voided
-    FROM inventory_cost_layers
-    WHERE source_movement_id = ${input.sourceMovementId}::uuid
-    ORDER BY created_at ASC, id ASC
-    FOR UPDATE
-  `);
-  const layers = normalizeSqlRows<{
-    id: string;
-    original_qty: string;
-    remaining_qty: string;
-    is_voided: boolean;
-  }>(layersRes);
-
-  const activeLayers = layers.filter((l) => !l.is_voided);
-  for (const layer of activeLayers) {
-    const origMilli = parseScaledDecimal(layer.original_qty, 3, 'original_qty');
-    const remMilli = parseScaledDecimal(layer.remaining_qty, 3, 'remaining_qty');
-    if (remMilli < origMilli) {
-      const consumedStr = formatScaledDecimal(origMilli - remMilli, 3);
+    if (activeAllocs.length === 0 || hasNonSettlementConsumption || sumAllocMilli !== consumedMilli) {
       throw new AppError(
         409,
         'COST_LAYER_ALREADY_CONSUMED',
-        `Невозможно отменить поступление или перемещение: часть партии (${consumedStr}) уже списана в расходах FIFO.`,
+        `Невозможно отменить возврат: часть партии (${consumedStr}) уже списана последующими расходными операциями FIFO.`,
         {
           layerId: layer.id,
           originalQty: layer.original_qty,
@@ -835,10 +1013,143 @@ export async function voidInboundCostLayersByMovementInTx(
         },
       );
     }
+
+    if (!input.reversalMovementId) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Для безопасного отката закрытия очереди BR-022 при отмене возврата требуется reversalMovementId.',
+        { layerId: layer.id },
+      );
+    }
+
+    layerAllocIds.set(
+      layer.id,
+      activeAllocs.map((a) => a.id),
+    );
+    layerQueueDeltas.set(layer.id, perLayerQueueMap);
+    for (const [qId, deltaMilli] of perLayerQueueMap.entries()) {
+      queueDeltaById.set(qId, (queueDeltaById.get(qId) ?? 0n) + deltaMilli);
+    }
   }
 
-  const voided: Array<{ layerId: string; voidedQty: string }> = [];
+  // Lock all affected negative-stock queue rows deterministically and verify rollback safety
+  const queueStateById = new Map<string, { settledMilli: bigint; shortageMilli: bigint }>();
+  const sortedQueueIds = Array.from(queueDeltaById.keys()).sort();
+  if (sortedQueueIds.length > 0) {
+    const queueRowsRes = await tx.execute(sql`
+      SELECT
+        id,
+        shortage_qty::text AS shortage_qty,
+        settled_qty::text AS settled_qty,
+        status
+      FROM inventory_negative_stock_queue
+      WHERE id IN (${sql.join(
+        sortedQueueIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+      ORDER BY id ASC
+      FOR UPDATE
+    `);
+    const queueRows = normalizeSqlRows<{
+      id: string;
+      shortage_qty: string;
+      settled_qty: string;
+      status: string;
+    }>(queueRowsRes);
+
+    const queueRowMap = new Map(queueRows.map((r) => [r.id, r]));
+    for (const qId of sortedQueueIds) {
+      const qRow = queueRowMap.get(qId);
+      const totalRollbackMilli = queueDeltaById.get(qId) ?? 0n;
+      if (!qRow || (qRow.status !== 'partially_settled' && qRow.status !== 'settled')) {
+        throw new AppError(
+          409,
+          'COST_LAYER_ALREADY_CONSUMED',
+          'Невозможно откатить закрытие очереди отрицательного остатка BR-022: состояние записи очереди изменилось.',
+          { queueId: qId, status: qRow?.status ?? null },
+        );
+      }
+      const shortageMilli = parseScaledDecimal(qRow.shortage_qty, 3, 'shortage_qty');
+      const settledMilli = parseScaledDecimal(qRow.settled_qty, 3, 'settled_qty');
+      if (settledMilli < totalRollbackMilli) {
+        throw new AppError(
+          409,
+          'COST_LAYER_ALREADY_CONSUMED',
+          'Невозможно откатить закрытие очереди отрицательного остатка BR-022: недостаточно закрытого количества.',
+          { queueId: qId, settledQty: qRow.settled_qty },
+        );
+      }
+      queueStateById.set(qId, { settledMilli, shortageMilli });
+    }
+  }
+
+  // Build exact rollback plans per layer
   for (const layer of activeLayers) {
+    const allocationIds = layerAllocIds.get(layer.id) ?? [];
+    const perLayerQueueMap = layerQueueDeltas.get(layer.id) ?? new Map<string, bigint>();
+    const queueRollbacks: PlannedLayerRollback['queueRollbacks'] = [];
+
+    for (const qId of Array.from(perLayerQueueMap.keys()).sort()) {
+      const rollbackMilli = perLayerQueueMap.get(qId)!;
+      const state = queueStateById.get(qId)!;
+      const nextSettledMilli = state.settledMilli - rollbackMilli;
+      state.settledMilli = nextSettledMilli;
+      const nextStatus: 'open' | 'partially_settled' =
+        nextSettledMilli === 0n ? 'open' : 'partially_settled';
+      queueRollbacks.push({
+        queueId: qId,
+        rollbackMilli,
+        nextSettledMilli,
+        nextStatus,
+      });
+    }
+
+    plans.push({
+      layer,
+      allocationIds,
+      queueRollbacks,
+    });
+  }
+
+  // Phase 2: Execute validated rollbacks and void all layers atomically
+  const voided: VoidedCostLayerResult[] = [];
+  for (const plan of plans) {
+    const rolledBackSettlements: RolledBackQueueSettlementEntry[] = [];
+
+    for (const qr of plan.queueRollbacks) {
+      const nextSettledStr = formatScaledDecimal(qr.nextSettledMilli, 3);
+      await tx.execute(sql`
+        UPDATE inventory_negative_stock_queue
+        SET
+          settled_qty = ${nextSettledStr}::numeric(14,3),
+          status = ${qr.nextStatus},
+          settled_at = NULL,
+          updated_at = now()
+        WHERE id = ${qr.queueId}::uuid
+      `);
+      rolledBackSettlements.push({
+        queueId: qr.queueId,
+        rolledBackQty: formatScaledDecimal(qr.rollbackMilli, 3),
+        newSettledQty: nextSettledStr,
+        newStatus: qr.nextStatus,
+      });
+    }
+
+    if (plan.allocationIds.length > 0 && input.reversalMovementId) {
+      await tx.execute(sql`
+        UPDATE inventory_cost_allocations
+        SET
+          is_reversed = TRUE,
+          reversed_by_movement_id = ${input.reversalMovementId}::uuid,
+          reversed_at = now()
+        WHERE id IN (${sql.join(
+          plan.allocationIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})
+      `);
+    }
+
     await tx.execute(sql`
       UPDATE inventory_cost_layers
       SET
@@ -846,12 +1157,119 @@ export async function voidInboundCostLayersByMovementInTx(
         is_closed = TRUE,
         is_voided = TRUE,
         updated_at = now()
-      WHERE id = ${layer.id}::uuid
+      WHERE id = ${plan.layer.id}::uuid
     `);
-    voided.push({ layerId: layer.id, voidedQty: layer.original_qty });
+
+    if (rolledBackSettlements.length > 0) {
+      await writeAuditLogStrict(
+        {
+          actorUserId: input.actorUserId ?? null,
+          source: input.auditSource ?? 'api',
+          action: 'fifo.return_settlement_rolled_back',
+          entityType: 'inventory_cost_layer',
+          entityId: plan.layer.id,
+          newValues: {
+            warehouseId: plan.layer.warehouse_id,
+            productId: plan.layer.product_id,
+            layerKind: plan.layer.layer_kind,
+            sourceMovementId: input.sourceMovementId,
+            reversalMovementId: input.reversalMovementId ?? null,
+            rolledBackAllocationIds: plan.allocationIds,
+            rolledBackSettlements,
+          },
+          result: 'success',
+          requestId: input.requestId ?? null,
+        },
+        tx,
+      );
+    }
+
+    voided.push({
+      layerId: plan.layer.id,
+      voidedQty: plan.layer.original_qty,
+      ...(rolledBackSettlements.length > 0 ? { rolledBackSettlements } : {}),
+    });
   }
 
   return voided;
+}
+
+/**
+ * Voids an inbound FIFO cost layer when its originating receipt/inbound movement is cancelled.
+ * Rejects with 409 COST_LAYER_ALREADY_CONSUMED if any quantity from the layer is consumed
+ * by subsequent outflows. For `customer_return` layers (Policy 4A), safely rolls back
+ * BR-022 negative-stock queue settlements when no subsequent outflow consumed the layer.
+ */
+export async function voidInboundCostLayerInTx(
+  tx: DbExecutor,
+  input: VoidInboundCostLayerInput,
+): Promise<VoidedCostLayerResult | null> {
+  assertUuid(input.sourceMovementId, 'sourceMovementId');
+
+  const layerRes = await tx.execute(sql`
+    SELECT
+      id,
+      warehouse_id,
+      product_id,
+      layer_kind,
+      original_qty::text AS original_qty,
+      remaining_qty::text AS remaining_qty,
+      is_voided
+    FROM inventory_cost_layers
+    WHERE source_movement_id = ${input.sourceMovementId}::uuid
+    FOR UPDATE
+  `);
+  const layer = normalizeSqlRows<LockedInboundLayerForVoidRow>(layerRes)[0];
+
+  if (!layer || layer.is_voided) {
+    return null;
+  }
+
+  const voided = await validateAndVoidInboundLayersInTx(
+    tx,
+    [layer],
+    input,
+    'Невозможно отменить поступление: часть партии уже списана в расходах FIFO',
+  );
+  return voided[0] ?? null;
+}
+
+/**
+ * Plural-safe inbound cost layer voider for movements that may have generated
+ * multiple FIFO layers (such as inter-warehouse transfer_in preserving multiple
+ * source batches) or customer returns (Policy 4A safe BR-022 rollback).
+ * Rejects with 409 COST_LAYER_ALREADY_CONSUMED if ANY layer has been consumed
+ * by subsequent outflow operations.
+ */
+export async function voidInboundCostLayersByMovementInTx(
+  tx: DbExecutor,
+  input: VoidInboundCostLayerInput,
+): Promise<VoidedCostLayerResult[]> {
+  assertUuid(input.sourceMovementId, 'sourceMovementId');
+
+  const layersRes = await tx.execute(sql`
+    SELECT
+      id,
+      warehouse_id,
+      product_id,
+      layer_kind,
+      original_qty::text AS original_qty,
+      remaining_qty::text AS remaining_qty,
+      is_voided
+    FROM inventory_cost_layers
+    WHERE source_movement_id = ${input.sourceMovementId}::uuid
+    ORDER BY created_at ASC, id ASC
+    FOR UPDATE
+  `);
+  const layers = normalizeSqlRows<LockedInboundLayerForVoidRow>(layersRes);
+  const activeLayers = layers.filter((l) => !l.is_voided);
+
+  return validateAndVoidInboundLayersInTx(
+    tx,
+    activeLayers,
+    input,
+    'Невозможно отменить поступление или перемещение: часть партии уже списана в расходах FIFO',
+  );
 }
 
 export interface TransferFifoInput {

@@ -5,6 +5,7 @@ import {
   check,
   date,
   index,
+  integer,
   numeric,
   pgTable,
   text,
@@ -12,6 +13,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { users } from './auth.ts';
 import { cloudshopRawRecords } from './sync.ts';
 
 export const customers = pgTable(
@@ -36,6 +38,10 @@ export const customers = pgTable(
     ),
     source: text('source').notNull(),
     lastRawRecordId: uuid('last_raw_record_id').references(() => cloudshopRawRecords.id),
+    isPreCutoverTest: boolean('is_pre_cutover_test').notNull().default(false),
+    version: integer('version').notNull().default(1),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id),
+    erpManagedFields: text('erp_managed_fields').array().notNull().default(sql`ARRAY[]::text[]`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -45,6 +51,15 @@ export const customers = pgTable(
       sql`${table.gender} IS NULL OR ${table.gender} IN ('male', 'female', 'other')`,
     ),
     check('chk_customers_source', sql`${table.source} IN ('cloudshop', 'erp', 'storefront')`),
+    check(
+      'chk_customers_pre_cutover_erp_only',
+      sql`NOT ${table.isPreCutoverTest} OR ${table.source} = 'erp'`,
+    ),
+    check(
+      'chk_customers_personal_discount_pct',
+      sql`${table.personalDiscountPct} IS NULL OR (${table.personalDiscountPct} >= 0 AND ${table.personalDiscountPct} <= 100)`,
+    ),
+    check('chk_customers_version_pos', sql`${table.version} >= 1`),
     index('idx_customers_phone_normalized')
       .on(table.phoneNormalized)
       .where(sql`${table.phoneNormalized} IS NOT NULL`),
@@ -53,6 +68,9 @@ export const customers = pgTable(
       .where(sql`${table.email} IS NOT NULL`),
     index('idx_customers_full_name_trgm').using('gin', sql`${table.fullName} gin_trgm_ops`),
     index('idx_customers_is_active').on(table.isActive),
+    index('idx_customers_pre_cutover_test')
+      .on(table.id)
+      .where(sql`${table.source} = 'erp' AND ${table.isPreCutoverTest} = TRUE`),
   ],
 );
 

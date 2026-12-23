@@ -14,6 +14,7 @@ export interface PreCutoverCleanupCounts {
   stockMovements: number;
   returns: number;
   sales: number;
+  customers: number;
   purchaseReceipts: number;
   purchaseOrders: number;
   purchaseReceiptExpenses: number;
@@ -85,6 +86,7 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
       (SELECT count(*)::int FROM stock_movements WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS stock_movements,
       (SELECT count(*)::int FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS returns_cnt,
       (SELECT count(*)::int FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS sales_cnt,
+      (SELECT count(*)::int FROM customers WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS customers_cnt,
       (SELECT count(*)::int FROM purchase_receipts WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS receipts_cnt,
       (SELECT count(*)::int FROM purchase_orders WHERE source = 'erp' AND is_pre_cutover_test = TRUE) AS orders_cnt,
       (SELECT count(*)::int FROM purchase_receipt_expenses WHERE is_pre_cutover_test = TRUE) AS receipt_expenses_cnt,
@@ -114,6 +116,7 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     stock_movements: number;
     returns_cnt: number;
     sales_cnt: number;
+    customers_cnt?: number;
     receipts_cnt: number;
     orders_cnt?: number;
     receipt_expenses_cnt?: number;
@@ -135,6 +138,7 @@ async function countPreCutoverRowsInTx(tx: DbExecutor): Promise<PreCutoverCleanu
     stockMovements: Number(row?.stock_movements ?? 0),
     returns: Number(row?.returns_cnt ?? 0),
     sales: Number(row?.sales_cnt ?? 0),
+    customers: Number(row?.customers_cnt ?? 0),
     purchaseReceipts: Number(row?.receipts_cnt ?? 0),
     purchaseOrders: Number(row?.orders_cnt ?? 0),
     purchaseReceiptExpenses: Number(row?.receipt_expenses_cnt ?? 0),
@@ -288,8 +292,42 @@ export async function cleanupPreCutoverTestDataInTx(
   // Delete ERP pre-cutover documents (clear self-referencing copied_from_id first)
   await tx.execute(sql`DELETE FROM product_price_history WHERE is_pre_cutover_test = TRUE`);
   await tx.execute(sql`DELETE FROM purchase_receipt_expenses WHERE is_pre_cutover_test = TRUE`);
+  await tx.execute(sql`
+    UPDATE returns
+    SET copied_from_id = NULL
+    WHERE copied_from_id IN (
+      SELECT id FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
   await tx.execute(sql`DELETE FROM returns WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
+  await tx.execute(sql`
+    UPDATE sales
+    SET copied_from_id = NULL
+    WHERE copied_from_id IN (
+      SELECT id FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
   await tx.execute(sql`DELETE FROM sales WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
+  await tx.execute(sql`
+    UPDATE customers
+    SET merged_into_customer_id = NULL
+    WHERE merged_into_customer_id IN (
+      SELECT id FROM customers WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
+  await tx.execute(sql`
+    DELETE FROM customer_metrics
+    WHERE customer_id IN (
+      SELECT id FROM customers WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
+  await tx.execute(sql`
+    DELETE FROM customer_external_links
+    WHERE customer_id IN (
+      SELECT id FROM customers WHERE source = 'erp' AND is_pre_cutover_test = TRUE
+    )
+  `);
+  await tx.execute(sql`DELETE FROM customers WHERE source = 'erp' AND is_pre_cutover_test = TRUE`);
   await tx.execute(
     sql`UPDATE purchase_receipts SET copied_from_id = NULL WHERE source = 'erp' AND is_pre_cutover_test = TRUE`,
   );

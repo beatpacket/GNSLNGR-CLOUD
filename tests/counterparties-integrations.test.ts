@@ -45,17 +45,33 @@ function collectRouteMethods(router: { stack?: unknown[] }): Array<{ path: strin
     }));
 }
 
-test('Stage 2A.5 routers expose strictly GET-only routes (no write endpoints)', () => {
+test('Stage 2A.5 read-only routers expose GET-only routes; Stage 4A.2 customers router exposes expected endpoints', () => {
   const custRoutes = collectRouteMethods(customersRouter);
   const supRoutes = collectRouteMethods(suppliersRouter);
   const intRoutes = collectRouteMethods(integrationsRouter);
 
-  assert.equal(custRoutes.length, 3);
   assert.equal(supRoutes.length, 3);
   assert.equal(intRoutes.length, 4);
 
-  for (const r of [...custRoutes, ...supRoutes, ...intRoutes]) {
+  for (const r of [...supRoutes, ...intRoutes]) {
     assert.deepEqual(r.methods, ['GET'], `Route ${r.path} must be strictly GET-only`);
+  }
+
+  // Stage 4A.2 customers router includes GET + write/lifecycle routes
+  const custSignatures = new Set(custRoutes.flatMap((r) => r.methods.map((m) => `${m} ${r.path}`)));
+  for (const expected of [
+    'GET /summary',
+    'GET /',
+    'GET /:id',
+    'POST /check-duplicates',
+    'POST /',
+    'PATCH /:id',
+    'POST /:id/archive',
+    'POST /:id/restore',
+    'POST /merge/preview',
+    'POST /merge',
+  ]) {
+    assert.ok(custSignatures.has(expected), `Expected customers route ${expected}`);
   }
 });
 
@@ -88,6 +104,8 @@ test('Customers service enforces RBAC masking for contacts/sales and reports hon
     getCustomersSummaryRepo: async () => ({
       totalCustomers: 824,
       activeCustomers: 824,
+      archivedCustomers: 0,
+      mergedCustomers: 0,
       inactiveCustomers: 0,
       withPhoneCount: 814,
       withEmailCount: 813,
@@ -117,6 +135,9 @@ test('Customers service enforces RBAC masking for contacts/sales and reports hon
             discountPercent: null,
             bonusBalance: '0.00',
             isActive: true,
+            archivedAt: null,
+            mergedIntoCustomerId: null,
+            version: 1,
             source: 'cloudshop',
             externalIds: ['ext-1'],
             salesCount: 3,
@@ -150,6 +171,11 @@ test('Customers service enforces RBAC masking for contacts/sales and reports hon
         notes: null,
         isActive: true,
         archivedAt: null,
+        mergedIntoCustomerId: null,
+        mergedIntoCustomerName: null,
+        mergedFromCount: 0,
+        version: 1,
+        erpManagedFields: [],
         source: 'cloudshop',
         createdAt: '2026-12-17T13:53:00.000Z',
         updatedAt: '2026-12-17T13:53:00.000Z',

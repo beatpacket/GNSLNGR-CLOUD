@@ -1,26 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  GitMerge,
   Info,
   Mail,
+  Pencil,
   Phone,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
 } from 'lucide-react';
-import type {
-  CustomerActivityFilter,
-  CustomerContactFilter,
-  CustomerDetailResponse,
-  CustomerSortBy,
-  CustomersListResponse,
-  CustomersSummaryResponse,
-  CustomerStatusFilter,
-  DocumentStatus,
-  SortDirection,
+import {
+  canManageCustomerLifecycle,
+  type CustomerActivityFilter,
+  type CustomerContactFilter,
+  type CustomerDetailResponse,
+  type CustomerSortBy,
+  type CustomersListResponse,
+  type CustomersSummaryResponse,
+  type CustomerStatusFilter,
+  type DocumentStatus,
+  type SortDirection,
 } from '../../../shared/index.ts';
 import { useAuth } from '../app/AuthContext.tsx';
 import {
@@ -31,6 +36,7 @@ import {
   ICON_STROKE,
   PageHeader,
   SectionTitle,
+  SegmentedTabs,
   StatusText,
   SurfaceCard,
   TableCell,
@@ -39,6 +45,8 @@ import {
   TableRow,
 } from '../components/ui/Primitives.tsx';
 import { ApiClientError, apiClient } from '../services/api.ts';
+import { CustomerFormModal } from './customers/CustomerFormModal.tsx';
+import { CustomerMergeModal } from './customers/CustomerMergeModal.tsx';
 
 const INT_FMT = new Intl.NumberFormat('ru-RU');
 const MONEY_FMT = new Intl.NumberFormat('ru-RU', {
@@ -205,26 +213,54 @@ function PaginationBar({
   );
 }
 
+function customerStatusInfo(item: {
+  isActive: boolean;
+  mergedIntoCustomerId: string | null;
+}): { label: string; tone: 'ok' | 'warn' | 'neutral' } {
+  if (item.mergedIntoCustomerId) {
+    return { label: 'Объединён', tone: 'warn' };
+  }
+  if (!item.isActive) {
+    return { label: 'В архиве', tone: 'neutral' };
+  }
+  return { label: 'Активный', tone: 'ok' };
+}
+
 function CustomerDetailView({
   customerId,
   onBack,
+  onOpenCustomer,
   onNavigate,
+  onChanged,
 }: {
   customerId: string;
   onBack: () => void;
+  onOpenCustomer: (id: string) => void;
   onNavigate: (path: string) => void;
+  onChanged: () => void;
 }) {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [detail, setDetail] = useState<CustomerDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [lifecycleConfirm, setLifecycleConfirm] = useState<'archive' | 'restore' | null>(null);
+  const [lifecycleReason, setLifecycleReason] = useState('');
+  const [lifecycleSubmitting, setLifecycleSubmitting] = useState(false);
 
   const canOpenDocuments = hasPermission('documents.read') || hasPermission('sales.read');
   const canOpenProducts = hasPermission('products.read');
+  const canWrite = hasPermission('customers.write');
+  const canManageLifecycle = canWrite && canManageCustomerLifecycle(user?.roles);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setActionError(null);
     try {
       const data = await apiClient.getCustomerDetail(customerId);
       setDetail(data);
@@ -291,6 +327,43 @@ function CustomerDetailView({
     onNavigate(`/documents?type=${encodeURIComponent(docType)}&id=${encodeURIComponent(docId)}`);
   };
 
+  const handleLifecycleConfirm = async () => {
+    if (!lifecycleConfirm) return;
+    setLifecycleSubmitting(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const updated =
+        lifecycleConfirm === 'archive'
+          ? await apiClient.archiveCustomer(detail.id, {
+              expectedVersion: detail.version,
+              reason: lifecycleReason.trim() || null,
+            })
+          : await apiClient.restoreCustomer(detail.id, {
+              expectedVersion: detail.version,
+              reason: lifecycleReason.trim() || null,
+            });
+      setDetail(updated);
+      setLifecycleConfirm(null);
+      setLifecycleReason('');
+      setActionNotice(
+        lifecycleConfirm === 'archive'
+          ? 'Карточка покупателя переведена в архив.'
+          : 'Карточка покупателя восстановлена из архива.',
+      );
+      onChanged();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Не удалось изменить статус покупателя',
+      );
+    } finally {
+      setLifecycleSubmitting(false);
+    }
+  };
+
+  const statusInfo = customerStatusInfo(detail);
+  const isMerged = Boolean(detail.mergedIntoCustomerId);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -298,11 +371,147 @@ function CustomerDetailView({
           <ArrowLeft className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
           К списку покупателей
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => void load()}>
-          <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-          Обновить
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && !isMerged && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setActionNotice(null);
+                setActionError(null);
+                setEditOpen(true);
+              }}
+            >
+              <Pencil className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Редактировать
+            </Button>
+          )}
+          {canManageLifecycle && !isMerged && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setActionNotice(null);
+                  setActionError(null);
+                  setMergeOpen(true);
+                }}
+              >
+                <GitMerge className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Объединить
+              </Button>
+              {detail.isActive ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setActionError(null);
+                    setLifecycleReason('');
+                    setLifecycleConfirm('archive');
+                  }}
+                >
+                  <Archive className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                  В архив
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setActionError(null);
+                    setLifecycleReason('');
+                    setLifecycleConfirm('restore');
+                  }}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                  Восстановить
+                </Button>
+              )}
+            </>
+          )}
+          <Button size="sm" variant="secondary" onClick={() => void load()}>
+            <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+            Обновить
+          </Button>
+        </div>
       </div>
+
+      {actionError && (
+        <SurfaceCard padding="sm" tone="rose">
+          <div className="text-[12px] text-[var(--status-error)]">{actionError}</div>
+        </SurfaceCard>
+      )}
+
+      {actionNotice && (
+        <SurfaceCard padding="sm" tone="green">
+          <div className="text-[12px] text-[var(--text-primary)]">{actionNotice}</div>
+        </SurfaceCard>
+      )}
+
+      {isMerged && detail.mergedIntoCustomerId && (
+        <SurfaceCard padding="sm" tone="amber">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-primary)]">
+            <span>
+              Карточка объединена в{' '}
+              <strong>{detail.mergedIntoCustomerName || 'целевого покупателя'}</strong>. Новые
+              продажи и редактирование выполняются в целевой карточке.
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onOpenCustomer(detail.mergedIntoCustomerId!)}
+            >
+              Открыть целевую карточку
+            </Button>
+          </div>
+        </SurfaceCard>
+      )}
+
+      {lifecycleConfirm && (
+        <SurfaceCard padding="sm" tone="neutral" className="border border-[var(--border-strong)]">
+          <div className="space-y-3">
+            <div className="text-[13px] font-medium text-[var(--text-primary)]">
+              {lifecycleConfirm === 'archive'
+                ? 'Перевести покупателя в архив?'
+                : 'Восстановить покупателя из архива?'}
+            </div>
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              {lifecycleConfirm === 'archive'
+                ? 'Запись не удаляется. Исторические продажи, возвраты и аналитические расчёты сохраняются. Карточка будет скрыта из обычного списка активных покупателей.'
+                : 'Карточка снова появится в списке активных покупателей без изменения истории документов.'}
+            </p>
+            <FieldInput
+              size="sm"
+              label="Комментарий (необязательно)"
+              value={lifecycleReason}
+              onChange={(e) => setLifecycleReason(e.target.value)}
+              placeholder="Причина изменения статуса..."
+            />
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={lifecycleSubmitting}
+                onClick={() => setLifecycleConfirm(null)}
+              >
+                Отмена
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={lifecycleSubmitting}
+                onClick={() => void handleLifecycleConfirm()}
+              >
+                {lifecycleSubmitting
+                  ? 'Сохранение...'
+                  : lifecycleConfirm === 'archive'
+                    ? 'Подтвердить архивацию'
+                    : 'Восстановить'}
+              </Button>
+            </div>
+          </div>
+        </SurfaceCard>
+      )}
 
       {/* Main Profile Header */}
       <SurfaceCard>
@@ -311,11 +520,19 @@ function CustomerDetailView({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--text-muted)]">
               <span>Покупатель</span>
               <span aria-hidden="true">·</span>
-              <StatusText tone={detail.isActive ? 'ok' : 'neutral'}>
-                {detail.isActive ? 'Активный' : 'Неактивный'}
-              </StatusText>
+              <StatusText tone={statusInfo.tone}>{statusInfo.label}</StatusText>
               <span aria-hidden="true">·</span>
               <span>{sourceLabel(detail.source)}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">v{detail.version}</span>
+              {detail.mergedFromCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    Объединено карточек: {formatInt(detail.mergedFromCount)}
+                  </span>
+                </>
+              )}
             </div>
             <h1 className="text-[18px] leading-6 font-medium text-[var(--text-primary)] break-words">
               {detail.fullName}
@@ -625,12 +842,43 @@ function CustomerDetailView({
           </SurfaceCard>
         </section>
       )}
+
+      {editOpen && (
+        <CustomerFormModal
+          mode="edit"
+          initial={detail}
+          onClose={() => setEditOpen(false)}
+          onReloadRequested={() => void load()}
+          onSaved={(saved) => {
+            setDetail(saved);
+            setEditOpen(false);
+            setActionNotice('Изменения карточки покупателя сохранены.');
+            onChanged();
+          }}
+        />
+      )}
+
+      {mergeOpen && (
+        <CustomerMergeModal
+          sourceCustomer={detail}
+          onClose={() => setMergeOpen(false)}
+          onMerged={(result) => {
+            setMergeOpen(false);
+            onChanged();
+            onOpenCustomer(result.targetCustomerId);
+          }}
+        />
+      )}
     </div>
   );
 }
 
 export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('customers.write');
+
   const [selectedId, setSelectedId] = useState<string | null>(() => readCustomerParamFromUrl());
+  const [createOpen, setCreateOpen] = useState(false);
   const [summary, setSummary] = useState<CustomersSummaryResponse | null>(null);
   const [listData, setListData] = useState<CustomersListResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -638,7 +886,7 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
 
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<CustomerStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<CustomerStatusFilter>('active');
   const [activityFilter, setActivityFilter] = useState<CustomerActivityFilter>('all');
   const [contactFilter, setContactFilter] = useState<CustomerContactFilter>('all');
   const [sortBy, setSortBy] = useState<CustomerSortBy>('sales_count');
@@ -722,7 +970,7 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
   const resetFilters = () => {
     setSearchInput('');
     setAppliedQuery('');
-    setStatusFilter('all');
+    setStatusFilter('active');
     setActivityFilter('all');
     setContactFilter('all');
     setSortBy('sales_count');
@@ -735,14 +983,18 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
       <CustomerDetailView
         customerId={selectedId}
         onBack={closeCustomer}
+        onOpenCustomer={openCustomer}
         onNavigate={onNavigate}
+        onChanged={() => {
+          void loadSummary();
+        }}
       />
     );
   }
 
   const hasActiveFilters =
     Boolean(appliedQuery) ||
-    statusFilter !== 'all' ||
+    statusFilter !== 'active' ||
     activityFilter !== 'all' ||
     contactFilter !== 'all';
 
@@ -750,20 +1002,28 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
     <div className="space-y-6">
       <PageHeader
         title="Покупатели"
-        meta={summary ? `${formatInt(summary.totalCustomers)} карточек` : undefined}
-        description="Справочник идентифицированных покупателей и история их покупок (только чтение)."
+        meta={summary ? `${formatInt(summary.activeCustomers)} активных` : undefined}
+        description="Управление карточками покупателей, поиск дубликатов, архивирование, объединение и история покупок."
         action={
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              void loadSummary();
-              void loadList();
-            }}
-          >
-            <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-            Обновить
-          </Button>
+          <div className="flex items-center gap-2">
+            {canWrite && (
+              <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Новый покупатель
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                void loadSummary();
+                void loadList();
+              }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Обновить
+            </Button>
+          </div>
         }
       />
 
@@ -771,12 +1031,13 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <SurfaceCard padding="sm">
-            <div className="text-[11px] text-[var(--text-muted)]">Всего карточек</div>
+            <div className="text-[11px] text-[var(--text-muted)]">Активные карточки</div>
             <div className="text-[20px] leading-7 font-medium text-[var(--text-primary)] tabular-nums mt-0.5">
-              {formatInt(summary.totalCustomers)}
+              {formatInt(summary.activeCustomers)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-              Активных: {formatInt(summary.activeCustomers)}
+              Архив: {formatInt(summary.archivedCustomers)} · Объед.:{' '}
+              {formatInt(summary.mergedCustomers)}
             </div>
           </SurfaceCard>
 
@@ -824,7 +1085,7 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
               В базе показано {formatInt(summary.totalCustomers)} реальных карточек покупателей.{' '}
               {formatInt(summary.anonymousSalesCount)} розничных продаж из CloudShop не имеют
               привязки к конкретному клиенту и намеренно хранятся обезличенно — фиктивные карточки
-              не создаются, объединение покупателей не выполняется.
+              не создаются, автоматическое объединение покупателей не выполняется.
             </p>
           </div>
         </SurfaceCard>
@@ -833,6 +1094,22 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
       {/* Filters & List */}
       <SurfaceCard>
         <div className="space-y-3 pb-4 border-b border-[var(--divider)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedTabs<CustomerStatusFilter>
+              size="sm"
+              value={statusFilter}
+              onChange={(next) => {
+                setStatusFilter(next);
+                setPage(1);
+              }}
+              options={[
+                { id: 'active', label: 'Активные' },
+                { id: 'archived', label: 'Архив' },
+                { id: 'merged', label: 'Объединённые' },
+                { id: 'all', label: 'Все' },
+              ]}
+            />
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <div className="md:col-span-5 relative">
               <Search
@@ -938,12 +1215,14 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
                 По заданным фильтрам покупатели не найдены.
               </TableEmptyRow>
             ) : (
-              listData.items.map((item) => (
+              listData.items.map((item) => {
+                const st = customerStatusInfo(item);
+                return (
                 <TableRow
                   key={item.id}
                   className="cursor-pointer"
                 >
-                  <TableCell emphasis className="max-w-[260px] truncate">
+                  <TableCell emphasis className="max-w-[260px]">
                     <button
                       type="button"
                       onClick={() => openCustomer(item.id)}
@@ -952,6 +1231,11 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
                     >
                       {item.fullName}
                     </button>
+                    {(statusFilter !== 'active' || !item.isActive || item.mergedIntoCustomerId) && (
+                      <div className="mt-0.5 text-[11px]">
+                        <StatusText tone={st.tone}>{st.label}</StatusText>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell tone="secondary" tabular>
                     {listData.contactsVisible ? item.phone || '—' : 'Скрыто'}
@@ -969,7 +1253,8 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
                     {formatDate(item.lastSaleAt)}
                   </TableCell>
                 </TableRow>
-              ))
+                );
+              })
             )}
           </DataTable>
         </div>
@@ -983,7 +1268,9 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
               По заданным фильтрам покупатели не найдены.
             </div>
           ) : (
-            listData.items.map((item) => (
+            listData.items.map((item) => {
+              const st = customerStatusInfo(item);
+              return (
               <button
                 key={item.id}
                 type="button"
@@ -1009,8 +1296,14 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
                     {item.lastSaleAt ? ` · ${formatDate(item.lastSaleAt)}` : ''}
                   </span>
                 </div>
+                {(statusFilter !== 'active' || !item.isActive || item.mergedIntoCustomerId) && (
+                  <div className="text-[11px]">
+                    <StatusText tone={st.tone}>{st.label}</StatusText>
+                  </div>
+                )}
               </button>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -1028,6 +1321,19 @@ export function CustomersPage({ onNavigate }: { onNavigate: (path: string) => vo
           />
         )}
       </SurfaceCard>
+
+      {createOpen && (
+        <CustomerFormModal
+          mode="create"
+          onClose={() => setCreateOpen(false)}
+          onSaved={(saved) => {
+            setCreateOpen(false);
+            void loadSummary();
+            void loadList();
+            openCustomer(saved.id);
+          }}
+        />
+      )}
     </div>
   );
 }
