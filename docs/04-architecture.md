@@ -1,8 +1,8 @@
 # GUNSLINGER ERP
 ## ARCHITECTURE.md — Техническая архитектура системы
 
-**Версия:** 0.11  
-**Статус:** Согласованная архитектура самостоятельной операционной ERP (синхронизировано с `docs/00_MASTER_PLAN.md v2.15` от `2026-12-23`; `Stage 3A`–`3D` развёрнуты на Neon, `Stage 4A.1`–`4A.4`, `Stage 4B.0` (`0015`), `Stage 4B` (`0016`) и **`Stage 4C` (`0017`) реализованы в коде**: `backend/src/modules/finance/*`, `finance.routes.ts` (`/api/finance/*`), `shared/finance-stage4c.ts`, `FinancePage.tsx` + `frontend/src/pages/finance/*` (`/finance`), миграция `0017_stage4c_financial_management.sql`; миграции `0015`–`0017` ожидают применения на Neon, а фискальный транспорт работает через честный `UnconfiguredVendorFiscalAdapter` до подключения драйвера реальной ККТ; `Stage 4D` не начат)  
+**Версия:** 0.12  
+**Статус:** Согласованная архитектура самостоятельной операционной ERP (синхронизировано с `docs/00_MASTER_PLAN.md v2.16` и `docs/STAGE_4C1_RECONCILIATION_REPORT.md` от `2026-12-23`; все `17` миграций `0001`–`0017` и `42` права RBAC применены на живой Neon PostgreSQL `neondb`; добавлены fail-closed защита CLI-утилит `neon-cli-guard.ts`, обработка немигрированной схемы `412 SCHEMA_MIGRATION_REQUIRED` в `error-handler.ts` и `finance-timezone.ts` для календарных границ `store_timezone`; `Stage 4A`–`4C` имеют статус `PASS WITH LIMITATIONS` — синхронизация `Stage 4C` с документами `3D`/`4A`/`4B` выполняется явными идемпотентными вызовами `/api/finance/obligations/sync` и `/api/finance/entries/sync`, а фискальный транспорт использует честный `UnconfiguredVendorFiscalAdapter` до подключения драйвера реальной ККТ; `Stage 4D` не начат)  
 **Назначение:** Определить техническую архитектуру GUNSLINGER ERP, структуру приложения, основные компоненты, принципы взаимодействия, границы модулей и требования к реализации.
 
 ---
