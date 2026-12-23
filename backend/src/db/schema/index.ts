@@ -10,3 +10,4 @@ export * from './media.ts';
 export * from './analytics.ts';
 export * from './taxes.ts';
 export * from './pos.ts';
+export * from './finance.ts';

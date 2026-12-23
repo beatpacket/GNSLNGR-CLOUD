@@ -10,6 +10,8 @@ export const DOCUMENT_SEQUENCE_TYPES = [
   'stock_transfer',
   'inventory_count',
   'purchase_order',
+  'payment',
+  'financial_obligation',
 ] as const;
 
 export type DocumentSequenceDocType = (typeof DOCUMENT_SEQUENCE_TYPES)[number];
@@ -22,6 +24,8 @@ export const DEFAULT_DOCUMENT_PREFIXES: Record<DocumentSequenceDocType, string> 
   stock_transfer: 'TR',
   inventory_count: 'IC',
   purchase_order: 'PO',
+  payment: 'PM',
+  financial_obligation: 'OB',
 };
 
 export interface AllocatedDocumentNumber {

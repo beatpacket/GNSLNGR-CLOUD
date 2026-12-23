@@ -243,6 +243,36 @@ import type {
   ReturnsSummaryResponse,
   UpdateReturnInput,
 } from '../../../shared/index.ts';
+import type {
+  CashflowGranularity,
+  CashflowReportDto,
+  FinanceOverviewDto,
+  FinanceSyncResultDto,
+  FinancialAccountDto,
+  FinancialAccountType,
+  FinancialCategoryDto,
+  FinancialCategoryGroup,
+  FinancialCategoryKind,
+  FinancialCounterpartyType,
+  FinancialEntryDto,
+  FinancialEntryType,
+  FinancialObligationDetailDto,
+  FinancialObligationDto,
+  FinancialObligationStatus,
+  FinancialObligationType,
+  FinancialValuationStatus,
+  ManagementProfitLossDto,
+  PaginatedFinanceResponse,
+  PaymentAllocationDto,
+  PaymentDetailDto,
+  PaymentDirection,
+  PaymentDto,
+  PaymentStatus,
+  PosBridgeTransactionDto,
+  AcquiringFeeStatus,
+  FinancePaymentMethod,
+  ObligationSourceDocumentType,
+} from '../../../shared/finance-stage4c.ts';
 
 // Kept strictly in JS memory (never persisted to localStorage/sessionStorage)
 let inMemoryAccessToken: string | null = null;
@@ -2416,5 +2446,376 @@ export const apiClient = {
       message: string;
     }>(`/api/v1/pos/fiscal/attempts/${encodeURIComponent(attemptId)}/query-status`, {
       method: 'POST',
+    }),
+
+  // --- Stage 4C: Financial Management Contour (/api/finance/*) ---
+
+  getFinanceOverview: (params: { dateFrom?: string; dateTo?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    const qs = search.toString();
+    return request<FinanceOverviewDto>(`/api/finance/overview${qs ? `?${qs}` : ''}`);
+  },
+
+  getFinanceCashflow: (params: {
+    dateFrom?: string;
+    dateTo?: string;
+    granularity?: CashflowGranularity;
+    accountId?: string;
+    categoryId?: string;
+    counterpartyType?: FinancialCounterpartyType;
+    direction?: PaymentDirection;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.granularity) search.set('granularity', params.granularity);
+    if (params.accountId) search.set('accountId', params.accountId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.counterpartyType) search.set('counterpartyType', params.counterpartyType);
+    if (params.direction) search.set('direction', params.direction);
+    const qs = search.toString();
+    return request<CashflowReportDto>(`/api/finance/cashflow${qs ? `?${qs}` : ''}`);
+  },
+
+  getFinanceProfitLoss: (params: {
+    dateFrom?: string;
+    dateTo?: string;
+    source?: 'all' | 'erp' | 'cloudshop';
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.source) search.set('source', params.source);
+    const qs = search.toString();
+    return request<ManagementProfitLossDto>(`/api/finance/profit-loss${qs ? `?${qs}` : ''}`);
+  },
+
+  listFinanceAccounts: (params: {
+    includeArchived?: boolean;
+    accountType?: FinancialAccountType;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.accountType) search.set('accountType', params.accountType);
+    const qs = search.toString();
+    return request<{ items: FinancialAccountDto[] }>(`/api/finance/accounts${qs ? `?${qs}` : ''}`);
+  },
+
+  createFinanceAccount: (body: {
+    code: string;
+    name: string;
+    accountType: FinancialAccountType;
+    currency?: string;
+    openingBalance?: string;
+    openingBalanceDate?: string | null;
+    openingBalanceConfirmed?: boolean;
+    linkedCashRegisterId?: string | null;
+    bankName?: string | null;
+    accountNumberLast4?: string | null;
+    acquiringFeeRatePct?: string | null;
+    acquiringFeeFixed?: string | null;
+    notes?: string | null;
+  }) =>
+    request<FinancialAccountDto>('/api/finance/accounts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateFinanceAccount: (
+    id: string,
+    body: {
+      expectedVersion: number;
+      name?: string;
+      linkedCashRegisterId?: string | null;
+      bankName?: string | null;
+      accountNumberLast4?: string | null;
+      acquiringFeeRatePct?: string | null;
+      acquiringFeeFixed?: string | null;
+      notes?: string | null;
+    },
+  ) =>
+    request<FinancialAccountDto>(`/api/finance/accounts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveFinanceAccount: (id: string, body: { expectedVersion: number; reason: string }) =>
+    request<FinancialAccountDto>(`/api/finance/accounts/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  restoreFinanceAccount: (id: string, expectedVersion: number) =>
+    request<FinancialAccountDto>(`/api/finance/accounts/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion }),
+    }),
+
+  listFinanceCategories: (params: {
+    includeArchived?: boolean;
+    kind?: FinancialCategoryKind;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.kind) search.set('kind', params.kind);
+    const qs = search.toString();
+    return request<{ items: FinancialCategoryDto[] }>(
+      `/api/finance/categories${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createFinanceCategory: (body: {
+    code: string;
+    name: string;
+    kind: FinancialCategoryKind;
+    categoryGroup: FinancialCategoryGroup;
+    parentId?: string | null;
+    isOperating?: boolean;
+  }) =>
+    request<FinancialCategoryDto>('/api/finance/categories', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateFinanceCategory: (
+    id: string,
+    body: {
+      expectedVersion: number;
+      name?: string;
+      categoryGroup?: FinancialCategoryGroup;
+      isOperating?: boolean;
+    },
+  ) =>
+    request<FinancialCategoryDto>(`/api/finance/categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveFinanceCategory: (id: string, expectedVersion: number) =>
+    request<FinancialCategoryDto>(`/api/finance/categories/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion }),
+    }),
+
+  listFinancePosBridge: (params: { onlyUnsettled?: boolean; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.onlyUnsettled) search.set('onlyUnsettled', 'true');
+    if (params.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<{ items: PosBridgeTransactionDto[] }>(
+      `/api/finance/pos-bridge${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  listFinancePayments: (params: {
+    page?: number;
+    pageSize?: number;
+    direction?: PaymentDirection;
+    status?: PaymentStatus;
+    accountId?: string;
+    categoryId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    search?: string;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    if (params.direction) search.set('direction', params.direction);
+    if (params.status) search.set('status', params.status);
+    if (params.accountId) search.set('accountId', params.accountId);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.search?.trim()) search.set('search', params.search.trim());
+    const qs = search.toString();
+    return request<PaginatedFinanceResponse<PaymentDto>>(
+      `/api/finance/payments${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getFinancePaymentDetail: (id: string) =>
+    request<PaymentDetailDto>(`/api/finance/payments/${encodeURIComponent(id)}`),
+
+  createFinancePayment: (body: {
+    direction: PaymentDirection;
+    accountId: string;
+    toAccountId?: string | null;
+    paymentMethod: FinancePaymentMethod;
+    amount: string;
+    grossAmount?: string | null;
+    acquiringFeeAmount?: string | null;
+    acquiringFeeStatus?: AcquiringFeeStatus;
+    acquiringFeeRatePct?: string | null;
+    posPaymentTransactionId?: string | null;
+    cashShiftId?: string | null;
+    paymentDate: string;
+    counterpartyType?: FinancialCounterpartyType | null;
+    counterpartyId?: string | null;
+    counterpartyNameSnapshot?: string | null;
+    categoryId?: string | null;
+    purpose?: string | null;
+    sourceDocumentType?: ObligationSourceDocumentType | null;
+    sourceDocumentId?: string | null;
+    comment?: string | null;
+    idempotencyKey?: string;
+    postImmediately?: boolean;
+    allocations?: Array<{ obligationId: string; allocatedAmount: string }>;
+  }) =>
+    request<{ payment: PaymentDetailDto; idempotentReplay: boolean }>('/api/finance/payments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  postFinancePayment: (id: string, expectedVersion: number) =>
+    request<PaymentDetailDto>(`/api/finance/payments/${encodeURIComponent(id)}/post`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion }),
+    }),
+
+  cancelFinancePayment: (id: string, body: { expectedVersion: number; reason: string }) =>
+    request<PaymentDetailDto>(`/api/finance/payments/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFinanceAllocations: (params: {
+    paymentId?: string;
+    obligationId?: string;
+    includeReversed?: boolean;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.paymentId) search.set('paymentId', params.paymentId);
+    if (params.obligationId) search.set('obligationId', params.obligationId);
+    if (params.includeReversed) search.set('includeReversed', 'true');
+    const qs = search.toString();
+    return request<{ items: PaymentAllocationDto[] }>(
+      `/api/finance/allocations${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createFinanceAllocation: (body: {
+    paymentId: string;
+    obligationId: string;
+    allocatedAmount: string;
+  }) =>
+    request<PaymentAllocationDto>('/api/finance/allocations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  reverseFinanceAllocation: (id: string, reason: string) =>
+    request<PaymentAllocationDto>(`/api/finance/allocations/${encodeURIComponent(id)}/reverse`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  listFinanceObligations: (params: {
+    obligationType?: FinancialObligationType;
+    counterpartyType?: FinancialCounterpartyType;
+    counterpartyId?: string;
+    status?: FinancialObligationStatus;
+    overdueOnly?: boolean;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.obligationType) search.set('obligationType', params.obligationType);
+    if (params.counterpartyType) search.set('counterpartyType', params.counterpartyType);
+    if (params.counterpartyId) search.set('counterpartyId', params.counterpartyId);
+    if (params.status) search.set('status', params.status);
+    if (params.overdueOnly) search.set('overdueOnly', 'true');
+    if (params.search?.trim()) search.set('search', params.search.trim());
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<PaginatedFinanceResponse<FinancialObligationDto>>(
+      `/api/finance/obligations${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getFinanceObligationDetail: (id: string) =>
+    request<FinancialObligationDetailDto>(`/api/finance/obligations/${encodeURIComponent(id)}`),
+
+  createFinanceObligation: (body: {
+    obligationType: FinancialObligationType;
+    counterpartyType: FinancialCounterpartyType;
+    counterpartyId?: string | null;
+    counterpartyNameSnapshot: string;
+    sourceDocumentType?: ObligationSourceDocumentType;
+    sourceDocumentId?: string | null;
+    amountTotal: string;
+    occurredAt: string;
+    dueDate?: string | null;
+    comment?: string | null;
+    idempotencyKey?: string;
+  }) =>
+    request<FinancialObligationDto>('/api/finance/obligations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  cancelFinanceObligation: (id: string, body: { expectedVersion: number; reason: string }) =>
+    request<FinancialObligationDto>(`/api/finance/obligations/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  syncFinanceObligations: (body: { dateFrom?: string; dateTo?: string; limit?: number } = {}) =>
+    request<FinanceSyncResultDto>('/api/finance/obligations/sync', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFinanceEntries: (params: {
+    entryType?: FinancialEntryType;
+    valuationStatus?: FinancialValuationStatus;
+    source?: 'erp' | 'cloudshop';
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.entryType) search.set('entryType', params.entryType);
+    if (params.valuationStatus) search.set('valuationStatus', params.valuationStatus);
+    if (params.source) search.set('source', params.source);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<PaginatedFinanceResponse<FinancialEntryDto>>(
+      `/api/finance/entries${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createFinanceEntry: (body: {
+    entryDate: string;
+    entryType: 'operating_expense' | 'other_income' | 'other_expense' | 'acquiring_fee';
+    valuationStatus?: 'factual' | 'estimated_not_accounting';
+    categoryId: string;
+    amount: string;
+    comment: string;
+    idempotencyKey?: string;
+  }) =>
+    request<FinancialEntryDto>('/api/finance/entries', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  reverseFinanceEntry: (id: string, reason: string) =>
+    request<FinancialEntryDto>(`/api/finance/entries/${encodeURIComponent(id)}/reverse`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  syncFinanceEntries: (body: { dateFrom?: string; dateTo?: string; limit?: number } = {}) =>
+    request<FinanceSyncResultDto>('/api/finance/entries/sync', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 };

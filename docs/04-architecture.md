@@ -1,8 +1,8 @@
 # GUNSLINGER ERP
 ## ARCHITECTURE.md — Техническая архитектура системы
 
-**Версия:** 0.10  
-**Статус:** Согласованная архитектура самостоятельной операционной ERP (синхронизировано с `docs/00_MASTER_PLAN.md v2.14` от `2026-12-23`; `Stage 3A`–`3D` развёрнуты на Neon, `Stage 4A.1`–`4A.4` и `Stage 4B.0` опубликованы в GitHub `bab12ea4056b380a3f29a7197607f97a6c1ce0a6`; **`Stage 4B` реализован в коде**: `backend/src/modules/pos/*`, `pos.routes.ts` (`/api/v1/pos/*`), `shared/pos-stage4b.ts`, `PosPage.tsx` + `frontend/src/pages/pos/*` (`/pos`, `/pos/admin`), миграция `0016_stage4b_pos_kkt_fiscalization.sql`; миграции `0015` + `0016` ожидают применения на Neon, а фискальный транспорт работает через честный `UnconfiguredVendorFiscalAdapter` до подключения драйвера реальной ККТ; `Stage 4C` и `Stage 4D` не начаты)  
+**Версия:** 0.11  
+**Статус:** Согласованная архитектура самостоятельной операционной ERP (синхронизировано с `docs/00_MASTER_PLAN.md v2.15` от `2026-12-23`; `Stage 3A`–`3D` развёрнуты на Neon, `Stage 4A.1`–`4A.4`, `Stage 4B.0` (`0015`), `Stage 4B` (`0016`) и **`Stage 4C` (`0017`) реализованы в коде**: `backend/src/modules/finance/*`, `finance.routes.ts` (`/api/finance/*`), `shared/finance-stage4c.ts`, `FinancePage.tsx` + `frontend/src/pages/finance/*` (`/finance`), миграция `0017_stage4c_financial_management.sql`; миграции `0015`–`0017` ожидают применения на Neon, а фискальный транспорт работает через честный `UnconfiguredVendorFiscalAdapter` до подключения драйвера реальной ККТ; `Stage 4D` не начат)  
 **Назначение:** Определить техническую архитектуру GUNSLINGER ERP, структуру приложения, основные компоненты, принципы взаимодействия, границы модулей и требования к реализации.
 
 ---

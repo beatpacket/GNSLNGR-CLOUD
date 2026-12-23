@@ -11,6 +11,7 @@ import { AuthPage } from '../pages/AuthPage.tsx';
 import { CustomersPage } from '../pages/CustomersPage.tsx';
 import { DocumentsPage } from '../pages/DocumentsPage.tsx';
 import { EmployeesPage } from '../pages/EmployeesPage.tsx';
+import { FinancePage } from '../pages/FinancePage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
 import { IntegrationsPage } from '../pages/IntegrationsPage.tsx';
 import { InventoryPage } from '../pages/InventoryPage.tsx';
@@ -204,6 +205,8 @@ function ErpShell() {
         return <SettingsPage onSystemChanged={refreshOverview} />;
       case 'taxes':
         return <TaxesPage />;
+      case 'finance':
+        return <FinancePage onNavigate={navigate} />;
       default:
         return (
           <ModulePlaceholderPage
