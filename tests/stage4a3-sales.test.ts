@@ -29,6 +29,7 @@ import {
   updateSaleDraftService,
   type SalesActorContext,
 } from '../backend/src/services/sales-operational.service.ts';
+import { createCostLayerAndSettleDeficitsInTx } from '../backend/src/services/fifo-cost.service.ts';
 
 function normalizeRows<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
@@ -274,48 +275,77 @@ test('Stage 4A.3 live PostgreSQL end-to-end sales lifecycle, E.1, FIFO, BR-022 &
       `);
 
       await tx.execute(sql`
-        INSERT INTO warehouses (id, code, name, is_active)
-        VALUES (${warehouseId}::uuid, ${`WH_${tag}`}, ${`Test Warehouse ${tag}`}, true)
+        INSERT INTO warehouses (id, source, code, name, is_active, is_pre_cutover_test)
+        VALUES (${warehouseId}::uuid, 'erp', ${`WH_${tag}`}, ${`Test Warehouse ${tag}`}, true, true)
       `);
 
       await tx.execute(sql`
-        INSERT INTO products (id, name, sku, unit, product_kind, retail_price, is_active, is_deleted_externally)
+        INSERT INTO products (id, source, name, sku, unit, product_kind, retail_price, is_active, is_deleted_externally)
         VALUES
-          (${productFifoId}::uuid, ${`FIFO Item ${tag}`}, ${`SKU-F-${tag}`}, 'шт', 'standard', 1000.00, true, false),
-          (${productNoCostId}::uuid, ${`NoCost Item ${tag}`}, ${`SKU-N-${tag}`}, 'шт', 'standard', 500.00, true, false),
-          (${productTemplateId}::uuid, ${`Template ${tag}`}, ${`SKU-T-${tag}`}, 'шт', 'parent_template', 100.00, true, false)
+          (${productFifoId}::uuid, 'erp', ${`FIFO Item ${tag}`}, ${`SKU-F-${tag}`}, 'шт', 'simple', 1000.00, true, false),
+          (${productNoCostId}::uuid, 'erp', ${`NoCost Item ${tag}`}, ${`SKU-N-${tag}`}, 'шт', 'simple', 500.00, true, false),
+          (${productTemplateId}::uuid, 'erp', ${`Template ${tag}`}, ${`SKU-T-${tag}`}, 'шт', 'parent_template', 100.00, true, false)
       `);
 
       await tx.execute(sql`
         INSERT INTO inventory_balances (product_id, warehouse_id, physical_qty, ledger_qty, external_sync_status)
         VALUES
-          (${productFifoId}::uuid, ${warehouseId}::uuid, 5.000, 5.000, 'synced'),
+          (${productFifoId}::uuid, ${warehouseId}::uuid, 5.000, 5.000, 'ok'),
           (${productNoCostId}::uuid, ${warehouseId}::uuid, 0.000, 0.000, 'unknown')
       `);
 
-      // Two FIFO layers: 2 @ 400.00, then 3 @ 600.00
-      await tx.execute(sql`
-        INSERT INTO inventory_cost_layers (
-          product_id, warehouse_id, source_type, received_at, initial_qty, remaining_qty, unit_cost, cost_status
-        )
-        VALUES
-          (${productFifoId}::uuid, ${warehouseId}::uuid, 'purchase_receipt', now() - interval '2 days', 2.000, 2.000, 400.00, 'known'),
-          (${productFifoId}::uuid, ${warehouseId}::uuid, 'purchase_receipt', now() - interval '1 day', 3.000, 3.000, 600.00, 'known')
-      `);
+      // Two FIFO layers via real service: 2 @ 400.00, then 3 @ 600.00
+      const seedLayers = [
+        { qty: '2.000', unitCost: '400.00', receivedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
+        { qty: '3.000', unitCost: '600.00', receivedAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000) },
+      ];
+      for (const layer of seedLayers) {
+        const seedDocId = randomUUID();
+        const movRes = await tx.execute(sql`
+          INSERT INTO stock_movements (
+            source, warehouse_id, product_id, movement_type, qty_delta, unit_cost, cost_source,
+            document_type, document_id, occurred_at, is_reversal, is_pre_cutover_test, created_by_user_id
+          )
+          VALUES (
+            'erp', ${warehouseId}::uuid, ${productFifoId}::uuid, 'purchase_receipt',
+            ${layer.qty}::numeric(14,3), ${layer.unitCost}::numeric(14,2), 'erp_calculated',
+            'purchase_receipt', ${seedDocId}::uuid, ${layer.receivedAt.toISOString()}::timestamptz,
+            FALSE, TRUE, ${ownerUserId}::uuid
+          )
+          RETURNING id
+        `);
+        const movId = normalizeRows<{ id: string }>(movRes)[0]!.id;
+        await createCostLayerAndSettleDeficitsInTx(tx, {
+          warehouseId,
+          productId: productFifoId,
+          sourceMovementId: movId,
+          documentType: 'purchase_receipt',
+          documentId: seedDocId,
+          layerKind: 'purchase_receipt',
+          receivedAt: layer.receivedAt,
+          qty: layer.qty,
+          unitCost: layer.unitCost,
+          costSource: 'erp_calculated',
+          isPreCutoverTest: true,
+          actorUserId: ownerUserId,
+          auditSource: 'api',
+          requestId: `seed-4a3-${tag}`,
+        });
+      }
 
       await tx.execute(sql`
-        INSERT INTO customers (id, full_name, personal_discount_pct, is_active)
+        INSERT INTO customers (id, source, full_name, personal_discount_pct, is_active, is_pre_cutover_test)
         VALUES
-          (${activeCustomerId}::uuid, ${`Active Buyer ${tag}`}, 10.00, true),
-          (${archivedCustomerId}::uuid, ${`Archived Buyer ${tag}`}, 5.00, false),
-          (${mergedCustomerId}::uuid, ${`Merged Buyer ${tag}`}, 5.00, false)
+          (${activeCustomerId}::uuid, 'erp', ${`Active Buyer ${tag}`}, 10.00, true, true),
+          (${archivedCustomerId}::uuid, 'erp', ${`Archived Buyer ${tag}`}, 5.00, false, true),
+          (${mergedCustomerId}::uuid, 'erp', ${`Merged Buyer ${tag}`}, 5.00, false, true)
       `);
       await tx.execute(sql`
         UPDATE customers SET merged_into_customer_id = ${activeCustomerId}::uuid
         WHERE id = ${mergedCustomerId}::uuid
       `);
 
-      // Historical CloudShop sale (immutable)
+      // Historical CloudShop sale (immutable; chk_sales_pre_cutover_erp_only requires is_pre_cutover_test = false)
       await tx.execute(sql`
         INSERT INTO sales (
           id, sale_number, channel, source, status, warehouse_id, sold_at,
@@ -323,7 +353,7 @@ test('Stage 4A.3 live PostgreSQL end-to-end sales lifecycle, E.1, FIFO, BR-022 &
         )
         VALUES (
           ${historicalSaleId}::uuid, ${`CS-${tag}`}, 'retail_pos', 'cloudshop', 'posted',
-          ${warehouseId}::uuid, now() - interval '5 days', 100.00, 0.00, 100.00, true
+          ${warehouseId}::uuid, now() - interval '5 days', 100.00, 0.00, 100.00, false
         )
       `);
     });
@@ -475,11 +505,11 @@ test('Stage 4A.3 live PostgreSQL end-to-end sales lifecycle, E.1, FIFO, BR-022 &
     await withTransaction(async (tx) => {
       await tx.execute(sql`
         INSERT INTO returns (
-          return_number, original_sale_id, warehouse_id, source, status,
+          return_number, return_type, original_sale_id, warehouse_id, source, status,
           returned_at, total_amount, is_pre_cutover_test
         )
         VALUES (
-          ${`RT-${tag}`}, ${created.sale.id}::uuid, ${warehouseId}::uuid, 'erp', 'draft',
+          ${`RT-${tag}`}, 'customer_return', ${created.sale.id}::uuid, ${warehouseId}::uuid, 'erp', 'draft',
           now(), 100.00, true
         )
       `);
@@ -503,6 +533,7 @@ test('Stage 4A.3 live PostgreSQL end-to-end sales lifecycle, E.1, FIFO, BR-022 &
     await pool.query(`DELETE FROM returns WHERE return_number LIKE $1`, [`RT-${tag}%`]).catch(() => {});
     await pool.query(`DELETE FROM sales WHERE warehouse_id = $1`, [warehouseId]).catch(() => {});
     await pool.query(`DELETE FROM inventory_cost_layers WHERE warehouse_id = $1`, [warehouseId]).catch(() => {});
+    await pool.query(`DELETE FROM stock_movements WHERE warehouse_id = $1`, [warehouseId]).catch(() => {});
     await pool.query(`DELETE FROM inventory_balances WHERE warehouse_id = $1`, [warehouseId]).catch(() => {});
     await pool.query(`DELETE FROM customers WHERE id = ANY($1::uuid[])`, [[activeCustomerId, archivedCustomerId, mergedCustomerId]]).catch(() => {});
     await pool.query(`DELETE FROM products WHERE id = ANY($1::uuid[])`, [[productFifoId, productNoCostId, productTemplateId]]).catch(() => {});

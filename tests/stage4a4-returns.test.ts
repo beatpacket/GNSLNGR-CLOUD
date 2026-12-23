@@ -293,21 +293,21 @@ test('Stage 4A.4 live PostgreSQL end-to-end returns lifecycle, E.2, FIFO, E.4 ro
       `);
 
       await tx.execute(sql`
-        INSERT INTO products (id, name, sku, unit, product_kind, retail_price, is_active, is_deleted_externally)
+        INSERT INTO products (id, source, name, sku, unit, product_kind, retail_price, is_active, is_deleted_externally)
         VALUES
-          (${productDriftId}::uuid, ${`Drift Item ${tag}`}, ${`SKU-D-${tag}`}, 'шт', 'standard', 100.00, true, false),
-          (${productWriteOffId}::uuid, ${`WriteOff Item ${tag}`}, ${`SKU-W-${tag}`}, 'шт', 'standard', 250.00, true, false),
-          (${productDownstreamId}::uuid, ${`Downstream Item ${tag}`}, ${`SKU-C-${tag}`}, 'шт', 'standard', 500.00, true, false),
-          (${productNoCostId}::uuid, ${`NoCost Item ${tag}`}, ${`SKU-N-${tag}`}, 'шт', 'standard', 300.00, true, false),
-          (${productTemplateId}::uuid, ${`Template ${tag}`}, ${`SKU-T-${tag}`}, 'шт', 'parent_template', 100.00, true, false)
+          (${productDriftId}::uuid, 'erp', ${`Drift Item ${tag}`}, ${`SKU-D-${tag}`}, 'шт', 'simple', 100.00, true, false),
+          (${productWriteOffId}::uuid, 'erp', ${`WriteOff Item ${tag}`}, ${`SKU-W-${tag}`}, 'шт', 'simple', 250.00, true, false),
+          (${productDownstreamId}::uuid, 'erp', ${`Downstream Item ${tag}`}, ${`SKU-C-${tag}`}, 'шт', 'simple', 500.00, true, false),
+          (${productNoCostId}::uuid, 'erp', ${`NoCost Item ${tag}`}, ${`SKU-N-${tag}`}, 'шт', 'simple', 300.00, true, false),
+          (${productTemplateId}::uuid, 'erp', ${`Template ${tag}`}, ${`SKU-T-${tag}`}, 'шт', 'parent_template', 100.00, true, false)
       `);
 
       await tx.execute(sql`
         INSERT INTO inventory_balances (product_id, warehouse_id, physical_qty, ledger_qty, external_sync_status)
         VALUES
-          (${productDriftId}::uuid, ${warehouseId}::uuid, 3.000, 3.000, 'synced'),
-          (${productWriteOffId}::uuid, ${warehouseId}::uuid, 2.000, 2.000, 'synced'),
-          (${productDownstreamId}::uuid, ${warehouseId}::uuid, 2.000, 2.000, 'synced'),
+          (${productDriftId}::uuid, ${warehouseId}::uuid, 3.000, 3.000, 'ok'),
+          (${productWriteOffId}::uuid, ${warehouseId}::uuid, 2.000, 2.000, 'ok'),
+          (${productDownstreamId}::uuid, ${warehouseId}::uuid, 2.000, 2.000, 'ok'),
           (${productNoCostId}::uuid, ${warehouseId}::uuid, 0.000, 0.000, 'unknown')
       `);
 
@@ -352,11 +352,11 @@ test('Stage 4A.4 live PostgreSQL end-to-end returns lifecycle, E.2, FIFO, E.4 ro
       }
 
       await tx.execute(sql`
-        INSERT INTO customers (id, full_name, personal_discount_pct, is_active)
-        VALUES (${customerId}::uuid, ${`Buyer ${tag}`}, 0.00, true)
+        INSERT INTO customers (id, source, full_name, personal_discount_pct, is_active, is_pre_cutover_test)
+        VALUES (${customerId}::uuid, 'erp', ${`Buyer ${tag}`}, 0.00, true, true)
       `);
 
-      // Historical CloudShop return (immutable)
+      // Historical CloudShop return (immutable; chk_returns_pre_cutover_erp_only requires is_pre_cutover_test = false)
       await tx.execute(sql`
         INSERT INTO returns (
           id, return_number, return_type, warehouse_id, source, status,
@@ -364,7 +364,7 @@ test('Stage 4A.4 live PostgreSQL end-to-end returns lifecycle, E.2, FIFO, E.4 ro
         )
         VALUES (
           ${historicalReturnId}::uuid, ${`CS-RT-${tag}`}, 'customer_return',
-          ${warehouseId}::uuid, 'cloudshop', 'posted', now() - interval '4 days', 150.00, true
+          ${warehouseId}::uuid, 'cloudshop', 'posted', now() - interval '4 days', 150.00, false
         )
       `);
     });

@@ -258,7 +258,7 @@ export async function getReturnDetailRepo(
       s.source AS original_sale_source,
       r.customer_id,
       c.full_name AS customer_full_name,
-      c.phone AS customer_phone,
+      c.phone_normalized AS customer_phone,
       c.email AS customer_email,
       r.returned_at,
       r.posted_at,
