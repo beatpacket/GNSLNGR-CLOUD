@@ -24,7 +24,13 @@ import {
   type PnlSaleFactInput,
 } from './finance-math.ts';
 import {
-  defaultFinanceDateRange,
+  computeOverdueInfoForTimezone,
+  formatDateBucketInTimezone,
+  getDefaultFinanceDateRangeForTimezone,
+  resolveStoreDateRangeUtcBounds,
+  resolveStoreTimezone,
+} from './finance-timezone.ts';
+import {
   isIsoDateString,
   normalizeSqlRows,
   type FinanceActorContext,
@@ -34,42 +40,6 @@ import {
  * Stage 4C — Cash Flow (ДДС), Management P&L & Finance Overview Services
  * Strictly accounting_scope = 'management' (BR-050, BR-054, BR-055, BR-057, BR-058).
  * ============================================================================ */
-
-const DEFAULT_STORE_TIMEZONE = 'Europe/Samara';
-
-async function resolveStoreTimezone(): Promise<string> {
-  try {
-    const rows = normalizeSqlRows<{ value: string }>(
-      await db.execute(sql`SELECT value FROM system_settings WHERE key = 'store_timezone' LIMIT 1`),
-    );
-    const tz = rows[0]?.value?.trim();
-    if (tz && /^[A-Za-z0-9_/+.-]{2,64}$/.test(tz)) {
-      return tz;
-    }
-  } catch {
-    // Fallback cleanly if system_settings is unavailable
-  }
-  return DEFAULT_STORE_TIMEZONE;
-}
-
-function formatDateBucketInTz(dateInput: string | Date, timezone: string, granularity: CashflowGranularity): string {
-  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(date);
-    const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
-    const m = parts.find((p) => p.type === 'month')?.value ?? '01';
-    const d = parts.find((p) => p.type === 'day')?.value ?? '01';
-    return granularity === 'month' ? `${y}-${m}` : `${y}-${m}-${d}`;
-  } catch {
-    const iso = date.toISOString();
-    return granularity === 'month' ? iso.slice(0, 7) : iso.slice(0, 10);
-  }
-}
 
 export interface CashflowQueryFilters {
   dateFrom?: string;
@@ -84,22 +54,16 @@ export interface CashflowQueryFilters {
 export async function getCashflowReportService(
   filters: CashflowQueryFilters = {},
 ): Promise<CashflowReportDto> {
-  const def = defaultFinanceDateRange();
+  const timezone = await resolveStoreTimezone(db);
+  const def = getDefaultFinanceDateRangeForTimezone(timezone);
   const dateFrom = isIsoDateString(filters.dateFrom) ? filters.dateFrom : def.dateFrom;
   const dateTo = isIsoDateString(filters.dateTo) ? filters.dateTo : def.dateTo;
   const granularity: CashflowGranularity = filters.granularity === 'month' ? 'month' : 'day';
-  const timezone = await resolveStoreTimezone();
 
   // Compute exact UTC boundaries for [dateFrom 00:00:00, dateTo+1 00:00:00) in store timezone via Postgres AT TIME ZONE
-  const boundsRows = normalizeSqlRows<{ start_utc: string | Date; end_utc: string | Date }>(
-    await db.execute(sql`
-      SELECT
-        (${dateFrom}::date::timestamp AT TIME ZONE ${timezone}) AS start_utc,
-        ((${dateTo}::date + INTERVAL '1 day')::timestamp AT TIME ZONE ${timezone}) AS end_utc
-    `),
-  );
-  const startUtc = new Date(boundsRows[0]!.start_utc).toISOString();
-  const endUtc = new Date(boundsRows[0]!.end_utc).toISOString();
+  const bounds = await resolveStoreDateRangeUtcBounds(db, timezone, dateFrom, dateTo);
+  const startUtc = bounds.startUtc!;
+  const endUtc = bounds.endUtcExclusive!;
 
   // 1. Load accounts (filtered by accountId if specified)
   const accConds = [sql`1 = 1`];
@@ -167,7 +131,7 @@ export async function getCashflowReportService(
     toAccountId: p.to_account_id,
     amountCents: parseMoneyToCents(p.amount, 'amount'),
     paymentDateIso: new Date(p.payment_date).toISOString(),
-    bucketKey: formatDateBucketInTz(p.payment_date, timezone, granularity),
+    bucketKey: formatDateBucketInTimezone(p.payment_date, timezone, granularity),
     categoryId: p.category_id,
     categoryCode: p.category_code,
     categoryName: p.category_name,
@@ -233,7 +197,7 @@ export async function getCashflowReportService(
     toAccountId: p.to_account_id,
     amountCents: parseMoneyToCents(p.amount, 'amount'),
     paymentDateIso: new Date(p.payment_date).toISOString(),
-    bucketKey: formatDateBucketInTz(p.payment_date, timezone, granularity),
+    bucketKey: formatDateBucketInTimezone(p.payment_date, timezone, granularity),
     categoryId: p.category_id,
     categoryCode: p.category_code,
     categoryName: p.category_name,
@@ -264,22 +228,16 @@ export async function getManagementProfitLossService(
   actor: FinanceActorContext,
   filters: ProfitLossQueryFilters = {},
 ): Promise<ManagementProfitLossDto> {
-  const def = defaultFinanceDateRange();
+  const timezone = await resolveStoreTimezone(db);
+  const def = getDefaultFinanceDateRangeForTimezone(timezone);
   const dateFrom = isIsoDateString(filters.dateFrom) ? filters.dateFrom : def.dateFrom;
   const dateTo = isIsoDateString(filters.dateTo) ? filters.dateTo : def.dateTo;
   const sourceFilter = filters.source === 'erp' || filters.source === 'cloudshop' ? filters.source : 'all';
-  const timezone = await resolveStoreTimezone();
   const costVisible = canViewCostPrices(actor.permissions);
 
-  const boundsRows = normalizeSqlRows<{ start_utc: string | Date; end_utc: string | Date }>(
-    await db.execute(sql`
-      SELECT
-        (${dateFrom}::date::timestamp AT TIME ZONE ${timezone}) AS start_utc,
-        ((${dateTo}::date + INTERVAL '1 day')::timestamp AT TIME ZONE ${timezone}) AS end_utc
-    `),
-  );
-  const startUtc = new Date(boundsRows[0]!.start_utc).toISOString();
-  const endUtc = new Date(boundsRows[0]!.end_utc).toISOString();
+  const bounds = await resolveStoreDateRangeUtcBounds(db, timezone, dateFrom, dateTo);
+  const startUtc = bounds.startUtc!;
+  const endUtc = bounds.endUtcExclusive!;
 
   // 1. Posted sales in period (reuses existing FIFO total_cost & cost_completeness; NULL stays NULL)
   const saleConds = [
@@ -416,7 +374,8 @@ export async function getFinanceOverviewService(
   actor: FinanceActorContext,
   filters: { dateFrom?: string; dateTo?: string } = {},
 ): Promise<FinanceOverviewDto> {
-  const def = defaultFinanceDateRange();
+  const timezone = await resolveStoreTimezone(db);
+  const def = getDefaultFinanceDateRangeForTimezone(timezone);
   const dateFrom = isIsoDateString(filters.dateFrom) ? filters.dateFrom : def.dateFrom;
   const dateTo = isIsoDateString(filters.dateTo) ? filters.dateTo : def.dateTo;
 
@@ -485,12 +444,7 @@ export async function getFinanceOverviewService(
   let overduePayablesCents = 0n;
   let overdueCount = 0;
 
-  const todayUtc = new Date();
-  const todayMidnight = Date.UTC(
-    todayUtc.getUTCFullYear(),
-    todayUtc.getUTCMonth(),
-    todayUtc.getUTCDate(),
-  );
+  const now = new Date();
 
   for (const o of openObls) {
     const rem =
@@ -503,7 +457,7 @@ export async function getFinanceOverviewService(
         ? o.due_date.toISOString().slice(0, 10)
         : String(o.due_date).slice(0, 10)
       : null;
-    const isOverdue = dueStr !== null && Date.parse(`${dueStr}T00:00:00.000Z`) < todayMidnight;
+    const { isOverdue } = computeOverdueInfoForTimezone(dueStr, o.status, timezone, now);
 
     if (
       o.obligation_type === 'customer_receivable' ||

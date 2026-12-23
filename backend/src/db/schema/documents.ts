@@ -432,7 +432,7 @@ export const documentSequences = pgTable(
   (table) => [
     check(
       'chk_document_sequences_doc_type',
-      sql`${table.docType} IN ('purchase_receipt', 'sale', 'return', 'stock_adjustment', 'stock_transfer', 'inventory_count', 'purchase_order')`,
+      sql`${table.docType} IN ('purchase_receipt', 'sale', 'return', 'stock_adjustment', 'stock_transfer', 'inventory_count', 'purchase_order', 'payment', 'financial_obligation')`,
     ),
     check('chk_document_sequences_prefix_nonempty', sql`length(trim(${table.prefix})) > 0`),
     check('chk_document_sequences_last_number_nonneg', sql`${table.lastNumber} >= 0`),

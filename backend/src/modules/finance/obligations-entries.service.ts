@@ -22,6 +22,12 @@ import { writeAuditLogStrict } from '../../repositories/audit.repository.ts';
 import { allocateNextDocumentNumber } from '../../repositories/document-sequences.repository.ts';
 import { AppError } from '../../services/auth.service.ts';
 import { formatCentsToMoney, parseMoneyToCents } from './finance-math.ts';
+import {
+  computeOverdueInfoForTimezone,
+  DEFAULT_STORE_TIMEZONE,
+  resolveStoreDateRangeUtcBounds,
+  resolveStoreTimezone,
+} from './finance-timezone.ts';
 import { normalizeSqlRows, type FinanceActorContext } from './finance.types.ts';
 
 /* ============================================================================
@@ -93,33 +99,15 @@ function toIsoDateOnly(val: string | Date | null): string | null {
   return String(val).slice(0, 10);
 }
 
-function computeOverdueInfo(
-  dueDateStr: string | null,
-  status: FinancialObligationStatus,
-): { isOverdue: boolean; overdueDays: number } {
-  if (!dueDateStr || status === 'settled' || status === 'cancelled') {
-    return { isOverdue: false, overdueDays: 0 };
-  }
-  const todayUtc = new Date();
-  const todayMidnight = Date.UTC(
-    todayUtc.getUTCFullYear(),
-    todayUtc.getUTCMonth(),
-    todayUtc.getUTCDate(),
-  );
-  const dueMs = Date.parse(`${dueDateStr}T00:00:00.000Z`);
-  if (Number.isNaN(dueMs) || dueMs >= todayMidnight) {
-    return { isOverdue: false, overdueDays: 0 };
-  }
-  const overdueDays = Math.floor((todayMidnight - dueMs) / 86_400_000);
-  return { isOverdue: overdueDays > 0, overdueDays };
-}
-
-function mapObligationRow(r: ObligationRow): FinancialObligationDto {
+function mapObligationRow(
+  r: ObligationRow,
+  timezone: string = DEFAULT_STORE_TIMEZONE,
+): FinancialObligationDto {
   const totalCents = parseMoneyToCents(r.amount_total, 'amount_total');
   const settledCents = parseMoneyToCents(r.amount_settled, 'amount_settled');
   const remainingCents = totalCents > settledCents ? totalCents - settledCents : 0n;
   const dueDate = toIsoDateOnly(r.due_date);
-  const { isOverdue, overdueDays } = computeOverdueInfo(dueDate, r.status);
+  const { isOverdue, overdueDays } = computeOverdueInfoForTimezone(dueDate, r.status, timezone);
 
   return {
     id: r.id,
@@ -208,6 +196,7 @@ export async function listObligationsService(
   const page = Math.max(1, Number(filters.page ?? 1));
   const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize ?? 50)));
   const offset = (page - 1) * pageSize;
+  const timezone = await resolveStoreTimezone(db);
 
   const conditions = [sql`1 = 1`];
   if (filters.obligationType) {
@@ -224,7 +213,7 @@ export async function listObligationsService(
   }
   if (filters.overdueOnly) {
     conditions.push(
-      sql`o.status IN ('open', 'partially_settled') AND o.due_date IS NOT NULL AND o.due_date < CURRENT_DATE`,
+      sql`o.status IN ('open', 'partially_settled') AND o.due_date IS NOT NULL AND o.due_date < (NOW() AT TIME ZONE ${timezone})::date`,
     );
   }
   if (filters.search && filters.search.trim().length > 0) {
@@ -280,7 +269,7 @@ export async function listObligationsService(
   );
 
   return {
-    items: rows.map(mapObligationRow),
+    items: rows.map((row) => mapObligationRow(row, timezone)),
     total,
     page,
     pageSize,
@@ -290,6 +279,7 @@ export async function listObligationsService(
 export async function getObligationDetailService(
   obligationId: string,
 ): Promise<FinancialObligationDetailDto> {
+  const timezone = await resolveStoreTimezone(db);
   const rows = normalizeSqlRows<ObligationRow>(
     await db.execute(sql`
       SELECT
@@ -352,7 +342,7 @@ export async function getObligationDetailService(
   );
 
   return {
-    ...mapObligationRow(rows[0]!),
+    ...mapObligationRow(rows[0]!, timezone),
     allocations: allocRows.map(mapAllocationRow),
   };
 }
@@ -553,17 +543,25 @@ export async function syncObligationsFromPostedDocumentsService(
   const details: string[] = [];
 
   await withTransaction(async (tx) => {
+    const timezone = await resolveStoreTimezone(tx);
+    const bounds = await resolveStoreDateRangeUtcBounds(
+      tx,
+      timezone,
+      input.dateFrom,
+      input.dateTo,
+    );
+
     // 1. Stage 3D Posted ERP Purchase Receipts -> supplier_payable
     const prConditions = [
       sql`pr.source = 'erp'`,
       sql`pr.status = 'posted'`,
       sql`COALESCE(pr.supplier_payable_amount, pr.total_amount) > 0`,
     ];
-    if (input.dateFrom) {
-      prConditions.push(sql`pr.received_at >= ${`${input.dateFrom}T00:00:00.000Z`}::timestamptz`);
+    if (bounds.startUtc) {
+      prConditions.push(sql`pr.received_at >= ${bounds.startUtc}::timestamptz`);
     }
-    if (input.dateTo) {
-      prConditions.push(sql`pr.received_at <= ${`${input.dateTo}T23:59:59.999Z`}::timestamptz`);
+    if (bounds.endUtcExclusive) {
+      prConditions.push(sql`pr.received_at < ${bounds.endUtcExclusive}::timestamptz`);
     }
 
     const receipts = normalizeSqlRows<{
@@ -627,6 +625,19 @@ export async function syncObligationsFromPostedDocumentsService(
     }
 
     // 2. Stage 3D Third-Party Delivery/Transport Expenses (include_in_supplier_payable = FALSE)
+    const tpConditions = [
+      sql`pr.source = 'erp'`,
+      sql`pr.status = 'posted'`,
+      sql`pre.include_in_supplier_payable = FALSE`,
+      sql`pre.amount > 0`,
+    ];
+    if (bounds.startUtc) {
+      tpConditions.push(sql`pr.received_at >= ${bounds.startUtc}::timestamptz`);
+    }
+    if (bounds.endUtcExclusive) {
+      tpConditions.push(sql`pr.received_at < ${bounds.endUtcExclusive}::timestamptz`);
+    }
+
     const thirdPartyRows = normalizeSqlRows<{
       receipt_id: string;
       receipt_number: string;
@@ -646,10 +657,7 @@ export async function syncObligationsFromPostedDocumentsService(
         FROM purchase_receipt_expenses pre
         JOIN purchase_receipts pr ON pr.id = pre.receipt_id
         LEFT JOIN suppliers sup ON sup.id = pre.carrier_supplier_id
-        WHERE pr.source = 'erp'
-          AND pr.status = 'posted'
-          AND pre.include_in_supplier_payable = FALSE
-          AND pre.amount > 0
+        WHERE ${sql.join(tpConditions, sql` AND `)}
         GROUP BY pr.id, pr.receipt_number, pre.carrier_supplier_id, sup.name, pre.carrier_name, pr.received_at
         ORDER BY pr.received_at DESC
         LIMIT ${input.limit}
@@ -700,11 +708,11 @@ export async function syncObligationsFromPostedDocumentsService(
       sql`s.status = 'posted'`,
       sql`s.total_amount > 0`,
     ];
-    if (input.dateFrom) {
-      saleConditions.push(sql`s.sold_at >= ${`${input.dateFrom}T00:00:00.000Z`}::timestamptz`);
+    if (bounds.startUtc) {
+      saleConditions.push(sql`s.sold_at >= ${bounds.startUtc}::timestamptz`);
     }
-    if (input.dateTo) {
-      saleConditions.push(sql`s.sold_at <= ${`${input.dateTo}T23:59:59.999Z`}::timestamptz`);
+    if (bounds.endUtcExclusive) {
+      saleConditions.push(sql`s.sold_at < ${bounds.endUtcExclusive}::timestamptz`);
     }
 
     const salesRows = normalizeSqlRows<{
@@ -774,11 +782,11 @@ export async function syncObligationsFromPostedDocumentsService(
       sql`r.status = 'posted'`,
       sql`r.total_amount > 0`,
     ];
-    if (input.dateFrom) {
-      returnConditions.push(sql`r.returned_at >= ${`${input.dateFrom}T00:00:00.000Z`}::timestamptz`);
+    if (bounds.startUtc) {
+      returnConditions.push(sql`r.returned_at >= ${bounds.startUtc}::timestamptz`);
     }
-    if (input.dateTo) {
-      returnConditions.push(sql`r.returned_at <= ${`${input.dateTo}T23:59:59.999Z`}::timestamptz`);
+    if (bounds.endUtcExclusive) {
+      returnConditions.push(sql`r.returned_at < ${bounds.endUtcExclusive}::timestamptz`);
     }
 
     const returnsRows = normalizeSqlRows<{
@@ -909,6 +917,14 @@ export async function listFinancialEntriesService(
   const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize ?? 50)));
   const offset = (page - 1) * pageSize;
 
+  const timezone = await resolveStoreTimezone(db);
+  const bounds = await resolveStoreDateRangeUtcBounds(
+    db,
+    timezone,
+    filters.dateFrom,
+    filters.dateTo,
+  );
+
   const conditions = [sql`fe.accounting_scope = 'management'`];
   if (filters.entryType) {
     conditions.push(sql`fe.entry_type = ${filters.entryType}`);
@@ -919,11 +935,11 @@ export async function listFinancialEntriesService(
   if (filters.source) {
     conditions.push(sql`fe.source = ${filters.source}`);
   }
-  if (filters.dateFrom) {
-    conditions.push(sql`fe.entry_date >= ${`${filters.dateFrom}T00:00:00.000Z`}::timestamptz`);
+  if (bounds.startUtc) {
+    conditions.push(sql`fe.entry_date >= ${bounds.startUtc}::timestamptz`);
   }
-  if (filters.dateTo) {
-    conditions.push(sql`fe.entry_date <= ${`${filters.dateTo}T23:59:59.999Z`}::timestamptz`);
+  if (bounds.endUtcExclusive) {
+    conditions.push(sql`fe.entry_date < ${bounds.endUtcExclusive}::timestamptz`);
   }
 
   const whereClause = sql.join(conditions, sql` AND `);
@@ -1195,15 +1211,29 @@ export async function syncManagementEntriesFromPostedDocsService(
   const details: string[] = [];
 
   await withTransaction(async (tx) => {
+    const timezone = await resolveStoreTimezone(tx);
+    const bounds = await resolveStoreDateRangeUtcBounds(
+      tx,
+      timezone,
+      input.dateFrom,
+      input.dateTo,
+    );
+
     const revCat = normalizeSqlRows<{ id: string }>(
-      await tx.execute(sql`SELECT id FROM financial_categories WHERE code = 'sales_revenue' LIMIT 1`),
+      await tx.execute(sql`
+        SELECT id
+        FROM financial_categories
+        WHERE code IN ('sales_revenue', 'sales_inflow')
+        ORDER BY CASE WHEN code = 'sales_revenue' THEN 0 ELSE 1 END
+        LIMIT 1
+      `),
     );
     const salesRevCatId = revCat[0]?.id ?? null;
 
     // 1. Posted ERP sales -> revenue + factual FIFO cogs (if total_cost IS NOT NULL)
     const saleConds = [sql`s.source = 'erp'`, sql`s.status = 'posted'`];
-    if (input.dateFrom) saleConds.push(sql`s.sold_at >= ${`${input.dateFrom}T00:00:00.000Z`}::timestamptz`);
-    if (input.dateTo) saleConds.push(sql`s.sold_at <= ${`${input.dateTo}T23:59:59.999Z`}::timestamptz`);
+    if (bounds.startUtc) saleConds.push(sql`s.sold_at >= ${bounds.startUtc}::timestamptz`);
+    if (bounds.endUtcExclusive) saleConds.push(sql`s.sold_at < ${bounds.endUtcExclusive}::timestamptz`);
 
     const erpSales = normalizeSqlRows<{
       id: string;
@@ -1286,8 +1316,8 @@ export async function syncManagementEntriesFromPostedDocsService(
       sql`r.status = 'posted'`,
       sql`r.return_type = 'customer_return'`,
     ];
-    if (input.dateFrom) retConds.push(sql`r.returned_at >= ${`${input.dateFrom}T00:00:00.000Z`}::timestamptz`);
-    if (input.dateTo) retConds.push(sql`r.returned_at <= ${`${input.dateTo}T23:59:59.999Z`}::timestamptz`);
+    if (bounds.startUtc) retConds.push(sql`r.returned_at >= ${bounds.startUtc}::timestamptz`);
+    if (bounds.endUtcExclusive) retConds.push(sql`r.returned_at < ${bounds.endUtcExclusive}::timestamptz`);
 
     const erpReturns = normalizeSqlRows<{
       id: string;

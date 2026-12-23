@@ -14,6 +14,16 @@ import {
   parseMoneyToCents,
 } from '../backend/src/modules/finance/finance-math.ts';
 import {
+  computeOverdueInfoForTimezone,
+  DEFAULT_STORE_TIMEZONE,
+  formatCalendarDateInTimezone,
+  formatDateBucketInTimezone,
+  getDefaultFinanceDateRangeForTimezone,
+  isValidIanaTimezone,
+  parseStoreTimezoneSetting,
+} from '../backend/src/modules/finance/finance-timezone.ts';
+import { loadConfig } from '../backend/src/infrastructure/config/env.ts';
+import {
   createFinancialAccountSchema,
   createObligationSchema,
   createPaymentSchema,
@@ -552,8 +562,8 @@ test('Stage 4C.10 — Migration 0017 & backend routes enforce immutability, mana
 });
 
 test('Stage 4C.11 — Live DB schema presence check (honestly skips when migration 0017 is not applied on container DB)', async (t) => {
-  if (!process.env.DATABASE_URL) {
-    t.skip('DATABASE_URL is not configured in test environment');
+  if (!process.env.NEON_DATABASE_URL && !process.env.DATABASE_URL) {
+    t.skip('NEON_DATABASE_URL / DATABASE_URL is not configured in test environment');
     return;
   }
 
@@ -587,3 +597,106 @@ test('Stage 4C.11 — Live DB schema presence check (honestly skips when migrati
 
   assert.equal(tableCount, 6);
 });
+
+test('Stage 4C.12 — Store timezone & midnight crossing consistency across ДДС, overdue, default range, and SQL services', () => {
+  assert.equal(DEFAULT_STORE_TIMEZONE, 'Europe/Samara');
+  assert.equal(isValidIanaTimezone('Europe/Samara'), true);
+  assert.equal(isValidIanaTimezone('Europe/Moscow'), true);
+  assert.equal(isValidIanaTimezone('Asia/Vladivostok'), true);
+  assert.equal(isValidIanaTimezone('Mars/Olympus'), false);
+  assert.equal(parseStoreTimezoneSetting('Asia/Vladivostok'), 'Asia/Vladivostok');
+  assert.equal(parseStoreTimezoneSetting({ invalid: true }), 'Europe/Samara');
+  assert.equal(parseStoreTimezoneSetting('Invalid/Zone'), 'Europe/Samara');
+
+  // 2026-12-31T21:30:00Z = 2027-01-01 01:30 in Europe/Samara (+04), 2027-01-01 00:30 in Europe/Moscow (+03),
+  // 2027-01-01 07:30 in Asia/Vladivostok (+10), still 2026-12-31 21:30 in UTC
+  const nyeUtc = new Date('2026-12-31T21:30:00.000Z');
+  assert.equal(formatCalendarDateInTimezone(nyeUtc, 'Europe/Samara'), '2027-01-01');
+  assert.equal(formatCalendarDateInTimezone(nyeUtc, 'Europe/Moscow'), '2027-01-01');
+  assert.equal(formatCalendarDateInTimezone(nyeUtc, 'Asia/Vladivostok'), '2027-01-01');
+  assert.equal(formatCalendarDateInTimezone(nyeUtc, 'UTC'), '2026-12-31');
+
+  assert.equal(formatDateBucketInTimezone(nyeUtc, 'Europe/Samara', 'month'), '2027-01');
+  assert.equal(formatDateBucketInTimezone(nyeUtc, 'UTC', 'month'), '2026-12');
+
+  assert.deepEqual(getDefaultFinanceDateRangeForTimezone('Europe/Samara', nyeUtc), {
+    dateFrom: '2027-01-01',
+    dateTo: '2027-01-01',
+  });
+  assert.deepEqual(getDefaultFinanceDateRangeForTimezone('UTC', nyeUtc), {
+    dateFrom: '2026-12-01',
+    dateTo: '2026-12-31',
+  });
+
+  // Overdue check at 2026-06-15T20:30:00Z:
+  // - Europe/Samara local date is 2026-06-16 00:30 -> due 2026-06-15 IS overdue by 1 day
+  // - UTC local date is 2026-06-15 20:30 -> due 2026-06-15 is NOT overdue yet
+  const midnightCrossing = new Date('2026-06-15T20:30:00.000Z');
+  assert.deepEqual(
+    computeOverdueInfoForTimezone('2026-06-15', 'open', 'Europe/Samara', midnightCrossing),
+    { isOverdue: true, overdueDays: 1 },
+  );
+  assert.deepEqual(
+    computeOverdueInfoForTimezone('2026-06-15', 'open', 'UTC', midnightCrossing),
+    { isOverdue: false, overdueDays: 0 },
+  );
+  assert.deepEqual(
+    computeOverdueInfoForTimezone('2026-06-15', 'settled', 'Europe/Samara', midnightCrossing),
+    { isOverdue: false, overdueDays: 0 },
+  );
+
+  // Static audit guards: no hardcoded Europe/Samara in payments SQL, no raw CURRENT_DATE or UTC Z bounds in obligations/entries
+  const paymentsSrc = fs.readFileSync(
+    path.join(ROOT, 'backend/src/modules/finance/payments-allocations.service.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(paymentsSrc, /AT TIME ZONE 'Europe\/Samara'/);
+  assert.match(paymentsSrc, /resolveStoreDateRangeUtcBounds/);
+
+  const obligationsSrc = fs.readFileSync(
+    path.join(ROOT, 'backend/src/modules/finance/obligations-entries.service.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(obligationsSrc, /o\.due_date\s*<\s*CURRENT_DATE/);
+  assert.doesNotMatch(obligationsSrc, /T00:00:00\.000Z|T23:59:59\.999Z/);
+  assert.match(obligationsSrc, /AT TIME ZONE \$\{timezone\}/);
+  assert.match(obligationsSrc, /resolveStoreDateRangeUtcBounds/);
+  assert.match(obligationsSrc, /'sales_inflow'/);
+});
+
+test('Stage 4C.13 — Pre-deployment SQL integrity guards for migrations 0016 and 0017', () => {
+  const mig0016 = fs.readFileSync(
+    path.join(ROOT, 'backend/src/db/migrations/0016_stage4b_pos_kkt_fiscalization.sql'),
+    'utf8',
+  );
+  assert.doesNotMatch(mig0016, /system_settings\s*\([^)]*value_json/i);
+  assert.match(mig0016, /INSERT INTO system_settings \(key, value, description\)/i);
+
+  const mig0017 = fs.readFileSync(
+    path.join(ROOT, 'backend/src/db/migrations/0017_stage4c_financial_management.sql'),
+    'utf8',
+  );
+  assert.match(mig0017, /DROP CONSTRAINT IF EXISTS chk_document_sequences_doc_type/i);
+  assert.match(mig0017, /'payment'/);
+  assert.match(mig0017, /'financial_obligation'/);
+  assert.match(mig0017, /VALUES\s*\('payment',\s*'PM',\s*0,\s*now\(\)\)/i);
+});
+
+test('Stage 4C.14 — loadConfig separates NEON_DATABASE_URL (runtime) and NEON_MIGRATION_URL (DDL migrations)', () => {
+  const cfg = loadConfig({
+    NODE_ENV: 'production',
+    APP_URL: 'https://erp.example.com',
+    NEON_DATABASE_URL:
+      'postgresql://app_user:app_secret@ep-demo-pooler.eu-central-1.aws.neon.tech:5432/gnsl_prod',
+    NEON_MIGRATION_URL:
+      'postgresql://mig_owner:mig_secret@ep-demo.eu-central-1.aws.neon.tech:5432/gnsl_prod',
+  });
+
+  assert.equal(cfg.db.user, 'app_user');
+  assert.equal(cfg.db.host, 'ep-demo.eu-central-1.aws.neon.tech');
+  assert.equal(cfg.db.adminUser, 'mig_owner');
+  assert.equal(cfg.db.migrationHost, 'ep-demo.eu-central-1.aws.neon.tech');
+  assert.equal(cfg.db.migrationDatabase, 'gnsl_prod');
+  assert.equal(cfg.db.ssl.mode, 'verify-full');
+});
+

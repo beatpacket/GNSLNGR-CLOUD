@@ -26,6 +26,9 @@ export interface AppConfig {
     database: string | undefined;
     user: string | undefined;
     password: string | undefined;
+    migrationHost: string | undefined;
+    migrationPort: number | undefined;
+    migrationDatabase: string | undefined;
     adminUser: string | undefined;
     adminPassword: string | undefined;
     poolMax: number;
@@ -150,16 +153,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const storageDriver = parseStorageDriver(env['STORAGE_DRIVER']);
   const defaultPoolMax = nodeEnv === 'production' ? 10 : 4;
   const useLegacyCloudSql = env['USE_LEGACY_CLOUDSQL'] === 'true';
-  const rawNeonUrl = useLegacyCloudSql
+  const rawNeonAppUrl = useLegacyCloudSql
     ? undefined
-    : env['NEON_DATABASE_URL']?.trim() || env['NEON_MIGRATION_URL']?.trim() || undefined;
-  const neonDb = rawNeonUrl ? parseManagedPostgresUrl(rawNeonUrl) : null;
+    : env['NEON_DATABASE_URL']?.trim() || undefined;
+  const rawNeonMigrationUrl = useLegacyCloudSql
+    ? undefined
+    : env['NEON_MIGRATION_URL']?.trim() || undefined;
+  const neonAppDb = rawNeonAppUrl ? parseManagedPostgresUrl(rawNeonAppUrl) : null;
+  const neonMigrationDb = rawNeonMigrationUrl
+    ? parseManagedPostgresUrl(rawNeonMigrationUrl)
+    : null;
+  const activeRuntimeNeonDb = neonAppDb ?? neonMigrationDb;
+  const activeMigrationNeonDb = neonMigrationDb ?? neonAppDb;
 
   const rawDbName = env['SQL_DB_NAME']?.trim() || undefined;
   // Legacy fallback while AI Studio's managed Cloud SQL instance holds
   // `cloud_sql_development_database` locked at `datconnlimit = 0`.
-  const resolvedDbName = neonDb
-    ? neonDb.database
+  const resolvedDbName = activeRuntimeNeonDb
+    ? activeRuntimeNeonDb.database
     : env['SQL_DB_NAME_OVERRIDE']?.trim() ||
       (nodeEnv === 'development' && rawDbName === 'cloud_sql_development_database'
         ? 'cloud_sql_production_database'
@@ -168,9 +179,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const explicitSslMode = env['SQL_SSL_MODE']?.trim();
   const resolvedSslMode: PostgresSslMode = explicitSslMode
     ? parsePostgresSslMode(explicitSslMode)
-    : neonDb
+    : activeRuntimeNeonDb
       ? 'verify-full'
       : 'disable';
+
+  const fallbackHost = env['SQL_HOST']?.trim() || undefined;
+  const fallbackPort = parseOptionalInt(env['SQL_PORT']);
 
   return {
     nodeEnv,
@@ -178,13 +192,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appUrl: (env['APP_URL'] || 'http://localhost:3000').trim(),
     runEmbeddedWorker: env['RUN_EMBEDDED_WORKER'] === 'true',
     db: {
-      host: neonDb ? neonDb.host : env['SQL_HOST']?.trim() || undefined,
-      port: neonDb ? neonDb.port : parseOptionalInt(env['SQL_PORT']),
+      host: activeRuntimeNeonDb ? activeRuntimeNeonDb.host : fallbackHost,
+      port: activeRuntimeNeonDb ? activeRuntimeNeonDb.port : fallbackPort,
       database: resolvedDbName,
-      user: neonDb ? neonDb.user : env['SQL_USER']?.trim() || undefined,
-      password: neonDb ? neonDb.password : env['SQL_PASSWORD'] || undefined,
-      adminUser: neonDb ? neonDb.user : env['SQL_ADMIN_USER']?.trim() || undefined,
-      adminPassword: neonDb ? neonDb.password : env['SQL_ADMIN_PASSWORD'] || undefined,
+      user: activeRuntimeNeonDb ? activeRuntimeNeonDb.user : env['SQL_USER']?.trim() || undefined,
+      password: activeRuntimeNeonDb
+        ? activeRuntimeNeonDb.password
+        : env['SQL_PASSWORD'] || undefined,
+      migrationHost: activeMigrationNeonDb ? activeMigrationNeonDb.host : fallbackHost,
+      migrationPort: activeMigrationNeonDb ? activeMigrationNeonDb.port : fallbackPort,
+      migrationDatabase: activeMigrationNeonDb ? activeMigrationNeonDb.database : resolvedDbName,
+      adminUser: activeMigrationNeonDb
+        ? activeMigrationNeonDb.user
+        : env['SQL_ADMIN_USER']?.trim() || undefined,
+      adminPassword: activeMigrationNeonDb
+        ? activeMigrationNeonDb.password
+        : env['SQL_ADMIN_PASSWORD'] || undefined,
       poolMax: Math.min(50, parsePositiveInt(env['SQL_POOL_MAX'], defaultPoolMax)),
       ssl: {
         mode: resolvedSslMode,

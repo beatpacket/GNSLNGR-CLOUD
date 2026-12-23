@@ -39,6 +39,7 @@ import {
   formatCentsToMoney,
   parseMoneyToCents,
 } from './finance-math.ts';
+import { resolveStoreDateRangeUtcBounds, resolveStoreTimezone } from './finance-timezone.ts';
 import { type FinanceActorContext, normalizeSqlRows } from './finance.types.ts';
 
 /* ============================================================================
@@ -151,6 +152,13 @@ export async function listPaymentsService(
   const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 25));
   const offset = (page - 1) * pageSize;
   const searchLike = params.search?.trim() ? `%${params.search.trim().toLowerCase()}%` : null;
+  const timezone = await resolveStoreTimezone(executor);
+  const bounds = await resolveStoreDateRangeUtcBounds(
+    executor,
+    timezone,
+    params.dateFrom,
+    params.dateTo,
+  );
 
   const countRes = await executor.execute(sql`
     SELECT COUNT(*)::int AS cnt
@@ -160,8 +168,8 @@ export async function listPaymentsService(
       AND (${params.accountId ?? null}::uuid IS NULL OR p.account_id = ${params.accountId ?? null}::uuid OR p.to_account_id = ${params.accountId ?? null}::uuid)
       AND (${params.categoryId ?? null}::uuid IS NULL OR p.category_id = ${params.categoryId ?? null}::uuid)
       AND (${params.counterpartyType ?? null}::text IS NULL OR p.counterparty_type = ${params.counterpartyType ?? null})
-      AND (${params.dateFrom ?? null}::date IS NULL OR (p.payment_date AT TIME ZONE 'Europe/Samara')::date >= ${params.dateFrom ?? null}::date)
-      AND (${params.dateTo ?? null}::date IS NULL OR (p.payment_date AT TIME ZONE 'Europe/Samara')::date <= ${params.dateTo ?? null}::date)
+      AND (${bounds.startUtc}::timestamptz IS NULL OR p.payment_date >= ${bounds.startUtc}::timestamptz)
+      AND (${bounds.endUtcExclusive}::timestamptz IS NULL OR p.payment_date < ${bounds.endUtcExclusive}::timestamptz)
       AND (${searchLike}::text IS NULL OR lower(p.payment_number) LIKE ${searchLike} OR lower(COALESCE(p.purpose, '')) LIKE ${searchLike} OR lower(COALESCE(p.counterparty_name_snapshot, '')) LIKE ${searchLike})
   `);
   const total = normalizeSqlRows<{ cnt: number }>(countRes)[0]?.cnt ?? 0;
@@ -217,8 +225,8 @@ export async function listPaymentsService(
       AND (${params.accountId ?? null}::uuid IS NULL OR p.account_id = ${params.accountId ?? null}::uuid OR p.to_account_id = ${params.accountId ?? null}::uuid)
       AND (${params.categoryId ?? null}::uuid IS NULL OR p.category_id = ${params.categoryId ?? null}::uuid)
       AND (${params.counterpartyType ?? null}::text IS NULL OR p.counterparty_type = ${params.counterpartyType ?? null})
-      AND (${params.dateFrom ?? null}::date IS NULL OR (p.payment_date AT TIME ZONE 'Europe/Samara')::date >= ${params.dateFrom ?? null}::date)
-      AND (${params.dateTo ?? null}::date IS NULL OR (p.payment_date AT TIME ZONE 'Europe/Samara')::date <= ${params.dateTo ?? null}::date)
+      AND (${bounds.startUtc}::timestamptz IS NULL OR p.payment_date >= ${bounds.startUtc}::timestamptz)
+      AND (${bounds.endUtcExclusive}::timestamptz IS NULL OR p.payment_date < ${bounds.endUtcExclusive}::timestamptz)
       AND (${searchLike}::text IS NULL OR lower(p.payment_number) LIKE ${searchLike} OR lower(COALESCE(p.purpose, '')) LIKE ${searchLike} OR lower(COALESCE(p.counterparty_name_snapshot, '')) LIKE ${searchLike})
     ORDER BY p.payment_date DESC, p.created_at DESC
     LIMIT ${pageSize} OFFSET ${offset}

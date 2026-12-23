@@ -10,14 +10,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function runMigrations(): Promise<void> {
-  const host = appConfig.db.host;
-  const database = appConfig.db.database;
+  const host = appConfig.db.migrationHost || appConfig.db.host;
+  const database = appConfig.db.migrationDatabase || appConfig.db.database;
   const user = appConfig.db.adminUser || appConfig.db.user;
   const password = appConfig.db.adminPassword || appConfig.db.password;
-  const port = appConfig.db.port;
+  const port = appConfig.db.migrationPort ?? appConfig.db.port;
 
   if (!host || !database || !user) {
-    throw new Error('Missing PostgreSQL environment variables (SQL_HOST, SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER).');
+    throw new Error(
+      'Missing PostgreSQL environment variables (NEON_MIGRATION_URL / NEON_DATABASE_URL or SQL_HOST, SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER).',
+    );
   }
 
   const sslOption = buildPostgresSslOption(appConfig.db.ssl);

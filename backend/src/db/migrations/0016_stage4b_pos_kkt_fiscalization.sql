@@ -499,7 +499,7 @@ END $$;
 -- ----------------------------------------------------------------------------
 -- 11. System Settings (Stage 4B POS flags — safe defaults)
 -- ----------------------------------------------------------------------------
-INSERT INTO system_settings (key, value_json, description)
+INSERT INTO system_settings (key, value, description)
 VALUES
   ('pos_web_enabled', 'true'::jsonb, 'Включение Web POS рабочего места кассира (Stage 4B)'),
   ('pos_windows_enabled', 'false'::jsonb, 'Флаг подключения Windows POS клиента к /api/v1/pos/* (Stage 4B)'),

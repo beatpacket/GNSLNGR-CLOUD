@@ -609,6 +609,34 @@ SELECT
 FROM payments p;
 
 -- ============================================================================
+-- 8b. Extend `document_sequences` for Stage 4C (`payment`, `financial_obligation`)
+-- ============================================================================
+
+ALTER TABLE document_sequences
+  DROP CONSTRAINT IF EXISTS chk_document_sequences_doc_type;
+
+ALTER TABLE document_sequences
+  ADD CONSTRAINT chk_document_sequences_doc_type CHECK (
+    doc_type IN (
+      'purchase_receipt',
+      'sale',
+      'return',
+      'stock_adjustment',
+      'stock_transfer',
+      'inventory_count',
+      'purchase_order',
+      'payment',
+      'financial_obligation'
+    )
+  );
+
+INSERT INTO document_sequences (doc_type, prefix, last_number, updated_at)
+VALUES
+  ('payment', 'PM', 0, now()),
+  ('financial_obligation', 'OB', 0, now())
+ON CONFLICT (doc_type) DO NOTHING;
+
+-- ============================================================================
 -- 9. System Financial Categories Seed (standard chart — NO fake accounts/payments)
 -- ============================================================================
 
