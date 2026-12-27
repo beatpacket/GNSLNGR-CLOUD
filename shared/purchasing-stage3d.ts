@@ -280,6 +280,8 @@ export const purchaseOrdersQuerySchema = z.object({
   supplierId: uuidSchema.optional(),
   warehouseId: uuidSchema.optional(),
   status: z.enum(['all', ...PURCHASE_ORDER_STATUSES]).default('all'),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -480,6 +482,8 @@ export const purchaseReceiptsQuerySchema = z.object({
   warehouseId: uuidSchema.optional(),
   status: z.enum(['all', 'draft', 'pending_review', 'posted', 'cancelled']).default('all'),
   source: z.enum(['all', 'erp', 'cloudshop']).default('all'),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -672,3 +676,67 @@ export interface PurchasingAnalyticsOverviewDto {
   }>;
   costVisible: boolean;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Receipt Document Recognition (DeepSeek Vision / Text)                      */
+/* -------------------------------------------------------------------------- */
+
+export const recognizePurchaseReceiptSchema = z.object({
+  fileName: z.string().trim().min(1, 'Укажите имя файла').max(255),
+  mimeType: z.string().trim().max(120).default('application/octet-stream'),
+  dataBase64: z.string().trim().min(16, 'Пустой файл').max(14_500_000, 'Файл превышает допустимый размер 10 МБ'),
+  extraImagesBase64: z
+    .array(z.string().trim().min(16).max(6_000_000))
+    .max(4)
+    .optional(),
+  warehouseId: uuidSchema.optional(),
+});
+
+export type RecognizePurchaseReceiptInput = z.infer<typeof recognizePurchaseReceiptSchema>;
+
+export type RecognizedProductMatchConfidence =
+  | 'exact_sku'
+  | 'exact_name'
+  | 'fuzzy_name'
+  | 'unmatched';
+
+export interface RecognizedCatalogCandidateDto {
+  id: string;
+  name: string;
+  sku: string | null;
+  unit: string;
+  purchasePrice: string | null;
+}
+
+export interface RecognizedReceiptItemDto {
+  rawName: string;
+  sku: string | null;
+  description: string | null;
+  qty: string;
+  unit: string | null;
+  unitPrice: string | null;
+  lineTotal: string | null;
+  matchConfidence: RecognizedProductMatchConfidence;
+  matchedProduct: RecognizedCatalogCandidateDto | null;
+  suggestedProducts?: RecognizedCatalogCandidateDto[];
+}
+
+export interface RecognizePurchaseReceiptResponseDto {
+  isProductDocument: boolean;
+  documentSummary: string | null;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  supplierName: string | null;
+  matchedSupplierId: string | null;
+  documentTotal: string | null;
+  computedItemsTotal: string;
+  items: RecognizedReceiptItemDto[];
+  mode: 'vision' | 'text';
+  model: string;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  } | null;
+}
+

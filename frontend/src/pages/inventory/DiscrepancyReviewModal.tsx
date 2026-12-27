@@ -35,16 +35,12 @@ export function DiscrepancyReviewModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const note = resolutionNote.trim();
-    if (note.length < 2) {
-      setError('Укажите осмысленный комментарий проверки (минимум 2 символа).');
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
       await apiClient.reviewInventoryDiscrepancy(discrepancy.id, {
         status,
-        resolutionNote: note,
+        resolutionNote: note || undefined,
       });
       onSaved();
       onClose();
@@ -126,16 +122,15 @@ export function DiscrepancyReviewModal({
               htmlFor="disc-review-note"
               className="block text-[12px] text-[var(--text-secondary)]"
             >
-              Комментарий проверки (обязательно)
+              Комментарий проверки (необязательно)
             </label>
             <textarea
               id="disc-review-note"
               rows={3}
               value={resolutionNote}
               onChange={(e) => setResolutionNote(e.target.value)}
-              placeholder="Укажите результат сверки, ссылку на документ или причину решения..."
+              placeholder="При желании укажите результат сверки или причину решения..."
               className="w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--input-bg)] px-2.5 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:bg-[var(--input-focus-bg)] focus:outline-none"
-              required
             />
           </div>
 

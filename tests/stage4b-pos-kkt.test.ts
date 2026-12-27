@@ -46,6 +46,11 @@ import {
   canSafelyCreateRetryAttempt,
   isUnresolvedAttemptState,
 } from '../backend/src/modules/pos/fiscal-orchestrator.service.ts';
+import { shouldRunPosFiscalizationOnCheckout } from '../backend/src/modules/pos/pos-operations.service.ts';
+import {
+  buildComplementaryHintPlan,
+  rankPosProductMatches,
+} from '../backend/src/modules/pos/pos-smart-search.ts';
 import { evaluatePreFiscalGatePure } from '../backend/src/modules/taxes/pre-fiscal-validation.service.ts';
 import {
   resolveTaxRulesPure,
@@ -1178,6 +1183,103 @@ describe('Stage 4B — POS + KKT / OFD (26 Mandatory Verification Scenarios)', (
     assert.equal(sqlText.includes('INSERT INTO cash_registers'), false);
     assert.equal(sqlText.includes('INSERT INTO kkt_registrations'), false);
     assert.equal(sqlText.includes('INSERT INTO fiscal_receipts'), false);
+  });
+
+  it('27. Operational POS without KKT skips Pre-Fiscal Gate in disabled_dev, and auto-enables fail-closed gate once KKT or adapter_active is enabled', () => {
+    assert.equal(
+      shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: false, fiscalMode: 'disabled_dev' }),
+      false,
+    );
+    assert.equal(
+      shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: true, fiscalMode: 'disabled_dev' }),
+      true,
+    );
+    assert.equal(
+      shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: false, fiscalMode: 'adapter_active' }),
+      true,
+    );
+    assert.equal(
+      shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: true, fiscalMode: 'adapter_active' }),
+      true,
+    );
+  });
+
+  it('28. Forgiving POS search tolerates typos, garbled endings, wrong keyboard layout, and smart upsell avoids rival crossbows', () => {
+    const sampleCatalog = [
+      {
+        id: '00000000-0000-4000-8000-000000000101',
+        name: 'Стрела арбалетная карбоновая 20"',
+        sku: 'ARR-20C',
+        primaryBarcode: '4601234567890',
+        unit: 'pcs',
+        productKind: 'simple',
+        retailPrice: '650.00',
+        isActive: true,
+        physicalQty: '12.000',
+        ledgerQty: '12.000',
+        externalSyncStatus: 'ok',
+        isStockUnknown: false,
+        categoryId: null,
+        categoryName: 'Стрелы для арбалетов',
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000102',
+        name: 'Арбалет блочный Mission Sub-1 XR',
+        sku: 'XB-SUB1',
+        primaryBarcode: '4601234567899',
+        unit: 'pcs',
+        productKind: 'simple',
+        retailPrice: '259900.00',
+        isActive: true,
+        physicalQty: '1.000',
+        ledgerQty: '1.000',
+        externalSyncStatus: 'ok',
+        isStockUnknown: false,
+        categoryId: null,
+        categoryName: 'Арбалеты блочные',
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000103',
+        name: 'Воск для тетивы Bohning',
+        sku: 'WAX-01',
+        primaryBarcode: null,
+        unit: 'pcs',
+        productKind: 'simple',
+        retailPrice: '890.00',
+        isActive: true,
+        physicalQty: '5.000',
+        ledgerQty: '5.000',
+        externalSyncStatus: 'ok',
+        isStockUnknown: false,
+        categoryId: null,
+        categoryName: 'Аксессуары',
+      },
+    ];
+
+    const r1 = rankPosProductMatches(sampleCatalog, 'стрела аралетра', 10);
+    assert.ok(r1.length >= 1);
+    assert.equal(r1[0]?.sku, 'ARR-20C');
+
+    const r2 = rankPosProductMatches(sampleCatalog, 'стрела арбаленаовтат', 10);
+    assert.ok(r2.length >= 1);
+    assert.equal(r2[0]?.sku, 'ARR-20C');
+
+    // Wrong EN keyboard layout ("cnhtkf" -> "стрела")
+    const r3 = rankPosProductMatches(sampleCatalog, 'cnhtkf', 10);
+    assert.ok(r3.length >= 1);
+    assert.equal(r3[0]?.sku, 'ARR-20C');
+
+    // Mistyped beginning of word ("сарела" -> "стрела")
+    const r4 = rankPosProductMatches(sampleCatalog, 'сарела', 10);
+    assert.ok(r4.length >= 1);
+    assert.equal(r4[0]?.sku, 'ARR-20C');
+
+    // Complementary upsell plan for a crossbow prefers accessories and excludes rival crossbows
+    const plan = buildComplementaryHintPlan(['Арбалет блочный Mission Sub-1 XR', 'Арбалеты блочные']);
+    assert.ok(plan.preferKeywords.includes('стрел'));
+    assert.ok(plan.preferKeywords.includes('воск'));
+    assert.ok(plan.preferKeywords.includes('чехол'));
+    assert.ok(plan.excludeNameKeywords.includes('арбалет блочн'));
   });
 
   it('[Live PostgreSQL Check] Verify Stage 4B tables/triggers on connected PostgreSQL (honestly SKIPPED if migration 0016 is not applied)', async (t) => {

@@ -1,17 +1,21 @@
 import React from 'react';
 import {
+  Activity,
   AlertCircle,
   BarChart2,
+  Bell,
   Boxes,
   FileText,
   Globe,
   Home,
   Landmark,
+  LayoutDashboard,
   Package,
   Plug,
   Receipt,
   Settings,
   ShoppingBag,
+  SlidersHorizontal,
   Store,
   Truck,
   UserCheck,
@@ -27,6 +31,9 @@ export type SectionIconComponent = React.ComponentType<{
 
 export const SECTION_ICONS: Record<NavSectionId, SectionIconComponent> = {
   home: Home,
+  dashboard: LayoutDashboard,
+  events: Activity,
+  notifications: Bell,
   products: Package,
   inventory: Boxes,
   purchases: ShoppingBag,
@@ -42,5 +49,6 @@ export const SECTION_ICONS: Record<NavSectionId, SectionIconComponent> = {
   documents: FileText,
   employees: UserCheck,
   integrations: Plug,
+  'pos-settings': SlidersHorizontal,
   settings: Settings,
 };

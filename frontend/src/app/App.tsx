@@ -9,15 +9,19 @@ import { PageHeader } from '../components/ui/Primitives.tsx';
 import { AnalyticsPage } from '../pages/AnalyticsPage.tsx';
 import { AuthPage } from '../pages/AuthPage.tsx';
 import { CustomersPage } from '../pages/CustomersPage.tsx';
+import { DashboardSettingsPage } from '../pages/DashboardSettingsPage.tsx';
 import { DocumentsPage } from '../pages/DocumentsPage.tsx';
 import { EmployeesPage } from '../pages/EmployeesPage.tsx';
+import { EventsPage } from '../pages/EventsPage.tsx';
 import { FinancePage } from '../pages/FinancePage.tsx';
 import { HomePage } from '../pages/HomePage.tsx';
 import { IntegrationsPage } from '../pages/IntegrationsPage.tsx';
 import { InventoryPage } from '../pages/InventoryPage.tsx';
 import { MissedDemandPage } from '../pages/MissedDemandPage.tsx';
 import { ModulePlaceholderPage } from '../pages/ModulePlaceholderPage.tsx';
+import { NotificationsPage } from '../pages/NotificationsPage.tsx';
 import { PosPage } from '../pages/PosPage.tsx';
+import { PosTerminalPage } from '../pages/PosTerminalPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { PurchasesPage } from '../pages/PurchasesPage.tsx';
 import { ReturnsPage } from '../pages/ReturnsPage.tsx';
@@ -111,7 +115,12 @@ function ErpShell() {
   }
 
   const isReturnsRoute = normalizePath(pathname) === '/returns';
-  const isPosAdminRoute = normalizePath(pathname) === '/pos/admin';
+  const isPosTerminalRoute = normalizePath(pathname) === '/pos';
+  const isPosSettingsRoute =
+    normalizePath(pathname) === '/pos/settings' || normalizePath(pathname) === '/pos/admin';
+  const isPosStandalone =
+    isPosTerminalRoute &&
+    new URLSearchParams(window.location.search).get('standalone') === '1';
   const isOrdersRoute = normalizePath(pathname) === '/orders';
   const isServicesRoute = normalizePath(pathname) === '/services';
   const isSiteRoute = normalizePath(pathname) === '/site';
@@ -185,38 +194,46 @@ function ErpShell() {
       }
     }
 
-    if (isPosAdminRoute) {
+    if (isPosSettingsRoute) {
       if (
         !hasPermission('pos.kkt.manage') &&
         !hasPermission('pos.fiscal.read') &&
-        !hasPermission('pos.fiscal.reconcile')
+        !hasPermission('pos.fiscal.reconcile') &&
+        !hasPermission('pos.shift.manage') &&
+        !hasPermission('pos.operate')
       ) {
         return (
           <PageHeader
             title="Доступ ограничен"
-            description="У вашей текущей роли нет прав для администрирования ККТ и сверки фискализации."
+            description="У вашей текущей роли нет прав для просмотра раздела «Настройки кассы»."
           />
         );
       }
-      return <PosPage initialTab="admin" onNavigate={navigate} />;
-    }
-
-    if (
-      activeSection.id === 'pos' &&
-      !hasPermission('pos.operate') &&
-      !hasPermission('pos.fiscal.read') &&
-      !hasPermission('pos.kkt.manage') &&
-      !hasPermission('pos.fiscal.reconcile')
-    ) {
       return (
-        <PageHeader
-          title="Доступ ограничен"
-          description="У вашей текущей роли нет прав для доступа к разделу «Касса (POS)»."
+        <PosPage
+          initialTab={normalizePath(pathname) === '/pos/admin' ? 'admin' : 'admin'}
+          onNavigate={navigate}
         />
       );
     }
 
-    if (activeSection.id !== 'pos' && !hasPermission(activeSection.permission)) {
+    if (
+      isPosTerminalRoute &&
+      !hasPermission('pos.operate')
+    ) {
+      return (
+        <PageHeader
+          title="Доступ ограничен"
+          description="У вашей текущей роли нет прав для работы в кассовом терминале."
+        />
+      );
+    }
+
+    if (
+      activeSection.id !== 'pos' &&
+      activeSection.id !== 'pos-settings' &&
+      !hasPermission(activeSection.permission)
+    ) {
       return (
         <PageHeader
           title="Доступ ограничен"
@@ -228,6 +245,12 @@ function ErpShell() {
     switch (activeSection.id) {
       case 'home':
         return <HomePage onNavigate={navigate} />;
+      case 'dashboard':
+        return <DashboardSettingsPage />;
+      case 'events':
+        return <EventsPage onNavigate={navigate} />;
+      case 'notifications':
+        return <NotificationsPage onNavigate={navigate} />;
       case 'products':
         return <ProductsPage onNavigate={navigate} />;
       case 'inventory':
@@ -237,6 +260,8 @@ function ErpShell() {
       case 'sales':
         return <SalesPage onNavigate={navigate} />;
       case 'pos':
+        return <PosTerminalPage onNavigate={navigate} standalone={isPosStandalone} />;
+      case 'pos-settings':
         return <PosPage onNavigate={navigate} />;
       case 'missed-demand':
         return <MissedDemandPage onNavigate={navigate} />;
@@ -278,15 +303,29 @@ function ErpShell() {
 
   return (
     <AppLayout
-      activeSectionId={isReturnsRoute ? 'sales' : isPosAdminRoute ? 'pos' : activeSection.id}
-      activePath={isReturnsRoute ? '/returns' : isPosAdminRoute ? '/pos' : activeSection.path}
+      activeSectionId={
+        isReturnsRoute
+          ? 'sales'
+          : isPosSettingsRoute
+            ? 'pos-settings'
+            : activeSection.id
+      }
+      activePath={
+        isReturnsRoute
+          ? '/returns'
+          : isPosSettingsRoute
+            ? '/pos/settings'
+            : activeSection.path
+      }
       pageTitle={
         isReturnsRoute
           ? 'Возвраты покупателей'
-          : isPosAdminRoute
-            ? 'ККТ и сверка фискализации'
+          : isPosSettingsRoute
+            ? 'Настройки кассы'
             : activeSection.label
       }
+      terminalMode={isPosTerminalRoute}
+      standalone={isPosStandalone}
       onNavigate={navigate}
     >
       {renderPage()}

@@ -9,5 +9,7 @@ export * from './documents.ts';
 export * from './media.ts';
 export * from './analytics.ts';
 export * from './taxes.ts';
+export * from './taxes-stage4d.ts';
 export * from './pos.ts';
 export * from './finance.ts';
+export * from './dashboard.ts';

@@ -49,6 +49,11 @@ import {
 } from '../components/ui/Primitives.tsx';
 import { ApiClientError, apiClient } from '../services/api.ts';
 import { TaxSlideOverDrawer, type TaxDrawerMode } from './taxes/TaxSlideOverDrawer.tsx';
+import {
+  TaxNpdJournalPanel,
+  TaxReconciliationsPanel,
+  TaxRegistersPanel,
+} from './taxes/TaxStage4dPanels.tsx';
 
 type TaxTabId =
   | 'overview'
@@ -56,7 +61,10 @@ type TaxTabId =
   | 'activities'
   | 'products'
   | 'ffd'
-  | 'prefiscal';
+  | 'prefiscal'
+  | 'registers'
+  | 'reconciliations'
+  | 'npd';
 
 const TAX_TABS: Array<{ id: TaxTabId; label: string }> = [
   { id: 'overview', label: 'Обзор' },
@@ -65,6 +73,9 @@ const TAX_TABS: Array<{ id: TaxTabId; label: string }> = [
   { id: 'products', label: 'Товары (1212)' },
   { id: 'ffd', label: 'Справочник ФФД' },
   { id: 'prefiscal', label: 'Pre-Fiscal Gate' },
+  { id: 'registers', label: 'КУДиР и периоды' },
+  { id: 'reconciliations', label: 'Сверки' },
+  { id: 'npd', label: 'НПД (422-ФЗ)' },
 ];
 
 const HEALTH_META: Record<
@@ -260,13 +271,21 @@ export function TaxesPage() {
     setSimRunning(true);
     setSimError(null);
     try {
-      const qtyNum = Number(simQty) || 1;
-      const priceNum = Number(simPrice) || 0;
-      const totalStr = (qtyNum * priceNum).toFixed(2);
+      const toScaled = (raw: string, scale: number): bigint => {
+        const clean = raw.trim().replace(',', '.');
+        if (!/^\d+(\.\d+)?$/.test(clean)) return 0n;
+        const [i = '0', f = ''] = clean.split('.');
+        return BigInt(i) * 10n ** BigInt(scale) + BigInt(f.slice(0, scale).padEnd(scale, '0'));
+      };
+      const qtyMilli = toScaled(simQty, 3) || 1000n;
+      const priceKop = toScaled(simPrice, 2);
+      const totalKop = (qtyMilli * priceKop + 500n) / 1000n;
+      const totalStr = `${(totalKop / 100n).toString()}.${(totalKop % 100n).toString().padStart(2, '0')}`;
+      const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       const result = await apiClient.runPreFiscalValidation({
         documentType: 'simulation',
-        operationTimestamp: `${simOpDate}T12:00:00+04:00`,
-        storeTimezone: 'Europe/Samara',
+        operationTimestamp: `${simOpDate}T12:00:00Z`,
+        storeTimezone: browserTz,
         settlementState: simSettlementState,
         counterpartyType: 'individual',
         requiresElectronicReceipt: false,
@@ -344,8 +363,8 @@ export function TaxesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Налоги и ККТ"
-        meta={overview ? `Stage 4B.0 · на ${overview.asOfDate} (${overview.storeTimezone})` : 'Stage 4B.0'}
-        description="Конфигурация налоговых режимов ИП РФ, нормативный справочник ФФД и обязательный Pre-Fiscal Validation Gate (15 проверок)."
+        meta={overview ? `Stage 4B.0 / 4D.1 · на ${overview.asOfDate} (${overview.storeTimezone})` : 'Stage 4B.0 / 4D.1'}
+        description="Конфигурация налоговых режимов ИП РФ, нормативный справочник ФФД, Pre-Fiscal Validation Gate, регистры КУДиР/КУД, сверки и журнал НПД."
         action={
           <div className="flex items-center gap-2">
             {!canConfigure && (
@@ -505,7 +524,8 @@ export function TaxesPage() {
               при УСН (ст. 145 НК РФ, ред. ФЗ № 228-ФЗ от 04.07.2026 — 20 млн ₽ в 2026–2027, 15 млн ₽
               в 2028, 10 млн ₽ с 2029) и пороги утраты права на ПСН (подп. 1 п. 6 ст. 346.45 НК РФ,
               ред. ФЗ № 425-ФЗ — 20 млн ₽ в 2026, 15 млн ₽ в 2027, 10 млн ₽ с 2028) оцениваются
-              независимо. Регистрация ККТ и фискальные чеки реализуются в следующем этапе Stage 4B.
+              независимо. Регистрация ККТ и фискальные чеки вынесены в раздел «Касса» (Stage 4B);
+              налоговые регистры КУДиР/КУД, сверки и журнал НПД — модуль Stage 4D.1.
             </p>
           </SurfaceCard>
         </div>
@@ -1332,6 +1352,10 @@ export function TaxesPage() {
           </SurfaceCard>
         </div>
       )}
+
+      {tab === 'registers' && <TaxRegistersPanel />}
+      {tab === 'reconciliations' && <TaxReconciliationsPanel />}
+      {tab === 'npd' && <TaxNpdJournalPanel />}
 
       <TaxSlideOverDrawer
         mode={drawerMode}

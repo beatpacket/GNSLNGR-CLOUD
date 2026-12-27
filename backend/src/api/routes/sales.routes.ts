@@ -7,6 +7,7 @@ import {
   salesCustomerSearchQuerySchema,
   salesProductSearchQuerySchema,
   salesQuerySchema,
+  salesSummaryQuerySchema,
   updateSaleSchema,
 } from '../../../../shared/index.ts';
 import {
@@ -52,7 +53,8 @@ salesRouter.use(requirePermission('sales.read'));
 salesRouter.get(
   '/summary',
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const summary = await getSalesSummaryService(buildActor(req));
+    const query = salesSummaryQuerySchema.parse(req.query);
+    const summary = await getSalesSummaryService(buildActor(req), query);
     res.json(summary);
   }),
 );

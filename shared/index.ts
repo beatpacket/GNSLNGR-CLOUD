@@ -16,7 +16,7 @@ export * from './customers-stage4a2.ts';
 export * from './sales-stage4a3.ts';
 export * from './returns-stage4a4.ts';
 export * from './taxes-stage4b0.ts';
+export * from './taxes-stage4d.ts';
 export * from './pos-stage4b.ts';
 export * from './finance-stage4c.ts';
-
-
+export * from './dashboard.ts';

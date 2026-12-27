@@ -20,6 +20,7 @@ import type {
   PosPaymentMethod,
   SalesCustomerSearchItemDto,
   SalesProductSearchItemDto,
+  WarehouseRecordDto,
 } from '../../../../shared/index.ts';
 import {
   Button,
@@ -62,7 +63,9 @@ interface PosCashierTabProps {
   selectedRegister: CashRegisterDto | null;
   activeShift: CashShiftDto | null;
   canManageShift: boolean;
+  canManageKkt: boolean;
   onGoToShifts: () => void;
+  onGoToAdmin: () => void;
   onCheckoutCompleted: () => Promise<void>;
 }
 
@@ -70,7 +73,9 @@ export function PosCashierTab({
   selectedRegister,
   activeShift,
   canManageShift,
+  canManageKkt,
   onGoToShifts,
+  onGoToAdmin,
   onCheckoutCompleted,
 }: PosCashierTabProps) {
   const [query, setQuery] = useState('');
@@ -108,9 +113,45 @@ export function PosCashierTab({
     makeIdempotencyKey('pos-sale'),
   );
 
+  // Quick-start state when no register exists yet or shift is closed
+  const [fallbackWarehouses, setFallbackWarehouses] = useState<WarehouseRecordDto[]>([]);
+  const [selectedFallbackWarehouseId, setSelectedFallbackWarehouseId] = useState('');
+  const [quickRegisterName, setQuickRegisterName] = useState('Основная касса');
+  const [quickStartLoading, setQuickStartLoading] = useState(false);
+  const [quickStartError, setQuickStartError] = useState<string | null>(null);
+  const [quickOpenShiftLoading, setQuickOpenShiftLoading] = useState(false);
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const warehouseId = activeShift?.warehouseId ?? selectedRegister?.warehouseId ?? null;
+  useEffect(() => {
+    if (selectedRegister) return;
+    let cancelled = false;
+    apiClient
+      .getWarehouses()
+      .then((res) => {
+        if (cancelled) return;
+        setFallbackWarehouses(res.items);
+        if (res.items.length > 0) {
+          setSelectedFallbackWarehouseId((prev) => prev || res.items[0]!.id);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFallbackWarehouses([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRegister]);
+
+  const hasActiveKkt = Boolean(selectedRegister?.activeKktRegistration);
+  const warehouseId =
+    activeShift?.warehouseId ??
+    selectedRegister?.warehouseId ??
+    (selectedFallbackWarehouseId || null);
+  const activeWarehouseName =
+    selectedRegister?.warehouseName ??
+    fallbackWarehouses.find((w) => w.id === selectedFallbackWarehouseId)?.name ??
+    '—';
 
   const loadProducts = useCallback(
     async (q: string) => {
@@ -354,27 +395,155 @@ export function PosCashierTab({
     }
   };
 
-  if (!selectedRegister) {
-    return (
-      <SurfaceCard variant="elevated">
-        <div className="py-6 space-y-2">
-          <h3 className="text-[15px] font-medium text-[var(--text-primary)]">
-            Касса не настроена
-          </h3>
-          <p className="text-[13px] text-[var(--text-secondary)] max-w-xl">
-            В системе пока нет активных кассовых рабочих мест (`cash_registers`). Администратор
-            должен создать кассу и привязать её к складу в разделе «ККТ и сверка».
-          </p>
-        </div>
-      </SurfaceCard>
-    );
-  }
+  const handleQuickStartRegisterAndShift = async () => {
+    if (!selectedFallbackWarehouseId) {
+      setQuickStartError('Выберите склад для привязки рабочего места кассы.');
+      return;
+    }
+    setQuickStartLoading(true);
+    setQuickStartError(null);
+    try {
+      const created = await apiClient.createPosRegister({
+        warehouseId: selectedFallbackWarehouseId,
+        code: 'POS-01',
+        name: quickRegisterName.trim() || 'Основная касса',
+        isActive: true,
+      });
+      if (canManageShift) {
+        await apiClient.openPosShift({
+          cashRegisterId: created.register.id,
+          openingCash: '0.00',
+          maxDurationHours: 24,
+          idempotencyKey: makeIdempotencyKey(`shift-open-${created.register.id}`),
+        });
+      }
+      await onCheckoutCompleted();
+      searchInputRef.current?.focus();
+    } catch (err) {
+      setQuickStartError(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Не удалось запустить рабочее место кассы',
+      );
+    } finally {
+      setQuickStartLoading(false);
+    }
+  };
+
+  const handleQuickOpenShift = async () => {
+    if (!selectedRegister) return;
+    setQuickOpenShiftLoading(true);
+    setQuickStartError(null);
+    try {
+      await apiClient.openPosShift({
+        cashRegisterId: selectedRegister.id,
+        openingCash: '0.00',
+        maxDurationHours: 24,
+        idempotencyKey: makeIdempotencyKey(`shift-open-${selectedRegister.id}`),
+      });
+      await onCheckoutCompleted();
+      searchInputRef.current?.focus();
+    } catch (err) {
+      setQuickStartError(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Не удалось открыть кассовую смену',
+      );
+    } finally {
+      setQuickOpenShiftLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
-      {/* Shift readiness banner */}
-      {!activeShift ? (
-        <SurfaceCard variant="elevated" padding="sm">
+      {/* Quick-start / Shift readiness banner */}
+      {!selectedRegister ? (
+        <SurfaceCard variant="elevated" padding="sm" className="space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[13.5px] font-medium text-[var(--text-primary)]">
+                Быстрый запуск кассы без ККТ и данных ИП
+              </div>
+              <p className="text-[12.5px] text-[var(--text-secondary)] max-w-2xl">
+                Рабочее место кассира уже открыто для просмотра и сборки чека. Чтобы проводить
+                реальные продажи, списание остатков и возвраты, запустите кассу в 1 клик — ККТ и
+                налоговый профиль ИП можно подключить позже.
+              </p>
+            </div>
+            {canManageKkt && (
+              <Button variant="ghost" size="sm" onClick={onGoToAdmin}>
+                Расширенная настройка
+              </Button>
+            )}
+          </div>
+
+          {canManageKkt ? (
+            fallbackWarehouses.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div className="md:col-span-4">
+                  <FieldSelect
+                    label="Склад продаж"
+                    size="sm"
+                    value={selectedFallbackWarehouseId}
+                    onChange={(e) => setSelectedFallbackWarehouseId(e.target.value)}
+                  >
+                    {fallbackWarehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </FieldSelect>
+                </div>
+                <div className="md:col-span-4">
+                  <FieldInput
+                    label="Название кассы"
+                    size="sm"
+                    value={quickRegisterName}
+                    onChange={(e) => setQuickRegisterName(e.target.value)}
+                    placeholder="Основная касса"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="w-full"
+                    disabled={quickStartLoading || !selectedFallbackWarehouseId}
+                    onClick={() => void handleQuickStartRegisterAndShift()}
+                  >
+                    {quickStartLoading
+                      ? 'Запуск кассы...'
+                      : canManageShift
+                        ? 'Запустить кассу и открыть смену'
+                        : 'Создать кассу'}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-[12.5px] text-[var(--text-secondary)]">
+                Сначала создайте хотя бы один склад в разделе «Склад», после чего кассу можно будет
+                запустить здесь в 1 клик.
+              </div>
+            )
+          ) : (
+            <div className="text-[12.5px] text-[var(--text-secondary)]">
+              Попросите администратора запустить рабочее место кассы — после этого вы сможете
+              проводить продажи и возвраты.
+            </div>
+          )}
+
+          {quickStartError && (
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--accent-rose-bg)] text-[var(--status-error)] text-[12px]">
+              {quickStartError}
+            </div>
+          )}
+        </SurfaceCard>
+      ) : !activeShift ? (
+        <SurfaceCard variant="elevated" padding="sm" className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-[13px]">
               <AlertTriangle className="w-4 h-4 text-[var(--status-warn)] shrink-0" strokeWidth={ICON_STROKE} />
@@ -383,17 +552,32 @@ export function PosCashierTab({
                   Кассовая смена закрыта
                 </span>
                 <span className="text-[var(--text-secondary)] ml-2">
-                  Оформление продаж и возвратов на кассе «{selectedRegister.name}» доступно только
-                  при открытой смене.
+                  Откройте смену на кассе «{selectedRegister.name}», чтобы проводить продажи и
+                  возвраты{hasActiveKkt ? '' : ' в режиме без ККТ'}.
                 </span>
               </div>
             </div>
             {canManageShift && (
-              <Button variant="primary" size="sm" onClick={onGoToShifts}>
-                Открыть смену
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={quickOpenShiftLoading}
+                  onClick={() => void handleQuickOpenShift()}
+                >
+                  {quickOpenShiftLoading ? 'Открытие смены...' : 'Открыть смену (0 ₽)'}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={onGoToShifts}>
+                  Настроить остаток
+                </Button>
+              </div>
             )}
           </div>
+          {quickStartError && (
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--accent-rose-bg)] text-[var(--status-error)] text-[12px]">
+              {quickStartError}
+            </div>
+          )}
         </SurfaceCard>
       ) : activeShift.isDurationExceeded ? (
         <SurfaceCard variant="elevated" padding="sm">
@@ -406,7 +590,7 @@ export function PosCashierTab({
                   {formatDurationMinutes(activeShift.durationMinutes)})
                 </span>
                 <span className="text-[var(--text-secondary)] ml-2">
-                  По 54-ФЗ новые продажи заблокированы до закрытия текущей смены.
+                  Закройте текущую смену и откройте новую для продолжения продаж.
                 </span>
               </div>
             </div>
@@ -419,7 +603,7 @@ export function PosCashierTab({
         </SurfaceCard>
       ) : null}
 
-      {/* Latest checkout dual-status result banner */}
+      {/* Latest checkout result banner */}
       {lastResult && (
         <SurfaceCard variant="elevated" padding="sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -427,10 +611,12 @@ export function PosCashierTab({
               <div className="flex flex-wrap items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[var(--status-ok)] shrink-0" strokeWidth={ICON_STROKE} />
                 <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                  Продажа {lastResult.documentNumber} проведена в ERP ({formatMoneyRu(lastResult.totalAmount)})
+                  Продажа {lastResult.documentNumber} проведена ({formatMoneyRu(lastResult.totalAmount)})
                 </span>
                 <StatusText tone={FISCAL_STATUS_META[lastResult.fiscalStatus].tone}>
-                  ККТ: {FISCAL_STATUS_META[lastResult.fiscalStatus].label}
+                  {lastResult.fiscalStatus === 'not_started'
+                    ? FISCAL_STATUS_META[lastResult.fiscalStatus].label
+                    : `ККТ: ${FISCAL_STATUS_META[lastResult.fiscalStatus].label}`}
                 </StatusText>
               </div>
               {lastResult.fiscalReceipt?.fnNumber && lastResult.fiscalReceipt?.fdNumber ? (
@@ -490,7 +676,7 @@ export function PosCashierTab({
                 )}
               </div>
               <span className="text-[12px] text-[var(--text-muted)] whitespace-nowrap">
-                Склад: {selectedRegister.warehouseName ?? '—'}
+                Склад: {activeWarehouseName}
               </span>
             </div>
 
@@ -795,62 +981,100 @@ export function PosCashierTab({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {mixedLegs.map((leg, idx) => (
-                    <div key={leg.id} className="grid grid-cols-12 gap-2 items-center">
-                      <div className="col-span-5">
-                        <FieldSelect
-                          size="sm"
-                          value={leg.paymentMethod}
-                          onChange={(e) =>
-                            setMixedLegs((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, paymentMethod: e.target.value as PosPaymentMethod }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          {(['cash', 'card', 'sbp'] as const).map((m) => (
-                            <option key={m} value={m}>
-                              {PAYMENT_METHOD_LABELS[m]}
-                            </option>
-                          ))}
-                        </FieldSelect>
-                      </div>
-                      <div className="col-span-6">
-                        <FieldInput
-                          size="sm"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={leg.amount}
-                          onChange={(e) =>
-                            setMixedLegs((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, amount: e.target.value } : item,
-                              ),
-                            )
-                          }
-                          placeholder="0.00"
-                        />
-                      </div>
-                      <div className="col-span-1 text-right">
-                        {mixedLegs.length > 2 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMixedLegs((prev) => prev.filter((_, i) => i !== idx))
+                  {mixedLegs.map((leg, idx) => {
+                    const otherSum = mixedLegs.reduce((acc, item, i) => {
+                      if (i === idx) return acc;
+                      const v = Number(item.amount.replace(',', '.'));
+                      return Number.isFinite(v) && v > 0 ? acc + v : acc;
+                    }, 0);
+                    const suggestedRemainder = Math.max(
+                      0,
+                      Math.round((cartTotal - otherSum) * 100) / 100,
+                    );
+                    const isEmpty = leg.amount.trim() === '';
+                    const highlightRemainder = isEmpty && otherSum > 0 && suggestedRemainder > 0;
+                    const fillValue = Number.isInteger(suggestedRemainder)
+                      ? String(suggestedRemainder)
+                      : suggestedRemainder.toFixed(2);
+
+                    return (
+                      <div key={leg.id} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-5">
+                          <FieldSelect
+                            size="sm"
+                            value={leg.paymentMethod}
+                            onChange={(e) =>
+                              setMixedLegs((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, paymentMethod: e.target.value as PosPaymentMethod }
+                                    : item,
+                                ),
+                              )
                             }
-                            className="text-[var(--text-muted)] hover:text-[var(--status-error)] cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                          </button>
-                        )}
+                            {(['cash', 'card', 'sbp'] as const).map((m) => (
+                              <option key={m} value={m}>
+                                {PAYMENT_METHOD_LABELS[m]}
+                              </option>
+                            ))}
+                          </FieldSelect>
+                        </div>
+                        <div className="relative col-span-6">
+                          <FieldInput
+                            size="sm"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={leg.amount}
+                            onChange={(e) => {
+                              setMixedLegs((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, amount: e.target.value } : item,
+                                ),
+                              );
+                            }}
+                            placeholder={highlightRemainder ? 'Остаток' : '0.00'}
+                            className={`[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                              highlightRemainder
+                                ? 'pr-[92px] border-amber-400 bg-amber-50/75 text-[#111315] placeholder:text-amber-700/80 dark:bg-amber-950/30 dark:text-amber-100'
+                                : ''
+                            }`}
+                          />
+                          {highlightRemainder && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMixedLegs((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, amount: fillValue } : item,
+                                  ),
+                                );
+                              }}
+                              title="Подставить остаток суммы"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 h-6 px-1.5 rounded bg-amber-200/85 hover:bg-amber-300 text-amber-950 text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer"
+                            >
+                              {formatMoneyRu(suggestedRemainder)}
+                            </button>
+                          )}
+                        </div>
+                        <div className="col-span-1 text-right">
+                          {mixedLegs.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMixedLegs((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-[var(--text-muted)] hover:text-[var(--status-error)] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between text-[12px] tabular-nums">
+                    );
+                  })}
+                  <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
                     <button
                       type="button"
                       onClick={() =>
@@ -859,19 +1083,32 @@ export function PosCashierTab({
                           { id: `leg-${Date.now()}`, paymentMethod: 'sbp', amount: '' },
                         ])
                       }
-                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                     >
                       + Добавить часть оплаты
                     </button>
-                    <span
-                      className={
-                        Math.abs(mixedLegsSum - cartTotal) < 0.01
-                          ? 'text-[var(--status-ok)]'
-                          : 'text-[var(--status-warn)]'
+                    {(() => {
+                      const diff = Math.round((cartTotal - mixedLegsSum) * 100) / 100;
+                      if (Math.abs(diff) < 0.01) {
+                        return (
+                          <span className="text-[var(--status-ok)] text-right">
+                            Внесено: {formatMoneyRu(mixedLegsSum)} / {formatMoneyRu(cartTotal)}
+                          </span>
+                        );
                       }
-                    >
-                      Внесено: {formatMoneyRu(mixedLegsSum)} / {formatMoneyRu(cartTotal)}
-                    </span>
+                      if (diff > 0) {
+                        return (
+                          <span className="text-[var(--status-warn)] font-medium text-right">
+                            Остаток: {formatMoneyRu(diff)}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="text-[var(--status-error)] font-medium text-right">
+                          Переплата: {formatMoneyRu(Math.abs(diff))}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -920,8 +1157,16 @@ export function PosCashierTab({
                 onClick={handleCheckout}
               >
                 {submitting
-                  ? 'Проведение и фискализация...'
-                  : `Провести продажу · ${formatMoneyRu(cartTotal)}`}
+                  ? hasActiveKkt
+                    ? 'Проведение и фискализация...'
+                    : 'Проведение продажи...'
+                  : !selectedRegister
+                    ? `Запустите кассу выше, чтобы провести · ${formatMoneyRu(cartTotal)}`
+                    : !activeShift
+                      ? `Откройте смену, чтобы провести · ${formatMoneyRu(cartTotal)}`
+                      : hasActiveKkt
+                        ? `Провести продажу и пробить чек · ${formatMoneyRu(cartTotal)}`
+                        : `Провести продажу · ${formatMoneyRu(cartTotal)}`}
               </Button>
             </div>
           </SurfaceCard>

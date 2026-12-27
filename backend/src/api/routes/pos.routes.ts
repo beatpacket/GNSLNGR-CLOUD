@@ -51,6 +51,7 @@ import {
   posCheckoutSaleService,
 } from '../../modules/pos/pos-operations.service.ts';
 import { AppError } from '../../services/auth.service.ts';
+import { getPosRelatedProductsRepo } from '../../repositories/sales.repository.ts';
 import { getReturnableSaleDetailService } from '../../services/returns-operational.service.ts';
 import {
   searchSalesCustomersService,
@@ -125,6 +126,33 @@ posRouter.get('/products/search', requirePermission('pos.operate'), async (req, 
     const query = salesProductSearchQuerySchema.parse(req.query);
     const actor = buildActor(req);
     const items = await searchSalesProductsService(actor, query);
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+posRouter.get('/products/related', requirePermission('pos.operate'), async (req, res, next) => {
+  try {
+    const warehouseId =
+      typeof req.query.warehouseId === 'string' && req.query.warehouseId
+        ? parseUuidParam(req.query.warehouseId, 'warehouseId')
+        : undefined;
+    const rawIds = typeof req.query.productIds === 'string' ? req.query.productIds : '';
+    const anchorProductIds = rawIds
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => uuidParamSchema.safeParse(s).success)
+      .slice(0, 12);
+    const limit =
+      typeof req.query.limit === 'string' && /^\d+$/.test(req.query.limit)
+        ? Math.min(Math.max(Number(req.query.limit), 1), 16)
+        : 8;
+    const items = await getPosRelatedProductsRepo({
+      anchorProductIds,
+      warehouseId,
+      limit,
+    });
     res.json({ items });
   } catch (err) {
     next(err);

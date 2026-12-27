@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  PackageMinus,
   Plus,
   RefreshCw,
   Search,
@@ -17,6 +18,7 @@ import {
   type WarehouseDocumentDetailDto,
   type WarehouseOperationKind,
   type WarehouseRecordDto,
+  type WarehouseSupplierOptionDto,
 } from '../../../shared/index.ts';
 import type {
   InventoryBalanceDetailResponse,
@@ -28,6 +30,7 @@ import type {
   InventoryDiscrepancySeverity,
   InventoryDiscrepancySortBy,
   InventoryDiscrepancyStatus,
+  InventoryDiscrepancyStream,
   InventoryMovementItem,
   InventoryMovementSortBy,
   InventoryMovementsListResponse,
@@ -58,10 +61,12 @@ import {
 } from '../components/ui/Primitives.tsx';
 import { apiClient } from '../services/api.ts';
 import { buildDocumentUrl } from './DocumentsPage.tsx';
+import { StoreWriteOffModal } from '../components/inventory/StoreWriteOffModal.tsx';
 import { DiscrepancyReviewModal } from './inventory/DiscrepancyReviewModal.tsx';
 import { WarehouseDocumentDetailView } from './inventory/WarehouseDocumentDetailView.tsx';
 import { WarehouseDocumentEditorModal } from './inventory/WarehouseDocumentEditorModal.tsx';
 import { WarehouseDocumentsTab } from './inventory/WarehouseDocumentsTab.tsx';
+import { PurchaseReceiptFormModal } from './purchases/PurchaseReceiptFormModal.tsx';
 
 type InventoryTab = 'balances' | 'documents' | 'movements' | 'discrepancies';
 
@@ -293,7 +298,7 @@ function discrepancyStatusInfo(status: string): { label: string; tone: 'ok' | 'w
 function discrepancyStreamLabel(stream: string): string {
   switch (stream) {
     case 'ledger_reconciliation':
-      return 'Сверка регистра';
+      return 'Сверка учёта';
     case 'reservation_conflict':
       return 'Конфликт резерва';
     case 'inventory_audit':
@@ -315,6 +320,10 @@ function readUrlState(): {
   productId: string | null;
   docType: WarehouseDocType | null;
   docId: string | null;
+  stream: InventoryDiscrepancyStream | 'all';
+  warehouseId: string;
+  discStatus: InventoryDiscrepancyStatus | 'all';
+  probableCause: string;
 } {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -331,15 +340,46 @@ function readUrlState(): {
       rawDocType && (WAREHOUSE_DOC_TYPES as readonly string[]).includes(rawDocType)
         ? (rawDocType as WarehouseDocType)
         : null;
+    const rawStream = params.get('stream');
+    const stream: InventoryDiscrepancyStream | 'all' =
+      rawStream === 'ledger_reconciliation' ||
+      rawStream === 'reservation_conflict' ||
+      rawStream === 'inventory_audit'
+        ? rawStream
+        : 'all';
+    const rawStatus = params.get('status');
+    const discStatus: InventoryDiscrepancyStatus | 'all' =
+      rawStatus === 'open' ||
+      rawStatus === 'in_review' ||
+      rawStatus === 'resolved' ||
+      rawStatus === 'ignored'
+        ? rawStatus
+        : 'all';
+    const warehouseId = params.get('warehouseId')?.trim() || '';
+    const probableCause = params.get('probableCause')?.trim() || 'all';
     return {
       tab,
       balanceId: balanceId && balanceId.trim().length > 0 ? balanceId.trim() : null,
       productId: productId && productId.trim().length > 0 ? productId.trim() : null,
       docType: docType && docId?.trim() ? docType : null,
       docId: docType && docId?.trim() ? docId.trim() : null,
+      stream,
+      warehouseId,
+      discStatus,
+      probableCause,
     };
   } catch {
-    return { tab: 'balances', balanceId: null, productId: null, docType: null, docId: null };
+    return {
+      tab: 'balances',
+      balanceId: null,
+      productId: null,
+      docType: null,
+      docId: null,
+      stream: 'all',
+      warehouseId: '',
+      discStatus: 'all',
+      probableCause: 'all',
+    };
   }
 }
 
@@ -1030,11 +1070,14 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
 
   // Operational Stage 3C modals & warehouses state
   const [erpWarehouses, setErpWarehouses] = useState<WarehouseRecordDto[]>([]);
+  const [erpSuppliers, setErpSuppliers] = useState<WarehouseSupplierOptionDto[]>([]);
+  const [createReceiptOpen, setCreateReceiptOpen] = useState(false);
   const [editorState, setEditorState] = useState<{
     kind: WarehouseOperationKind;
     draft?: WarehouseDocumentDetailDto | null;
   } | null>(null);
   const [reviewDiscrepancy, setReviewDiscrepancy] = useState<InventoryDiscrepancyItem | null>(null);
+  const [quickWriteOffOpen, setQuickWriteOffOpen] = useState(false);
   const [docsRefreshToken, setDocsRefreshToken] = useState(0);
 
   // Summary state
@@ -1087,16 +1130,25 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
   // Discrepancies tab state
   const [discQuery, setDiscQuery] = useState('');
   const [discDebouncedQuery, setDiscDebouncedQuery] = useState('');
-  const [discWarehouseId, setDiscWarehouseId] = useState('');
+  const [discWarehouseId, setDiscWarehouseId] = useState(() =>
+    initialUrl.tab === 'discrepancies' ? initialUrl.warehouseId : '',
+  );
+  const [discStream, setDiscStream] = useState<InventoryDiscrepancyStream | 'all'>(() =>
+    initialUrl.tab === 'discrepancies' ? initialUrl.stream : 'all',
+  );
   const [discProductFilter, setDiscProductFilter] = useState<{ id: string; name: string } | null>(
     () =>
       initialUrl.tab === 'discrepancies' && initialUrl.productId
         ? { id: initialUrl.productId, name: 'Выбранный товар' }
         : null,
   );
-  const [discStatus, setDiscStatus] = useState<InventoryDiscrepancyStatus | 'all'>('all');
+  const [discStatus, setDiscStatus] = useState<InventoryDiscrepancyStatus | 'all'>(() =>
+    initialUrl.tab === 'discrepancies' ? initialUrl.discStatus : 'all',
+  );
   const [discSeverity, setDiscSeverity] = useState<InventoryDiscrepancySeverity | 'all'>('all');
-  const [discCause, setDiscCause] = useState('all');
+  const [discCause, setDiscCause] = useState(() =>
+    initialUrl.tab === 'discrepancies' ? initialUrl.probableCause : 'all',
+  );
   const [discSortBy, setDiscSortBy] = useState<InventoryDiscrepancySortBy>('detected_at');
   const [discSortDir, setDiscSortDir] = useState<SortDirection>('desc');
   const [discPage, setDiscPage] = useState(1);
@@ -1117,7 +1169,13 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       const nextProd = next.productId ? { id: next.productId, name: 'Выбранный товар' } : null;
       if (next.tab === 'balances') setBalProductFilter(nextProd);
       if (next.tab === 'movements') setMovProductFilter(nextProd);
-      if (next.tab === 'discrepancies') setDiscProductFilter(nextProd);
+      if (next.tab === 'discrepancies') {
+        setDiscProductFilter(nextProd);
+        setDiscStream(next.stream);
+        setDiscWarehouseId(next.warehouseId);
+        setDiscStatus(next.discStatus);
+        setDiscCause(next.probableCause);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -1131,6 +1189,21 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       // Keep fallback from summary
     }
   }, []);
+
+  const ensureSuppliersLoaded = useCallback(async () => {
+    if (erpSuppliers.length > 0) return;
+    try {
+      const res = await apiClient.getWarehouseSuppliers();
+      setErpSuppliers(res.items);
+    } catch {
+      // Non-fatal; receipt modal can still open without suppliers preloaded
+    }
+  }, [erpSuppliers.length]);
+
+  const openReceiptCreator = useCallback(() => {
+    void ensureSuppliersLoaded();
+    setCreateReceiptOpen(true);
+  }, [ensureSuppliersLoaded]);
 
   useEffect(() => {
     void loadErpWarehouses();
@@ -1258,6 +1331,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         q: discDebouncedQuery || undefined,
         warehouseId: discWarehouseId || undefined,
         productId: discProductFilter?.id,
+        stream: discStream,
         status: discStatus,
         severity: discSeverity,
         probableCause: discCause !== 'all' ? discCause : undefined,
@@ -1276,6 +1350,7 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
     discDebouncedQuery,
     discWarehouseId,
     discProductFilter,
+    discStream,
     discStatus,
     discSeverity,
     discCause,
@@ -1437,45 +1512,45 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
   const baseline = summary?.activeBaseline;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Склад и остатки"
+        title="Склад"
         meta={
           totals
             ? `${formatInt(totals.balancesCount)} поз. · ${formatInt(totals.movementsCount)} движений`
             : undefined
         }
-        description="Операционный складской контур ERP: приёмки, списания, корректировки, перемещения между складами, инвентаризации, партионный учёт FIFO и разбор расхождений."
         action={
           <div className="flex flex-wrap items-center gap-2">
             {canCreateReceipt && (
               <Button
-                size="sm"
+                size="md"
                 variant="primary"
-                onClick={() => setEditorState({ kind: 'receipt' })}
+                onClick={openReceiptCreator}
               >
-                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                <Plus className="w-4 h-4" strokeWidth={2} />
                 Приёмка
               </Button>
             )}
             {canWriteInventory && (
               <>
                 <Button
-                  size="sm"
+                  size="md"
                   variant="secondary"
-                  onClick={() => setEditorState({ kind: 'write_off' })}
+                  onClick={() => setQuickWriteOffOpen(true)}
                 >
-                  Списание
+                  <PackageMinus className="w-4 h-4 text-amber-600 dark:text-amber-400" strokeWidth={ICON_STROKE} />
+                  Списать
                 </Button>
                 <Button
-                  size="sm"
+                  size="md"
                   variant="secondary"
                   onClick={() => setEditorState({ kind: 'transfer' })}
                 >
                   Перемещение
                 </Button>
                 <Button
-                  size="sm"
+                  size="md"
                   variant="secondary"
                   onClick={() => setEditorState({ kind: 'inventory_count' })}
                 >
@@ -1483,9 +1558,18 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
                 </Button>
               </>
             )}
-            <Button size="sm" onClick={handleRefreshAll} disabled={summaryLoading}>
-              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-              Обновить
+            <Button
+              size="md"
+              variant="secondary"
+              onClick={handleRefreshAll}
+              disabled={summaryLoading}
+              title="Обновить данные"
+              aria-label="Обновить данные"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${summaryLoading ? 'animate-spin' : ''}`}
+                strokeWidth={ICON_STROKE}
+              />
             </Button>
           </div>
         }
@@ -1502,35 +1586,35 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         </SurfaceCard>
       )}
 
-      {/* Compact operational summary tiles */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <SurfaceCard padding="sm">
-          <div className="text-[11px] font-medium text-[var(--text-muted)]">Физический остаток</div>
-          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
+      {/* Sleek single-row warehouse summary bar */}
+      <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-[var(--divider)]">
+        <div className="px-4 py-3">
+          <div className="text-[11px] text-[var(--text-muted)]">Остаток на складе</div>
+          <div className="mt-0.5 text-[18px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
             {totals ? formatQty(totals.physicalQtyTotal, 'шт.') : '—'}
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
             {totals
               ? `В наличии: ${formatInt(totals.inStockCount)} · Ноль: ${formatInt(totals.zeroStockCount)} · Минус: ${formatInt(totals.negativeStockCount)}`
               : 'Загрузка...'}
           </div>
-        </SurfaceCard>
+        </div>
 
-        <SurfaceCard padding="sm">
-          <div className="text-[11px] font-medium text-[var(--text-muted)]">Учётный остаток (Ledger)</div>
-          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
+        <div className="px-4 py-3">
+          <div className="text-[11px] text-[var(--text-muted)]">Учётный остаток</div>
+          <div className="mt-0.5 text-[18px] leading-6 font-semibold tabular-nums text-[var(--text-primary)]">
             {totals ? formatQty(totals.ledgerQtyTotal, 'шт.') : '—'}
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
             {totals
-              ? `Расхождений физ./учёт.: ${formatInt(totals.mismatchCount)}`
+              ? `Расхождений: ${formatInt(totals.mismatchCount)}`
               : 'Загрузка...'}
           </div>
-        </SurfaceCard>
+        </div>
 
-        <SurfaceCard padding="sm">
-          <div className="text-[11px] font-medium text-[var(--text-muted)]">Неизвестные остатки</div>
-          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums">
+        <div className="px-4 py-3">
+          <div className="text-[11px] text-[var(--text-muted)]">Неизвестные остатки</div>
+          <div className="mt-0.5 text-[18px] leading-6 font-semibold tabular-nums">
             {totals ? (
               <span
                 className={
@@ -1545,14 +1629,14 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
               '—'
             )}
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Помечены как stock_unknown, не 0
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)] truncate">
+            {baseline ? `Снимок: ${formatDateTime(baseline.completedAt)}` : 'Нет активного снимка'}
           </div>
-        </SurfaceCard>
+        </div>
 
-        <SurfaceCard padding="sm">
-          <div className="text-[11px] font-medium text-[var(--text-muted)]">Открытые расхождения сверки</div>
-          <div className="mt-1 text-[19px] leading-6 font-semibold tabular-nums">
+        <div className="px-4 py-3">
+          <div className="text-[11px] text-[var(--text-muted)]">Расхождения сверки</div>
+          <div className="mt-0.5 text-[18px] leading-6 font-semibold tabular-nums">
             {totals ? (
               <span
                 className={
@@ -1567,24 +1651,12 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
               '—'
             )}
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
             {totals
               ? `Цепочки: ${formatInt(totals.openChainGapsCount)} · Баланс: ${formatInt(totals.openBalanceMismatchesCount)}`
               : 'Загрузка...'}
           </div>
-        </SurfaceCard>
-
-        <SurfaceCard padding="sm" className="sm:col-span-2 lg:col-span-2">
-          <div className="text-[11px] font-medium text-[var(--text-muted)]">Активный baseline</div>
-          <div className="mt-1 text-[14px] leading-6 font-semibold text-[var(--text-primary)] truncate">
-            {baseline ? sourceLabel(baseline.source) : 'Не установлен'}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-            {baseline
-              ? `Снимок от ${formatDateTime(baseline.completedAt)}`
-              : 'Нет активного снимка'}
-          </div>
-        </SurfaceCard>
+        </div>
       </div>
 
       {/* Primary module tabs */}
@@ -1624,7 +1696,13 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
         <WarehouseDocumentsTab
           warehouses={erpWarehouses}
           refreshToken={docsRefreshToken}
-          onCreateOperation={(kind) => setEditorState({ kind })}
+          onCreateOperation={(kind) => {
+            if (kind === 'receipt') {
+              openReceiptCreator();
+            } else {
+              setEditorState({ kind });
+            }
+          }}
           onOpenDocument={handleOpenWarehouseDoc}
           onCopiedDocument={(docType, id) => {
             handleWarehouseMutation();
@@ -2705,6 +2783,20 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
       )}
 
       {/* Stage 3C Operational Modals */}
+      {createReceiptOpen && (
+        <PurchaseReceiptFormModal
+          mode="create"
+          warehouses={erpWarehouses}
+          suppliers={erpSuppliers}
+          onClose={() => setCreateReceiptOpen(false)}
+          onSaved={(saved) => {
+            setCreateReceiptOpen(false);
+            handleWarehouseMutation();
+            handleOpenWarehouseDoc('purchase_receipt', saved.id);
+          }}
+        />
+      )}
+
       {editorState && (
         <WarehouseDocumentEditorModal
           operationKind={editorState.kind}
@@ -2719,6 +2811,13 @@ export function InventoryPage({ onNavigate }: { onNavigate: (path: string) => vo
           }}
         />
       )}
+
+      <StoreWriteOffModal
+        open={quickWriteOffOpen}
+        initialWarehouses={erpWarehouses}
+        onClose={() => setQuickWriteOffOpen(false)}
+        onCompleted={handleWarehouseMutation}
+      />
 
       {reviewDiscrepancy && (
         <DiscrepancyReviewModal

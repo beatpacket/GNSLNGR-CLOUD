@@ -10,6 +10,7 @@ import {
   previewExpenseAllocationSchema,
   purchaseOrdersQuerySchema,
   purchaseReceiptsQuerySchema,
+  recognizePurchaseReceiptSchema,
   updatePurchaseOrderSchema,
   updatePurchaseReceiptSchema,
   updateSupplierSchema,
@@ -35,6 +36,7 @@ import {
   postPurchaseReceiptService,
   updatePurchaseReceiptDraftService,
 } from '../../services/purchasing-receipts.service.ts';
+import { recognizePurchaseReceiptService } from '../../services/purchasing-recognize.service.ts';
 import {
   archiveSupplierService,
   createSupplierService,
@@ -327,6 +329,16 @@ purchasingRouter.get(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const query = purchaseReceiptsQuerySchema.parse(req.query);
     const result = await listPurchaseReceiptsService(buildActor(req), query);
+    res.json(result);
+  }),
+);
+
+purchasingRouter.post(
+  '/receipts/recognize',
+  requirePermission('purchases.write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = recognizePurchaseReceiptSchema.parse(req.body);
+    const result = await recognizePurchaseReceiptService(buildActor(req), body);
     res.json(result);
   }),
 );

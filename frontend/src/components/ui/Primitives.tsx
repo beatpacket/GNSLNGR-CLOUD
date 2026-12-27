@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 export const ICON_STROKE = 1.6;
@@ -534,18 +534,126 @@ export function DataTable({
   headers: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const syncingSourceRef = useRef<'top' | 'main' | null>(null);
+
+  const [overflow, setOverflow] = useState({
+    hasOverflow: false,
+    scrollWidth: 0,
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  useEffect(() => {
+    const mainEl = scrollRef.current;
+    const tableEl = tableRef.current;
+    if (!mainEl || !tableEl) return;
+
+    const measure = () => {
+      const scrollWidth = mainEl.scrollWidth;
+      const clientWidth = mainEl.clientWidth;
+      const scrollLeft = mainEl.scrollLeft;
+      const hasOverflow = scrollWidth > clientWidth + 2;
+      setOverflow((prev) => {
+        const next = {
+          hasOverflow,
+          scrollWidth,
+          canScrollLeft: hasOverflow && scrollLeft > 2,
+          canScrollRight: hasOverflow && scrollLeft + clientWidth < scrollWidth - 2,
+        };
+        if (
+          prev.hasOverflow === next.hasOverflow &&
+          prev.scrollWidth === next.scrollWidth &&
+          prev.canScrollLeft === next.canScrollLeft &&
+          prev.canScrollRight === next.canScrollRight
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(mainEl);
+    ro.observe(tableEl);
+    mainEl.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      mainEl.removeEventListener('scroll', measure);
+    };
+  }, []);
+
+  const handleTopScroll = () => {
+    const topEl = topScrollRef.current;
+    const mainEl = scrollRef.current;
+    if (!topEl || !mainEl) return;
+    if (syncingSourceRef.current === 'main') {
+      syncingSourceRef.current = null;
+      return;
+    }
+    syncingSourceRef.current = 'top';
+    mainEl.scrollLeft = topEl.scrollLeft;
+  };
+
+  const handleMainScroll = () => {
+    const topEl = topScrollRef.current;
+    const mainEl = scrollRef.current;
+    if (!topEl || !mainEl) return;
+    if (syncingSourceRef.current === 'top') {
+      syncingSourceRef.current = null;
+      return;
+    }
+    syncingSourceRef.current = 'main';
+    topEl.scrollLeft = mainEl.scrollLeft;
+  };
+
   return (
-    <div className="overflow-x-auto bg-[var(--bg-elevated)] rounded-[var(--radius-sm)]">
-      <table className="erp-table w-full text-left border-collapse">
-        <thead>
-          <tr className="bg-[var(--table-header-bg)] text-[11.5px] text-[var(--text-secondary)]">
-            {headers}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--divider)] bg-[var(--bg-elevated)]">
-          {children}
-        </tbody>
-      </table>
+    <div className="relative bg-[var(--bg-elevated)] rounded-[var(--radius-sm)]">
+      {overflow.hasOverflow && (
+        <div
+          ref={topScrollRef}
+          onScroll={handleTopScroll}
+          aria-label="Горизонтальная прокрутка таблицы"
+          className="overflow-x-auto overflow-y-hidden h-[12px] mb-1 rounded-full bg-[var(--bg-subtle)]/70"
+        >
+          <div style={{ width: `${overflow.scrollWidth}px`, height: '1px' }} />
+        </div>
+      )}
+
+      <div className="relative">
+        {overflow.canScrollLeft && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 z-[5] bg-gradient-to-r from-[var(--bg-elevated)] to-transparent"
+          />
+        )}
+        {overflow.canScrollRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 z-[5] bg-gradient-to-l from-[var(--bg-elevated)] to-transparent"
+          />
+        )}
+
+        <div
+          ref={scrollRef}
+          onScroll={handleMainScroll}
+          className="overflow-x-auto bg-[var(--bg-elevated)] rounded-[var(--radius-sm)]"
+        >
+          <table ref={tableRef} className="erp-table w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[var(--table-header-bg)] text-[11.5px] text-[var(--text-secondary)]">
+                {headers}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--divider)] bg-[var(--bg-elevated)]">
+              {children}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
@@ -572,12 +680,27 @@ export function TableHeadCell({
 export function TableRow({
   className = '',
   children,
+  onClick,
+  onKeyDown,
+  role,
+  tabIndex,
+  title,
 }: {
   className?: string;
   children: React.ReactNode;
+  onClick?: React.MouseEventHandler<HTMLTableRowElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLTableRowElement>;
+  role?: string;
+  tabIndex?: number;
+  title?: string;
 }) {
   return (
     <tr
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      role={role}
+      tabIndex={tabIndex}
+      title={title}
       className={`h-[var(--row-height)] bg-transparent hover:bg-[var(--table-row-hover)] transition-colors duration-100 ${className}`}
     >
       {children}
@@ -609,10 +732,15 @@ export function TableCell({
         : 'text-[12px] text-[var(--text-muted)]';
   const weightClass = emphasis ? 'font-medium' : 'font-normal';
   const tabularClass = tabular ? 'tabular-nums' : '';
+  const wrapClass = /\bwhitespace-/.test(className)
+    ? ''
+    : tabular || align === 'right'
+      ? 'whitespace-nowrap'
+      : 'whitespace-normal break-words';
 
   return (
     <td
-      className={`py-2.5 px-2 whitespace-nowrap ${alignClass} ${toneClass} ${weightClass} ${tabularClass} ${className}`}
+      className={`py-2.5 px-2 ${wrapClass} ${alignClass} ${toneClass} ${weightClass} ${tabularClass} ${className}`}
     >
       {children}
     </td>

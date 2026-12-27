@@ -1,10 +1,11 @@
 import React from 'react';
-import { HomeDashboardMockup } from '../components/home/HomeDashboardMockup.tsx';
+import { HomeDashboard } from '../components/home/HomeDashboard.tsx';
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
 }
 
 export function HomePage({ onNavigate }: HomePageProps) {
-  return <HomeDashboardMockup onNavigate={onNavigate} />;
+  return <HomeDashboard onNavigate={onNavigate} />;
 }
+

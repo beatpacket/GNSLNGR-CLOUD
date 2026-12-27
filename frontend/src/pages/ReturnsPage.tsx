@@ -151,6 +151,14 @@ function readUrlParam(name: string): string | null {
   return v && v.trim().length > 0 ? v.trim() : null;
 }
 
+function clearActionQueryParam(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('action')) return;
+  url.searchParams.delete('action');
+  const search = url.searchParams.toString();
+  window.history.replaceState({}, '', `${url.pathname}${search ? `?${search}` : ''}${url.hash}`);
+}
+
 function ReturnDetailView({
   returnId,
   warehouses,
@@ -768,7 +776,16 @@ export function ReturnsPage({ onNavigate }: { onNavigate: (path: string) => void
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  const [createOpen, setCreateOpen] = useState(Boolean(initialSaleId));
+  const [initialActionNew] = useState<boolean>(() => readUrlParam('action') === 'new');
+  const [createOpen, setCreateOpen] = useState<boolean>(
+    () => Boolean(initialSaleId) || (readUrlParam('action') === 'new' && canWrite),
+  );
+
+  useEffect(() => {
+    if (initialActionNew) {
+      clearActionQueryParam();
+    }
+  }, [initialActionNew]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -857,29 +874,32 @@ export function ReturnsPage({ onNavigate }: { onNavigate: (path: string) => void
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Возвраты покупателей"
+        title="Возвраты"
         meta={summary ? `${formatInt(summary.totalReturns)} док.` : undefined}
-        description="Операционный контур возвратов ERP с контролем доступного количества, восстановлением FIFO-слоёв, безопасным откатом очереди BR-022 (E.4) и ограничением возвратов без продажи (E.2)."
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => onNavigate('/sales')}>
-              <ArrowLeft className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+          <div className="flex items-center gap-2">
+            <Button size="md" variant="ghost" onClick={() => onNavigate('/sales')}>
+              <ArrowLeft className="w-4 h-4" strokeWidth={ICON_STROKE} />
               Продажи
             </Button>
             <Button
-              size="sm"
+              size="md"
               variant="secondary"
+              title="Обновить"
+              aria-label="Обновить"
               onClick={() => {
                 void loadMeta();
                 void loadList();
               }}
             >
-              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-              Обновить
+              <RefreshCw
+                className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                strokeWidth={ICON_STROKE}
+              />
             </Button>
             {canWrite && (
-              <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              <Button size="md" variant="primary" onClick={() => setCreateOpen(true)}>
+                <Plus className="w-4 h-4" strokeWidth={2} />
                 Новый возврат
               </Button>
             )}
@@ -897,43 +917,43 @@ export function ReturnsPage({ onNavigate }: { onNavigate: (path: string) => void
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Всего возвратов</div>
-            <div className="text-[20px] font-semibold tabular-nums mt-0.5">
+        <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 sm:divide-x divide-[var(--divider)]">
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[var(--text-muted)]">Всего возвратов</div>
+            <div className="text-[18px] font-semibold tabular-nums mt-0.5">
               {formatInt(summary.totalReturns)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
               ERP: {formatInt(summary.erpReturns)} · CloudShop: {formatInt(summary.cloudshopReturns)}
             </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Черновики</div>
-            <div className="text-[20px] font-semibold tabular-nums mt-0.5">
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[var(--text-muted)]">Черновики</div>
+            <div className="text-[18px] font-semibold tabular-nums mt-0.5">
               {formatInt(summary.draftCount)}
             </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">На проверке</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--status-warn)] mt-0.5">
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[var(--text-muted)]">На проверке</div>
+            <div className="text-[18px] font-semibold tabular-nums text-[var(--status-warn)] mt-0.5">
               {formatInt(summary.pendingReviewCount)}
             </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Проведено</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--status-ok)] mt-0.5">
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[var(--text-muted)]">Проведено</div>
+            <div className="text-[18px] font-semibold tabular-nums text-[var(--status-ok)] mt-0.5">
               {formatInt(summary.postedCount)}
             </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm" className="col-span-2 lg:col-span-1">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Сумма возвратов</div>
+          </div>
+          <div className="px-4 py-3 col-span-2 lg:col-span-1">
+            <div className="text-[11px] text-[var(--text-muted)]">Сумма возвратов</div>
             <div className="text-[18px] font-semibold tabular-nums mt-0.5">
               {formatMoney(summary.postedRefundTotal)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
               ERP: {formatMoney(summary.erpPostedRefundTotal)}
             </div>
-          </SurfaceCard>
+          </div>
         </div>
       )}
 

@@ -16,6 +16,15 @@ import {
   taxResolutionRequestSchema,
   updateTaxActivityTypeSchema,
   updateTaxPatentStatusSchema,
+  createManualTaxEventSchema,
+  createNpdIncomeReceiptSchema,
+  createTaxPeriodSchema,
+  ingestTaxEventsSchema,
+  lockOrReopenTaxPeriodSchema,
+  markNpdReceiptCancelledSchema,
+  markNpdReceiptRegisteredSchema,
+  resolveTaxReconciliationSchema,
+  runTaxCalculationSchema,
   upsertTaxpayerProfileSchema,
 } from '../../../../shared/index.ts';
 import {
@@ -49,6 +58,25 @@ import {
   updateTaxPatentStatusService,
   upsertTaxpayerProfileService,
 } from '../../modules/taxes/tax-config.service.ts';
+import {
+  createManualTaxEventService,
+  createNpdReceiptService,
+  createTaxPeriodService,
+  exportTaxRegisterService,
+  getTaxRegisterEntriesService,
+  ingestTaxEventsFromErpService,
+  listNpdReceiptsService,
+  listTaxEventsService,
+  listTaxPeriodsService,
+  listTaxReconciliationsService,
+  listTaxRegistersService,
+  markNpdReceiptCancelledService,
+  markNpdReceiptRegisteredService,
+  resolveTaxReconciliationService,
+  runTaxCalculationService,
+  runTaxReconciliationsService,
+  transitionTaxPeriodStatusService,
+} from '../../modules/taxes/tax-registers.service.ts';
 import {
   type AuthenticatedRequest,
   requireAuth,
@@ -358,5 +386,200 @@ taxesRouter.post(
     const body = confirmNeedsReviewSchema.parse(req.body ?? {});
     const item = await confirmNeedsReviewValidationService(buildTaxActor(req), id, body);
     res.status(201).json({ item });
+  }),
+);
+
+// ============================================================================
+// Stage 4D.1 — Tax Periods, Events, Calculation Runs, Registers, Exports,
+//              Reconciliations & Separate Non-KKT NPD Journal (no DELETE)
+// ============================================================================
+
+const taxEventsQuerySchema = z.object({
+  dateFrom: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  dateTo: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+const exportFormatSchema = z.enum(['csv', 'json']).default('csv');
+
+// 11. Tax Periods
+taxesRouter.get(
+  '/periods',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const items = await listTaxPeriodsService(buildTaxActor(req));
+    res.json({ items });
+  }),
+);
+
+taxesRouter.post(
+  '/periods',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = createTaxPeriodSchema.parse(req.body ?? {});
+    const item = await createTaxPeriodService(buildTaxActor(req), body);
+    res.status(201).json({ item });
+  }),
+);
+
+taxesRouter.post(
+  '/periods/:id/transition',
+  requirePermission('tax.period.lock'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const body = lockOrReopenTaxPeriodSchema.parse(req.body ?? {});
+    const item = await transitionTaxPeriodStatusService(buildTaxActor(req), id, body);
+    res.json({ item });
+  }),
+);
+
+// 12. Append-Only Tax Events
+taxesRouter.get(
+  '/events',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const query = taxEventsQuerySchema.parse(req.query);
+    const items = await listTaxEventsService(buildTaxActor(req), query);
+    res.json({ items });
+  }),
+);
+
+taxesRouter.post(
+  '/events/manual',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = createManualTaxEventSchema.parse(req.body ?? {});
+    const result = await createManualTaxEventService(buildTaxActor(req), body);
+    res.status(result.idempotentReplay ? 200 : 201).json(result);
+  }),
+);
+
+taxesRouter.post(
+  '/events/ingest',
+  requirePermission('tax.recalculate'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = ingestTaxEventsSchema.parse(req.body ?? {});
+    const result = await ingestTaxEventsFromErpService(buildTaxActor(req), body);
+    res.json(result);
+  }),
+);
+
+// 13. Versioned Calculations, Registers & Exports
+taxesRouter.post(
+  '/calculations/run',
+  requirePermission('tax.recalculate'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = runTaxCalculationSchema.parse(req.body ?? {});
+    const result = await runTaxCalculationService(buildTaxActor(req), body);
+    res.status(201).json(result);
+  }),
+);
+
+taxesRouter.get(
+  '/periods/:id/registers',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const items = await listTaxRegistersService(buildTaxActor(req), id);
+    res.json({ items });
+  }),
+);
+
+taxesRouter.get(
+  '/registers/:id/entries',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const result = await getTaxRegisterEntriesService(buildTaxActor(req), id);
+    res.json(result);
+  }),
+);
+
+taxesRouter.get(
+  '/registers/:id/export',
+  requirePermission('tax.export'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const format = exportFormatSchema.parse(req.query['format']);
+    const exported = await exportTaxRegisterService(buildTaxActor(req), id, format);
+    res.setHeader('Content-Type', exported.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.send(exported.body);
+  }),
+);
+
+// 14. Reconciliations
+taxesRouter.get(
+  '/periods/:id/reconciliations',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const items = await listTaxReconciliationsService(buildTaxActor(req), id);
+    res.json({ items });
+  }),
+);
+
+taxesRouter.post(
+  '/periods/:id/reconciliations/run',
+  requirePermission('tax.recalculate'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const items = await runTaxReconciliationsService(buildTaxActor(req), id);
+    res.status(201).json({ items });
+  }),
+);
+
+taxesRouter.post(
+  '/reconciliations/:id/resolve',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const body = resolveTaxReconciliationSchema.parse(req.body ?? {});
+    const item = await resolveTaxReconciliationService(buildTaxActor(req), id, body.resolutionNote);
+    res.json({ item });
+  }),
+);
+
+// 15. Separate Non-KKT NPD Journal (422-FZ, BR-110)
+taxesRouter.get(
+  '/npd-receipts',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const items = await listNpdReceiptsService(buildTaxActor(req));
+    res.json({ items });
+  }),
+);
+
+taxesRouter.post(
+  '/npd-receipts',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = createNpdIncomeReceiptSchema.parse(req.body ?? {});
+    const item = await createNpdReceiptService(buildTaxActor(req), body);
+    res.status(201).json({ item });
+  }),
+);
+
+taxesRouter.post(
+  '/npd-receipts/:id/register',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const body = markNpdReceiptRegisteredSchema.parse(req.body ?? {});
+    const item = await markNpdReceiptRegisteredService(buildTaxActor(req), id, body);
+    res.json({ item });
+  }),
+);
+
+taxesRouter.post(
+  '/npd-receipts/:id/cancel',
+  requirePermission('tax.configure'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const id = uuidParamSchema.parse(req.params['id']);
+    const body = markNpdReceiptCancelledSchema.parse(req.body ?? {});
+    const item = await markNpdReceiptCancelledService(buildTaxActor(req), id, body.cancelledReason);
+    res.json({ item });
   }),
 );

@@ -58,6 +58,56 @@ export function formatDurationMinutes(minutes: number): string {
   return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
 }
 
+const UNIT_RU_MAP: Record<string, string> = {
+  pcs: 'шт.',
+  pc: 'шт.',
+  piece: 'шт.',
+  pieces: 'шт.',
+  unit: 'шт.',
+  ea: 'шт.',
+  'шт': 'шт.',
+  'шт.': 'шт.',
+  kg: 'кг',
+  g: 'г',
+  gr: 'г',
+  l: 'л',
+  ml: 'мл',
+  m: 'м',
+  cm: 'см',
+  mm: 'мм',
+  pack: 'уп.',
+  pkg: 'уп.',
+  set: 'компл.',
+  kit: 'компл.',
+  box: 'кор.',
+  pair: 'пар',
+};
+
+export function formatUnitRu(unit: string | null | undefined): string {
+  if (!unit) return 'шт.';
+  const clean = unit.trim();
+  if (!clean) return 'шт.';
+  return UNIT_RU_MAP[clean.toLowerCase()] ?? clean;
+}
+
+export function formatQtyUnit(
+  qty: string | number | null | undefined,
+  unit: string | null | undefined,
+): string {
+  const num =
+    typeof qty === 'number'
+      ? qty
+      : qty !== null && qty !== undefined && qty !== ''
+        ? Number.parseFloat(qty)
+        : 0;
+  const safeNum = Number.isFinite(num) ? num : 0;
+  const formattedQty = safeNum.toLocaleString('ru-RU', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  });
+  return `${formattedQty} ${formatUnitRu(unit)}`;
+}
+
 export function makeIdempotencyKey(prefix: string): string {
   const randomPart =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -76,7 +126,7 @@ export const FISCAL_STATUS_META: Record<
   FiscalReceiptStatus | 'not_started',
   { label: string; tone: UiTone }
 > = {
-  not_started: { label: 'Не фискализирована', tone: 'neutral' },
+  not_started: { label: 'Без ККТ', tone: 'neutral' },
   not_required: { label: 'Не требуется (НПД / не ККТ)', tone: 'info' },
   blocked_validation: { label: 'Заблокирована проверкой', tone: 'error' },
   pending: { label: 'Ожидает отправки', tone: 'info' },
@@ -143,7 +193,7 @@ export const KKT_CONNECTION_MODE_LABELS: Record<KktConnectionMode, string> = {
 export const SHIFT_KKT_STATE_META: Record<CashShiftKktState, { label: string; tone: UiTone }> = {
   opened_on_kkt: { label: 'Открыта на ККТ', tone: 'ok' },
   closed_on_kkt: { label: 'Закрыта на ККТ', tone: 'ok' },
-  not_verified: { label: 'Не сверена с ККТ', tone: 'warn' },
+  not_verified: { label: 'Без ККТ', tone: 'neutral' },
   kkt_unavailable: { label: 'ККТ недоступна', tone: 'error' },
   mismatch: { label: 'Расхождение с ККТ', tone: 'error' },
 };
@@ -153,10 +203,23 @@ export const SHIFT_RECONCILIATION_META: Record<
   { label: string; tone: UiTone }
 > = {
   matched: { label: 'Сверено', tone: 'ok' },
-  not_reconciled: { label: 'Не сверено', tone: 'neutral' },
+  not_reconciled: { label: 'Без сверки ККТ', tone: 'neutral' },
   discrepancy: { label: 'Расхождение', tone: 'warn' },
   kkt_unavailable: { label: 'ККТ недоступна', tone: 'error' },
 };
+
+export const OPERATIONAL_STATUS_LABELS: Record<string, string> = {
+  posted: 'Проведена',
+  cancelled: 'Отменена',
+  draft: 'Черновик',
+  pending_review: 'На проверке',
+};
+
+export function formatFiscalModeLabel(fiscalMode: string, hasActiveKkt: boolean): string {
+  if (hasActiveKkt) return 'Фискализация через ККТ';
+  if (fiscalMode === 'adapter_active') return 'Строгий режим ККТ';
+  return 'Без ККТ (операционный режим)';
+}
 
 export function isUnresolvedAttempt(state: FiscalAttemptState): boolean {
   return (

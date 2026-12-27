@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Play, RefreshCw } from 'lucide-react';
+import { Download, FileText, Play, RefreshCw } from 'lucide-react';
 import type {
   AuditLogItem,
   BackgroundJobItem,
@@ -82,6 +82,10 @@ export function SettingsPage({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exportingSummary, setExportingSummary] = useState(false);
+  const [exportSuccessNotice, setExportSuccessNotice] = useState<string | null>(null);
+  const [downloadingReportId, setDownloadingReportId] = useState<string | null>(null);
+  const [reportDownloadNotice, setReportDownloadNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -157,6 +161,60 @@ export function SettingsPage({
     }
   };
 
+  const handleExportAnalyticsSummary = async () => {
+    setExportingSummary(true);
+    setError(null);
+    setExportSuccessNotice(null);
+    try {
+      const payload = await apiClient.exportAnalyticsSummary();
+      const jsonText = JSON.stringify(payload, null, 2);
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const fileName = `gunslinger-analytics-summary-${dateStr}.json`;
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportSuccessNotice(`Файл ${fileName} успешно сформирован и скачан.`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Не удалось выгрузить аналитическую сводку',
+      );
+    } finally {
+      setExportingSummary(false);
+    }
+  };
+
+  const handleDownloadReport = async (reportId: 'nir-3-semestr' | 'ptp-3-semestr') => {
+    setDownloadingReportId(reportId);
+    setError(null);
+    setReportDownloadNotice(null);
+    try {
+      const { blob, filename } = await apiClient.downloadSystemReport(reportId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setReportDownloadNotice(`Файл ${filename} успешно скачан.`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Не удалось скачать отчёт (.docx)',
+      );
+    } finally {
+      setDownloadingReportId(null);
+    }
+  };
+
   const tabOptions: Array<{ id: SettingsTab; label: string }> = [
     { id: 'general', label: 'Параметры' },
     { id: 'status', label: 'Состояние системы' },
@@ -222,6 +280,115 @@ export function SettingsPage({
               </ListRow>
             </ListContainer>
           </section>
+
+          {hasPermission('settings.manage') && (
+            <section className="space-y-1">
+              <SectionTitle
+                title="Экспорт аналитической сводки"
+                meta="Агрегированные показатели без персональных данных"
+              />
+              <ListContainer>
+                <ListRow className="flex-wrap gap-3 py-2.5">
+                  <div className="min-w-0 max-w-2xl space-y-0.5">
+                    <div className="text-[13px] text-[var(--text-primary)] font-medium">
+                      Выгрузить сводку по магазину (JSON)
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      Каталог и остатки по категориям и брендам, динамика продаж и маржи по месяцам и годам,
+                      ABC/XYZ-матрица, здоровье запасов, прогнозы, упущенный спрос, RFM-сегменты клиентов
+                      (без ФИО и контактов) и статистика закупок.
+                    </div>
+                    {exportSuccessNotice && (
+                      <div className="text-[12px] text-[var(--status-ok)] pt-1">
+                        {exportSuccessNotice}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={exportingSummary}
+                      onClick={() => void handleExportAnalyticsSummary()}
+                    >
+                      <Download
+                        className={`w-3.5 h-3.5 ${exportingSummary ? 'animate-pulse' : ''}`}
+                        strokeWidth={ICON_STROKE}
+                      />
+                      <span>
+                        {exportingSummary ? 'Формирование сводки...' : 'Скачать сводку (JSON)'}
+                      </span>
+                    </Button>
+                  </div>
+                </ListRow>
+
+                <ListRow className="flex-wrap gap-3 py-2.5">
+                  <div className="min-w-0 max-w-2xl space-y-0.5">
+                    <div className="text-[13px] text-[var(--text-primary)] font-medium">
+                      Отчёт по производственной практике: НИР (3 семестр, Word)
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      Оформлен по стандарту Самарского университета (ГОСТ, Times New Roman 14 pt,
+                      титульный лист, 8 таблиц, формулы, гипотезы H1–H5 и список источников).
+                    </div>
+                    {reportDownloadNotice && (
+                      <div className="text-[12px] text-[var(--status-ok)] pt-1">
+                        {reportDownloadNotice}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={downloadingReportId === 'nir-3-semestr'}
+                      onClick={() => void handleDownloadReport('nir-3-semestr')}
+                    >
+                      <FileText
+                        className={`w-3.5 h-3.5 ${downloadingReportId === 'nir-3-semestr' ? 'animate-pulse' : ''}`}
+                        strokeWidth={ICON_STROKE}
+                      />
+                      <span>
+                        {downloadingReportId === 'nir-3-semestr'
+                          ? 'Скачивание...'
+                          : 'Скачать НИР 3 семестр (.docx)'}
+                      </span>
+                    </Button>
+                  </div>
+                </ListRow>
+
+                <ListRow className="flex-wrap gap-3 py-2.5">
+                  <div className="min-w-0 max-w-2xl space-y-0.5">
+                    <div className="text-[13px] text-[var(--text-primary)] font-medium">
+                      Отчёт по производственной практике: проектно-технологическая (3 семестр, Word)
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      Архитектура «ГАНСЛИНГЕР ERP» (AS-IS → TO-BE, 96 таблиц PostgreSQL, FIFO,
+                      OCR накладных, миграция CloudShop, RBAC 6 ролей / 42 права, 54-ФЗ, 7 таблиц, ГОСТ).
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={downloadingReportId === 'ptp-3-semestr'}
+                      onClick={() => void handleDownloadReport('ptp-3-semestr')}
+                    >
+                      <FileText
+                        className={`w-3.5 h-3.5 ${downloadingReportId === 'ptp-3-semestr' ? 'animate-pulse' : ''}`}
+                        strokeWidth={ICON_STROKE}
+                      />
+                      <span>
+                        {downloadingReportId === 'ptp-3-semestr'
+                          ? 'Скачивание...'
+                          : 'Скачать ПТП 3 семестр (.docx)'}
+                      </span>
+                    </Button>
+                  </div>
+                </ListRow>
+              </ListContainer>
+            </section>
+          )}
 
           <section className="space-y-1">
             <SectionTitle

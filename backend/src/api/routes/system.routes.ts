@@ -1,8 +1,11 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { Router } from 'express';
 import {
   enqueueTestJobSchema,
   updateSettingSchema,
 } from '../../../../shared/index.ts';
+import { writeAuditLog } from '../../repositories/audit.repository.ts';
 import { AppError, revokeSessionsForUser } from '../../services/auth.service.ts';
 import {
   enqueueInternalTestJob,
@@ -13,12 +16,35 @@ import {
   getSystemOverview,
   updateSettingByKey,
 } from '../../services/system.service.ts';
+import { generateAnalyticsSummaryExport } from '../../services/system-analytics-export.service.ts';
 import {
   requireAuth,
   requirePermission,
   type AuthenticatedRequest,
 } from '../middleware/auth.middleware.ts';
 import { asyncHandler } from '../middleware/error-handler.ts';
+
+const REPORTS_BASE_DIR = path.resolve(process.cwd(), 'backend/reports');
+
+const ALLOWED_ACADEMIC_REPORTS = new Map<
+  string,
+  { fileName: string; downloadName: string }
+>([
+  [
+    'nir-3-semestr',
+    {
+      fileName: 'NIR_3_semestr_Markelov_Gunslinger.docx',
+      downloadName: 'Otchet_NIR_3_semestr_Markelov_Gunslinger.docx',
+    },
+  ],
+  [
+    'ptp-3-semestr',
+    {
+      fileName: 'PTP_3_semestr_Markelov_Gunslinger.docx',
+      downloadName: 'Otchet_PTP_3_semestr_Markelov_Gunslinger.docx',
+    },
+  ],
+]);
 
 export const systemRouter = Router();
 
@@ -117,5 +143,69 @@ systemRouter.post(
       requestId: req.requestId,
     });
     res.status(201).json(created);
+  }),
+);
+
+systemRouter.get(
+  '/analytics-summary-export',
+  requirePermission('settings.manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const payload = await generateAnalyticsSummaryExport({
+      actorUserId: req.authUser!.id,
+      requestId: req.requestId,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(payload);
+  }),
+);
+
+systemRouter.get(
+  '/reports/:reportId',
+  requirePermission('settings.manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const reportId = String(req.params['reportId'] || '').trim();
+    const entry = ALLOWED_ACADEMIC_REPORTS.get(reportId);
+    if (!entry) {
+      throw new AppError(404, 'REPORT_NOT_FOUND', 'Отчёт не найден');
+    }
+
+    const resolvedPath = path.resolve(REPORTS_BASE_DIR, entry.fileName);
+    if (!resolvedPath.startsWith(REPORTS_BASE_DIR + path.sep)) {
+      throw new AppError(403, 'INVALID_REPORT_PATH', 'Недопустимый путь к отчёту');
+    }
+
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = await fs.readFile(resolvedPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT') {
+        throw new AppError(404, 'REPORT_FILE_MISSING', 'Файл отчёта отсутствует на сервере');
+      }
+      throw error;
+    }
+
+    await writeAuditLog({
+      actorUserId: req.authUser!.id,
+      source: 'web_ui',
+      action: 'system.download_report',
+      entityType: 'system_report',
+      entityId: null,
+      newValues: { reportId, downloadName: entry.downloadName },
+      result: 'success',
+      requestId: req.requestId,
+    });
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${entry.downloadName}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(fileBuffer);
   }),
 );

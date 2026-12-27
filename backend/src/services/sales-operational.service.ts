@@ -16,6 +16,7 @@ import {
   type SalesListQueryInput,
   type SalesListResponse,
   type SalesProductSearchItemDto,
+  type SalesSummaryQueryInput,
   type SalesSummaryResponse,
   type UpdateSaleInput,
 } from '../../../shared/index.ts';
@@ -493,9 +494,10 @@ async function ensureAndLockBalancesInTx(
 
 export async function getSalesSummaryService(
   actor: SalesActorContext,
+  filter: SalesSummaryQueryInput = {},
 ): Promise<SalesSummaryResponse> {
   assertPermission(actor, 'sales.read');
-  const raw = await getSalesSummaryRepo();
+  const raw = await getSalesSummaryRepo(filter);
   return {
     ...raw,
     costVisible: canViewCostPrices(actor.permissions),
@@ -1606,7 +1608,7 @@ export async function cancelSaleService(
 
   await withTransaction(async (tx) => {
     const lockRes = await tx.execute(sql`
-      SELECT id, status, source, version
+      SELECT id, status, source, version, payment_method_summary
       FROM sales
       WHERE id = ${saleId}::uuid
       FOR UPDATE
@@ -1616,6 +1618,7 @@ export async function cancelSaleService(
       status: string;
       source: string;
       version: number;
+      payment_method_summary: string | null;
     }>(lockRes)[0];
     if (!header) {
       throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'Продажа не найдена.', { saleId });
@@ -1630,6 +1633,40 @@ export async function cancelSaleService(
     }
 
     if (header.status === 'posted') {
+      const paymentTxRes = await tx.execute(sql`
+        SELECT payment_method
+        FROM pos_payment_transactions
+        WHERE document_type = 'sale'
+          AND document_id = ${saleId}::uuid
+          AND status IN ('pending', 'confirmed')
+      `);
+      const paymentLegs = normalizeRows<{ payment_method: string }>(paymentTxRes);
+      const hasNonCashLeg = paymentLegs.some((leg) => leg.payment_method !== 'cash');
+      const isCashOnly =
+        paymentLegs.length > 0
+          ? !hasNonCashLeg
+          : header.payment_method_summary === 'cash';
+
+      if (!isCashOnly) {
+        const isCardOrBank =
+          hasNonCashLeg ||
+          header.payment_method_summary === 'card' ||
+          header.payment_method_summary === 'sbp' ||
+          header.payment_method_summary === 'mixed';
+        throw new AppError(
+          409,
+          'CANCEL_ONLY_FOR_CASH',
+          isCardOrBank
+            ? 'Отмена продажи недоступна при оплате картой или безналичным способом — деньги уже отправлены в банк. Оформите «Возврат».'
+            : 'Отмена проведённой продажи возможна только при оплате наличными. Для этой продажи оформите «Возврат».',
+          {
+            saleId,
+            paymentMethodSummary: header.payment_method_summary,
+            paymentMethods: paymentLegs.map((l) => l.payment_method),
+          },
+        );
+      }
+
       const returnsRes = await tx.execute(sql`
         SELECT count(*)::int AS cnt
         FROM returns

@@ -39,6 +39,7 @@ import {
   type PosActorContext,
 } from './kkt-management.service.ts';
 import {
+  getActiveKktForRegisterRepo,
   getCashShiftDtoByIdRepo,
   getFiscalQueueCountersRepo,
   getPosPaymentsForDocumentRepo,
@@ -47,6 +48,21 @@ import {
   listCashShiftsRepo,
   listPosOperationsRepo,
 } from './pos.repository.ts';
+
+/**
+ * Determines whether POS checkout/return should invoke the KKT Pre-Fiscal Gate.
+ * - When no active KKT is linked and pos_fiscal_mode is not 'adapter_active',
+ *   POS operates cleanly in non-fiscal ERP mode (sales/returns/FIFO/shifts work
+ *   without requiring IP taxpayer profile or KKT hardware, and no fake receipt is created).
+ * - As soon as an active KKT is attached OR pos_fiscal_mode === 'adapter_active',
+ *   fail-closed Pre-Fiscal Validation Gate + FiscalAdapter runs automatically.
+ */
+export function shouldRunPosFiscalizationOnCheckout(params: {
+  hasActiveKkt: boolean;
+  fiscalMode: string;
+}): boolean {
+  return params.hasActiveKkt || params.fiscalMode === 'adapter_active';
+}
 
 /* ============================================================================
  * Stage 4B — POS Operations Orchestration Service
@@ -95,6 +111,7 @@ export async function getPosWorkspaceContextService(
   ]);
 
   let activeShift = null;
+  let lastClosedShift = null;
   const openShifts = await listCashShiftsRepo({
     ...(cashRegisterId ? { cashRegisterId } : {}),
     status: 'open',
@@ -102,11 +119,22 @@ export async function getPosWorkspaceContextService(
   });
   if (openShifts.length > 0) {
     activeShift = await getCashShiftDtoByIdRepo(openShifts[0]!.id, true);
+  } else {
+    const targetRegId = cashRegisterId ?? registers.find((r) => r.isActive)?.id;
+    const closedShifts = await listCashShiftsRepo({
+      ...(targetRegId ? { cashRegisterId: targetRegId } : {}),
+      status: 'closed',
+      limit: 1,
+    });
+    if (closedShifts.length > 0) {
+      lastClosedShift = closedShifts[0]!;
+    }
   }
 
   return {
     registers,
     activeShift,
+    lastClosedShift,
     fiscalMode: flags.fiscalMode,
     posWebEnabled: flags.posWebEnabled,
     reconciliationQueueCount: counters.reconciliationQueueCount,
@@ -257,7 +285,34 @@ export async function posCheckoutSaleService(
     return getPosPaymentsForDocumentRepo('sale', postedSale.id, tx);
   });
 
-  // Step 3: Run Stage 4B fiscalization (Pre-Fiscal Gate -> Outbox -> FiscalAdapter)
+  // Step 3: Check whether KKT fiscalization is active for this cash register
+  const [activeKkt, posFlags] = await Promise.all([
+    getActiveKktForRegisterRepo(shift.cashRegisterId),
+    getPosSystemFlagsRepo(),
+  ]);
+
+  if (!shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: Boolean(activeKkt), fiscalMode: posFlags.fiscalMode })) {
+    return {
+      documentType: 'sale',
+      documentId: postedSale.id,
+      documentNumber: postedSale.saleNumber,
+      operationalStatus: postedSale.status,
+      operationalPosted: postedSale.status === 'posted',
+      totalAmount: postedSale.totalAmount,
+      payments,
+      fiscalized: false,
+      fiscalStatus: 'not_started',
+      fiscalReceipt: null,
+      latestAttempt: null,
+      preFiscalValidation: null,
+      warnings,
+      fiscalNotice:
+        'Продажа проведена в режиме без ККТ (нефискальный учёт). После заполнения профиля ИП и подключения ККТ фискализация включится автоматически.',
+      idempotentReplay: false,
+    };
+  }
+
+  // Run Stage 4B fiscalization (Pre-Fiscal Gate -> Outbox -> FiscalAdapter)
   const productIds = postedSale.items
     .map((i) => i.productId)
     .filter((id): id is string => Boolean(id));
@@ -434,7 +489,34 @@ export async function posCheckoutReturnService(
     return getPosPaymentsForDocumentRepo('return', postedReturn.id, tx);
   });
 
-  // Step 3: Fiscalize return using original sale's immutable tax_snapshot_json
+  // Step 3: Check whether KKT fiscalization is active for this cash register
+  const [activeKkt, posFlags] = await Promise.all([
+    getActiveKktForRegisterRepo(shift.cashRegisterId),
+    getPosSystemFlagsRepo(),
+  ]);
+
+  if (!shouldRunPosFiscalizationOnCheckout({ hasActiveKkt: Boolean(activeKkt), fiscalMode: posFlags.fiscalMode })) {
+    return {
+      documentType: 'return',
+      documentId: postedReturn.id,
+      documentNumber: postedReturn.returnNumber,
+      operationalStatus: postedReturn.status,
+      operationalPosted: postedReturn.status === 'posted',
+      totalAmount: postedReturn.totalAmount,
+      payments,
+      fiscalized: false,
+      fiscalStatus: 'not_started',
+      fiscalReceipt: null,
+      latestAttempt: null,
+      preFiscalValidation: null,
+      warnings: [],
+      fiscalNotice:
+        'Возврат проведён в режиме без ККТ (нефискальный учёт). После заполнения профиля ИП и подключения ККТ фискализация включится автоматически.',
+      idempotentReplay: false,
+    };
+  }
+
+  // Fiscalize return using original sale's immutable tax_snapshot_json
   const productIds = postedReturn.items
     .map((i) => i.productId)
     .filter((id): id is string => Boolean(id));

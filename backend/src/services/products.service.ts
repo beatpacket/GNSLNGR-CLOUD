@@ -49,6 +49,7 @@ export async function getCatalogProductsList(
     status: query.status,
     categoryId: query.categoryId,
     tagId: query.tagId,
+    photo: query.photo,
     sortBy: query.sortBy,
     sortDir: query.sortDir,
     page: query.page,

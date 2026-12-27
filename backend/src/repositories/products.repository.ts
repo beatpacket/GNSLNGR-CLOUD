@@ -7,12 +7,36 @@ import type {
   CatalogProductImageItem,
   CatalogProductListItem,
   CatalogProductPriceHistoryItem,
+  CatalogPhotoFilter,
   CatalogSortBy,
   CatalogStatusFilter,
   CatalogTagOption,
   SortDirection,
 } from '../../../shared/types.ts';
 import { db } from '../infrastructure/database/pool.ts';
+
+/**
+ * Single source of truth for whether product `p` currently has an available photo.
+ * - `media_files.public_url IS NOT NULL` => available (local/mirrored file)
+ * - non-empty `source_url` with `mirror_status <> 'failed'` => available (external URL; mirroring deferred)
+ * - `mirror_status = 'failed'` without `media_files.public_url` => unavailable
+ */
+export const AVAILABLE_PRODUCT_PHOTO_EXISTS_SQL = sql`
+  EXISTS (
+    SELECT 1
+    FROM product_images pi_ok
+    LEFT JOIN media_files mf_ok ON mf_ok.id = pi_ok.media_file_id
+    WHERE pi_ok.product_id = p.id
+      AND (
+        mf_ok.public_url IS NOT NULL
+        OR (
+          pi_ok.source_url IS NOT NULL
+          AND length(trim(pi_ok.source_url)) > 0
+          AND pi_ok.mirror_status <> 'failed'
+        )
+      )
+  )
+`;
 
 function toInt(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
@@ -149,6 +173,7 @@ export interface ListCatalogProductsRepoParams {
   status: CatalogStatusFilter;
   categoryId?: string;
   tagId?: string;
+  photo?: CatalogPhotoFilter;
   sortBy: CatalogSortBy;
   sortDir: SortDirection;
   page: number;
@@ -163,6 +188,13 @@ export interface ListCatalogProductsRepoResult {
 function buildOrderBySql(sortBy: CatalogSortBy, sortDir: SortDirection): SQL {
   const isDesc = sortDir === 'desc';
   switch (sortBy) {
+    case 'photo_priority':
+      return sql`
+        CASE WHEN COALESCE(bal_agg.total_qty, 0) > 0 THEN 0 ELSE 1 END ASC,
+        COALESCE(abc_agg.abc_rank, 4) ASC,
+        lower(p.name) ASC,
+        p.id ASC
+      `;
     case 'retail_price':
       return isDesc
         ? sql`p.retail_price DESC, lower(p.name) ASC, p.id ASC`
@@ -234,9 +266,45 @@ export async function listCatalogProducts(
     `);
   }
 
+  if (params.photo === 'missing') {
+    conditions.push(sql`NOT (${AVAILABLE_PRODUCT_PHOTO_EXISTS_SQL})`);
+  } else if (params.photo === 'with_photo') {
+    conditions.push(AVAILABLE_PRODUCT_PHOTO_EXISTS_SQL);
+  }
+
   const whereClause =
     conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
   const orderByClause = buildOrderBySql(params.sortBy, params.sortDir);
+  const priorityJoins =
+    params.sortBy === 'photo_priority'
+      ? sql`
+          LEFT JOIN (
+            SELECT ib.product_id, SUM(ib.physical_qty) AS total_qty
+            FROM inventory_balances ib
+            INNER JOIN warehouses w ON w.id = ib.warehouse_id AND w.is_active = TRUE
+            GROUP BY ib.product_id
+          ) bal_agg ON bal_agg.product_id = p.id
+          LEFT JOIN (
+            SELECT
+              aas.product_id,
+              MIN(
+                CASE aas.abc_revenue_class
+                  WHEN 'A' THEN 1
+                  WHEN 'B' THEN 2
+                  WHEN 'C' THEN 3
+                  ELSE 4
+                END
+              ) AS abc_rank
+            FROM analytics_assortment_snapshots aas
+            INNER JOIN analytics_calc_runs acr
+              ON acr.id = aas.calc_run_id
+             AND acr.metric_family = 'abc_xyz'
+             AND acr.status = 'completed'
+             AND acr.is_published = TRUE
+            GROUP BY aas.product_id
+          ) abc_agg ON abc_agg.product_id = p.id
+        `
+      : sql``;
   const offset = (params.page - 1) * params.pageSize;
 
   const [countRes, rowsRes] = await Promise.all([
@@ -284,6 +352,7 @@ export async function listCatalogProducts(
         p.updated_at
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
+      ${priorityJoins}
       ${whereClause}
       ORDER BY ${orderByClause}
       LIMIT ${params.pageSize}

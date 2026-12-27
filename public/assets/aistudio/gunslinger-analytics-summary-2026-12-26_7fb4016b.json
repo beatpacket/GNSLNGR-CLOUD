@@ -1,0 +1,3604 @@
+{
+  "meta": {
+    "schemaVersion": "1.0",
+    "generatedAt": "2026-12-26T15:58:05.185Z",
+    "storeName": "ГАНСЛИНГЕР",
+    "storeTimezone": "Europe/Samara",
+    "currency": "RUB",
+    "piiExcluded": true,
+    "dataHorizon": {
+      "available": true,
+      "data": {
+        "salesMinAt": "2019-07-14 16:10:21+00",
+        "salesMaxAt": "2026-12-17 14:50:55+00",
+        "purchaseReceiptsMinAt": "2019-07-30 12:31:18+00",
+        "purchaseReceiptsMaxAt": "2026-12-17 14:05:10+00",
+        "stockMovementsMinAt": "2019-07-13 14:28:44+00",
+        "stockMovementsMaxAt": "2026-12-17 14:58:20+00"
+      }
+    },
+    "publishedAnalyticsRuns": {
+      "available": true,
+      "data": [
+        {
+          "metricFamily": "abc_xyz",
+          "formulaVersion": "stage2b42_v1",
+          "windowStart": "2025-12-01",
+          "windowEnd": "2026-11-30",
+          "historyDaysAvailable": 365,
+          "completenessPct": 19.11,
+          "reliabilityStatus": "partial_history",
+          "missingCostRowsCount": 1111,
+          "openDiscrepanciesCount": 1161,
+          "publishedAt": "2026-12-19 03:50:42.704669+00"
+        },
+        {
+          "metricFamily": "customer_metrics",
+          "formulaVersion": "stage2b44_v1",
+          "windowStart": "2019-07-14",
+          "windowEnd": "2026-12-17",
+          "historyDaysAvailable": 2714,
+          "completenessPct": 4.2,
+          "reliabilityStatus": "partial_history",
+          "missingCostRowsCount": 0,
+          "openDiscrepanciesCount": 0,
+          "publishedAt": "2026-12-19 03:49:28.329458+00"
+        },
+        {
+          "metricFamily": "daily_sales",
+          "formulaVersion": "stage2b41_v1",
+          "windowStart": "2019-07-13",
+          "windowEnd": "2026-12-18",
+          "historyDaysAvailable": 2706,
+          "completenessPct": 19.4,
+          "reliabilityStatus": "partial_history",
+          "missingCostRowsCount": 40588,
+          "openDiscrepanciesCount": 1161,
+          "publishedAt": "2026-12-18 17:43:59.355133+00"
+        },
+        {
+          "metricFamily": "product_relations",
+          "formulaVersion": "stage2b42_v1",
+          "windowStart": "2019-07-14",
+          "windowEnd": "2026-12-17",
+          "historyDaysAvailable": 2714,
+          "completenessPct": 100,
+          "reliabilityStatus": "partial_history",
+          "missingCostRowsCount": 0,
+          "openDiscrepanciesCount": 1161,
+          "publishedAt": "2026-12-18 18:53:53.078744+00"
+        },
+        {
+          "metricFamily": "stock_forecast",
+          "formulaVersion": "stage2b45_v1",
+          "windowStart": "2019-08-01",
+          "windowEnd": "2026-11-30",
+          "historyDaysAvailable": 0,
+          "completenessPct": null,
+          "reliabilityStatus": "partial_history",
+          "missingCostRowsCount": 0,
+          "openDiscrepanciesCount": 0,
+          "publishedAt": "2026-12-19 04:13:29.169434+00"
+        }
+      ]
+    }
+  },
+  "catalogAndStock": {
+    "available": true,
+    "data": {
+      "summary": {
+        "totalProducts": 6574,
+        "activeSkus": 3886,
+        "activeSimpleSkus": 3886,
+        "activeVariantSkus": 0,
+        "activeParentTemplates": 0,
+        "skusInStock": 1319,
+        "skusZeroStock": 2557,
+        "skusNegativeStock": 10,
+        "totalPositiveQty": 13348,
+        "totalReservedQty": 0,
+        "stockValueCostEst": 11385916.38,
+        "stockValueRetail": 19957437,
+        "inStockSkusWithCost": 1222,
+        "activeCategories": 182,
+        "rootCategories": 19,
+        "activeBrands": 0,
+        "activeWarehouses": 1,
+        "fifoOpenLayers": {
+          "layersCount": 0,
+          "remainingQty": 0,
+          "totalValue": 0
+        }
+      },
+      "byRootCategory": [
+        {
+          "rootCategory": "Пневматика",
+          "skuCount": 1306,
+          "inStockSkuCount": 519,
+          "stockQty": 8005,
+          "stockValueCostEst": 6176028.47,
+          "stockValueRetail": 9721081
+        },
+        {
+          "rootCategory": "Прицелы",
+          "skuCount": 242,
+          "inStockSkuCount": 66,
+          "stockQty": 427,
+          "stockValueCostEst": 978457.1,
+          "stockValueRetail": 1629469
+        },
+        {
+          "rootCategory": "Средства самообороны",
+          "skuCount": 85,
+          "inStockSkuCount": 51,
+          "stockQty": 963,
+          "stockValueCostEst": 623826.4,
+          "stockValueRetail": 1541390
+        },
+        {
+          "rootCategory": "Луки",
+          "skuCount": 495,
+          "inStockSkuCount": 115,
+          "stockQty": 324,
+          "stockValueCostEst": 748844.79,
+          "stockValueRetail": 1310320
+        },
+        {
+          "rootCategory": "КОМИССИОНКА",
+          "skuCount": 34,
+          "inStockSkuCount": 34,
+          "stockQty": 34,
+          "stockValueCostEst": 385205,
+          "stockValueRetail": 1200550
+        },
+        {
+          "rootCategory": "Ножи",
+          "skuCount": 930,
+          "inStockSkuCount": 179,
+          "stockQty": 318,
+          "stockValueCostEst": 611857,
+          "stockValueRetail": 1173090
+        },
+        {
+          "rootCategory": "Арбалеты",
+          "skuCount": 140,
+          "inStockSkuCount": 57,
+          "stockQty": 141,
+          "stockValueCostEst": 627747.44,
+          "stockValueRetail": 998325
+        },
+        {
+          "rootCategory": "Сигнальное оружие (СХП)",
+          "skuCount": 38,
+          "inStockSkuCount": 23,
+          "stockQty": 109,
+          "stockValueCostEst": 513501,
+          "stockValueRetail": 775666
+        },
+        {
+          "rootCategory": "Чехлы, кобуры, рюкзаки",
+          "skuCount": 149,
+          "inStockSkuCount": 69,
+          "stockQty": 211,
+          "stockValueCostEst": 212175.18,
+          "stockValueRetail": 430629
+        },
+        {
+          "rootCategory": "Стрелы",
+          "skuCount": 250,
+          "inStockSkuCount": 121,
+          "stockQty": 2144,
+          "stockValueCostEst": 200909.76,
+          "stockValueRetail": 411883
+        },
+        {
+          "rootCategory": "Сошки, упоры",
+          "skuCount": 16,
+          "inStockSkuCount": 6,
+          "stockQty": 83,
+          "stockValueCostEst": 124852.95,
+          "stockValueRetail": 407790
+        },
+        {
+          "rootCategory": "Мультитулы",
+          "skuCount": 44,
+          "inStockSkuCount": 16,
+          "stockQty": 33,
+          "stockValueCostEst": 70886,
+          "stockValueRetail": 127233
+        },
+        {
+          "rootCategory": "Уход за оружием",
+          "skuCount": 36,
+          "inStockSkuCount": 11,
+          "stockQty": 71,
+          "stockValueCostEst": 24851.36,
+          "stockValueRetail": 62390
+        },
+        {
+          "rootCategory": "Мишени, минитиры",
+          "skuCount": 43,
+          "inStockSkuCount": 14,
+          "stockQty": 359,
+          "stockValueCostEst": 17717.96,
+          "stockValueRetail": 38527
+        },
+        {
+          "rootCategory": "Хронографы",
+          "skuCount": 10,
+          "inStockSkuCount": 5,
+          "stockQty": 7,
+          "stockValueCostEst": 18770,
+          "stockValueRetail": 33490
+        },
+        {
+          "rootCategory": "Боуфишинг",
+          "skuCount": 24,
+          "inStockSkuCount": 11,
+          "stockQty": 15,
+          "stockValueCostEst": 15457.9,
+          "stockValueRetail": 32221
+        },
+        {
+          "rootCategory": "Мерч ГАНСЛИНГЕР",
+          "skuCount": 14,
+          "inStockSkuCount": 5,
+          "stockQty": 72,
+          "stockValueCostEst": 13111.4,
+          "stockValueRetail": 26320
+        },
+        {
+          "rootCategory": "Рогатки",
+          "skuCount": 21,
+          "inStockSkuCount": 11,
+          "stockQty": 25,
+          "stockValueCostEst": 14946.67,
+          "stockValueRetail": 24295
+        },
+        {
+          "rootCategory": "Трубки духовые",
+          "skuCount": 9,
+          "inStockSkuCount": 6,
+          "stockQty": 7,
+          "stockValueCostEst": 6770,
+          "stockValueRetail": 12768
+        }
+      ],
+      "byLeafCategoryTop35": [
+        {
+          "category": "Jaeger Егерь (РОК)",
+          "skuCount": 25,
+          "inStockSkuCount": 2,
+          "stockQty": 12,
+          "stockValueCostEst": 1226666.64,
+          "stockValueRetail": 1572000
+        },
+        {
+          "category": "КОМИССИОНКА",
+          "skuCount": 34,
+          "inStockSkuCount": 34,
+          "stockQty": 34,
+          "stockValueCostEst": 385205,
+          "stockValueRetail": 1200550
+        },
+        {
+          "category": "Dobermann (Россия)",
+          "skuCount": 26,
+          "inStockSkuCount": 10,
+          "stockQty": 14,
+          "stockValueCostEst": 651200,
+          "stockValueRetail": 1011000
+        },
+        {
+          "category": "Компрессоры, баллоны вд, насосы вд, заправочные станции",
+          "skuCount": 59,
+          "inStockSkuCount": 24,
+          "stockQty": 99,
+          "stockValueCostEst": 521858.38,
+          "stockValueRetail": 967040
+        },
+        {
+          "category": "Аксессуары для Jaeger",
+          "skuCount": 58,
+          "inStockSkuCount": 26,
+          "stockQty": 96,
+          "stockValueCostEst": 521684.32,
+          "stockValueRetail": 839820
+        },
+        {
+          "category": "Сигнальное оружие (СХП)",
+          "skuCount": 38,
+          "inStockSkuCount": 23,
+          "stockQty": 109,
+          "stockValueCostEst": 513501,
+          "stockValueRetail": 775666
+        },
+        {
+          "category": "Edgun (Россия)",
+          "skuCount": 21,
+          "inStockSkuCount": 4,
+          "stockQty": 4,
+          "stockValueCostEst": 576500,
+          "stockValueRetail": 700000
+        },
+        {
+          "category": "Баллончики газовые",
+          "skuCount": 30,
+          "inStockSkuCount": 23,
+          "stockQty": 576,
+          "stockValueCostEst": 366589.81,
+          "stockValueRetail": 653910
+        },
+        {
+          "category": "Луки блочные",
+          "skuCount": 42,
+          "inStockSkuCount": 5,
+          "stockQty": 5,
+          "stockValueCostEst": 383799,
+          "stockValueRetail": 639985
+        },
+        {
+          "category": "Арбалеты блочные",
+          "skuCount": 19,
+          "inStockSkuCount": 6,
+          "stockQty": 6,
+          "stockValueCostEst": 331129,
+          "stockValueRetail": 520530
+        },
+        {
+          "category": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "skuCount": 9,
+          "inStockSkuCount": 6,
+          "stockQty": 287,
+          "stockValueCostEst": 79071.84,
+          "stockValueRetail": 519500
+        },
+        {
+          "category": "Borner",
+          "skuCount": 59,
+          "inStockSkuCount": 21,
+          "stockQty": 30,
+          "stockValueCostEst": 342106.57,
+          "stockValueRetail": 484760
+        },
+        {
+          "category": "Пистолеты PCP",
+          "skuCount": 15,
+          "inStockSkuCount": 6,
+          "stockQty": 15,
+          "stockValueCostEst": 325600,
+          "stockValueRetail": 471000
+        },
+        {
+          "category": "Тепловизионные прицелы",
+          "skuCount": 14,
+          "inStockSkuCount": 4,
+          "stockQty": 7,
+          "stockValueCostEst": 314250,
+          "stockValueRetail": 433350
+        },
+        {
+          "category": "Discovery",
+          "skuCount": 40,
+          "inStockSkuCount": 6,
+          "stockQty": 30,
+          "stockValueCostEst": 261759,
+          "stockValueRetail": 422200
+        },
+        {
+          "category": "Kral Arms (Турция)",
+          "skuCount": 10,
+          "inStockSkuCount": 3,
+          "stockQty": 10,
+          "stockValueCostEst": 318150,
+          "stockValueRetail": 417400
+        },
+        {
+          "category": "Сошки, упоры",
+          "skuCount": 16,
+          "inStockSkuCount": 6,
+          "stockQty": 83,
+          "stockValueCostEst": 124852.95,
+          "stockValueRetail": 407790
+        },
+        {
+          "category": "Hatsan (Турция)",
+          "skuCount": 26,
+          "inStockSkuCount": 9,
+          "stockQty": 23,
+          "stockValueCostEst": 268219.38,
+          "stockValueRetail": 398170
+        },
+        {
+          "category": "Крепления, кольца, планки",
+          "skuCount": 80,
+          "inStockSkuCount": 42,
+          "stockQty": 373,
+          "stockValueCostEst": 103002.3,
+          "stockValueRetail": 349759
+        },
+        {
+          "category": "Чехлы",
+          "skuCount": 62,
+          "inStockSkuCount": 38,
+          "stockQty": 144,
+          "stockValueCostEst": 171482.18,
+          "stockValueRetail": 331249
+        },
+        {
+          "category": "Аксессуары для EdGun",
+          "skuCount": 84,
+          "inStockSkuCount": 26,
+          "stockQty": 132,
+          "stockValueCostEst": 175885.64,
+          "stockValueRetail": 312470
+        },
+        {
+          "category": "Borner (США / Тайвань)",
+          "skuCount": 8,
+          "inStockSkuCount": 3,
+          "stockQty": 12,
+          "stockValueCostEst": 201680,
+          "stockValueRetail": 287880
+        },
+        {
+          "category": "Атаман (Россия)",
+          "skuCount": 21,
+          "inStockSkuCount": 2,
+          "stockQty": 2,
+          "stockValueCostEst": 97500,
+          "stockValueRetail": 285100
+        },
+        {
+          "category": "Аксессуары для РСР винтовок",
+          "skuCount": 68,
+          "inStockSkuCount": 44,
+          "stockQty": 5209,
+          "stockValueCostEst": 107334.07,
+          "stockValueRetail": 277060
+        },
+        {
+          "category": "Луки рекурсивные (классические)",
+          "skuCount": 44,
+          "inStockSkuCount": 10,
+          "stockQty": 14,
+          "stockValueCostEst": 155870,
+          "stockValueRetail": 273490
+        },
+        {
+          "category": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "skuCount": 18,
+          "inStockSkuCount": 12,
+          "stockQty": 56,
+          "stockValueCostEst": 144795.25,
+          "stockValueRetail": 267420
+        },
+        {
+          "category": "НОКС (Россия)",
+          "skuCount": 95,
+          "inStockSkuCount": 30,
+          "stockQty": 35,
+          "stockValueCostEst": 121867.6,
+          "stockValueRetail": 224290
+        },
+        {
+          "category": "Калибр 6,35мм",
+          "skuCount": 23,
+          "inStockSkuCount": 12,
+          "stockQty": 106,
+          "stockValueCostEst": 125439.3,
+          "stockValueRetail": 203500
+        },
+        {
+          "category": "ЗИП",
+          "skuCount": 181,
+          "inStockSkuCount": 109,
+          "stockQty": 462,
+          "stockValueCostEst": 81371.26,
+          "stockValueRetail": 196367
+        },
+        {
+          "category": "Арбалеты рекурсивные",
+          "skuCount": 15,
+          "inStockSkuCount": 5,
+          "stockQty": 7,
+          "stockValueCostEst": 126163,
+          "stockValueRetail": 192900
+        },
+        {
+          "category": "Прицелы ночного видения",
+          "skuCount": 15,
+          "inStockSkuCount": 2,
+          "stockQty": 3,
+          "stockValueCostEst": 108400,
+          "stockValueRetail": 153000
+        },
+        {
+          "category": "Пружины газовые",
+          "skuCount": 60,
+          "inStockSkuCount": 27,
+          "stockQty": 97,
+          "stockValueCostEst": 54678.26,
+          "stockValueRetail": 149540
+        },
+        {
+          "category": "Стрелы для лука",
+          "skuCount": 49,
+          "inStockSkuCount": 22,
+          "stockQty": 316,
+          "stockValueCostEst": 85881.42,
+          "stockValueRetail": 149066
+        },
+        {
+          "category": "Комплектующие для стрел",
+          "skuCount": 169,
+          "inStockSkuCount": 82,
+          "stockQty": 1669,
+          "stockValueCostEst": 56374.45,
+          "stockValueRetail": 145832
+        },
+        {
+          "category": "Marttiini (Финляндия)",
+          "skuCount": 17,
+          "inStockSkuCount": 13,
+          "stockQty": 13,
+          "stockValueCostEst": 93828,
+          "stockValueRetail": 145330
+        }
+      ],
+      "byBrandTop25": [
+        {
+          "brand": "Без бренда",
+          "skuCount": 3886,
+          "inStockSkuCount": 1319,
+          "stockQty": 13348,
+          "stockValueRetail": 19957437
+        }
+      ],
+      "byStrategicRole": [
+        {
+          "strategicRole": "standard",
+          "skuCount": 3886
+        }
+      ],
+      "discrepancies": [
+        {
+          "stream": "ledger_reconciliation",
+          "status": "ignored",
+          "severity": "warning",
+          "count": 3
+        },
+        {
+          "stream": "ledger_reconciliation",
+          "status": "open",
+          "severity": "warning",
+          "count": 1158
+        }
+      ]
+    }
+  },
+  "salesAndMargin": {
+    "available": true,
+    "data": {
+      "overall": {
+        "checksCount": 26697,
+        "identifiedChecksCount": 950,
+        "identifiedCustomersCount": 819,
+        "lineItemsCount": 50694,
+        "distinctProductsSold": 5596,
+        "unitsSold": 110517.389,
+        "subtotalAmount": 303153075.52,
+        "discountAmount": 0,
+        "grossRevenue": 303152310.6,
+        "customerReturnsCount": 449,
+        "customerReturnsAmount": 7834842.47,
+        "returnRatePct": 2.58,
+        "supplierReturnsCount": 2,
+        "supplierReturnsAmount": 79025,
+        "netRevenue": 295317468.13,
+        "avgCheck": 11355.29,
+        "costCompletenessChecks": {
+          "full": 5291,
+          "partial": 297,
+          "missing": 21109
+        },
+        "knownCostRevenue": 58809206.9,
+        "knownCogs": 39710932.62,
+        "knownGrossProfit": 19098274.28,
+        "knownMarginPct": 32.47,
+        "costCoveragePct": 19.4
+      },
+      "byChannel": [
+        {
+          "channel": "retail_pos",
+          "checksCount": 26697,
+          "revenue": 303152310.6,
+          "avgCheck": 11355.29
+        }
+      ],
+      "byPaymentMethod": [
+        {
+          "paymentMethod": "cash",
+          "checksCount": 11780,
+          "revenue": 185954136.13
+        },
+        {
+          "paymentMethod": "card",
+          "checksCount": 11434,
+          "revenue": 72126530.66
+        },
+        {
+          "paymentMethod": "sbp",
+          "checksCount": 2111,
+          "revenue": 17680135.28
+        },
+        {
+          "paymentMethod": "mixed",
+          "checksCount": 418,
+          "revenue": 14522589.53
+        },
+        {
+          "paymentMethod": "unknown",
+          "checksCount": 954,
+          "revenue": 12868919
+        }
+      ],
+      "byYear": [
+        {
+          "year": 2019,
+          "checksCount": 927,
+          "grossRevenue": 4034754.58,
+          "discounts": 0,
+          "returnsCount": 33,
+          "returnsAmount": 239795,
+          "netRevenue": 3794959.58,
+          "avgCheck": 4352.49,
+          "fullCostRevenue": 1416278.75,
+          "fullCostCogs": 988630.7,
+          "fullCostMarginPct": 30.2
+        },
+        {
+          "year": 2020,
+          "checksCount": 3038,
+          "grossRevenue": 10573035.7,
+          "discounts": 0,
+          "returnsCount": 60,
+          "returnsAmount": 381708.5,
+          "netRevenue": 10191327.2,
+          "avgCheck": 3480.26,
+          "fullCostRevenue": 2613002.05,
+          "fullCostCogs": 1634426.17,
+          "fullCostMarginPct": 37.45
+        },
+        {
+          "year": 2021,
+          "checksCount": 3809,
+          "grossRevenue": 18879225.95,
+          "discounts": 0,
+          "returnsCount": 73,
+          "returnsAmount": 538473,
+          "netRevenue": 18340752.95,
+          "avgCheck": 4956.48,
+          "fullCostRevenue": 3369068.3,
+          "fullCostCogs": 2120108.06,
+          "fullCostMarginPct": 37.07
+        },
+        {
+          "year": 2022,
+          "checksCount": 3945,
+          "grossRevenue": 36631728.46,
+          "discounts": 0,
+          "returnsCount": 43,
+          "returnsAmount": 343866.3,
+          "netRevenue": 36287862.16,
+          "avgCheck": 9285.61,
+          "fullCostRevenue": 6548166,
+          "fullCostCogs": 4540288.52,
+          "fullCostMarginPct": 30.66
+        },
+        {
+          "year": 2023,
+          "checksCount": 3817,
+          "grossRevenue": 44675638.16,
+          "discounts": 0,
+          "returnsCount": 73,
+          "returnsAmount": 1357890,
+          "netRevenue": 43317748.16,
+          "avgCheck": 11704.39,
+          "fullCostRevenue": 7672009.5,
+          "fullCostCogs": 5413776.82,
+          "fullCostMarginPct": 29.43
+        },
+        {
+          "year": 2024,
+          "checksCount": 3989,
+          "grossRevenue": 51308532.43,
+          "discounts": 0,
+          "returnsCount": 67,
+          "returnsAmount": 1183352,
+          "netRevenue": 50125180.43,
+          "avgCheck": 12862.5,
+          "fullCostRevenue": 7792781.1,
+          "fullCostCogs": 5310027.67,
+          "fullCostMarginPct": 31.86
+        },
+        {
+          "year": 2025,
+          "checksCount": 3780,
+          "grossRevenue": 69106985.8,
+          "discounts": 0,
+          "returnsCount": 54,
+          "returnsAmount": 1901624.67,
+          "netRevenue": 67205361.13,
+          "avgCheck": 18282.27,
+          "fullCostRevenue": 10563290.5,
+          "fullCostCogs": 7249379.61,
+          "fullCostMarginPct": 31.37
+        },
+        {
+          "year": 2026,
+          "checksCount": 3392,
+          "grossRevenue": 67942409.52,
+          "discounts": 0,
+          "returnsCount": 46,
+          "returnsAmount": 1888133,
+          "netRevenue": 66054276.52,
+          "avgCheck": 20030.19,
+          "fullCostRevenue": 10208316.84,
+          "fullCostCogs": 6727839.04,
+          "fullCostMarginPct": 34.09
+        }
+      ],
+      "byMonth": [
+        {
+          "month": "2022-01",
+          "checksCount": 280,
+          "unitsSold": 1407,
+          "grossRevenue": 1393460.9,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 13196,
+          "netRevenue": 1380264.9,
+          "avgCheck": 4976.65,
+          "knownCostRevenue": 309559.9,
+          "knownCogs": 201644.03,
+          "knownGrossProfit": 107915.87,
+          "knownMarginPct": 34.86
+        },
+        {
+          "month": "2022-02",
+          "checksCount": 254,
+          "unitsSold": 935,
+          "grossRevenue": 2591959.2,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 4180,
+          "netRevenue": 2587779.2,
+          "avgCheck": 10204.56,
+          "knownCostRevenue": 390799,
+          "knownCogs": 280018.03,
+          "knownGrossProfit": 110780.97,
+          "knownMarginPct": 28.35
+        },
+        {
+          "month": "2022-03",
+          "checksCount": 343,
+          "unitsSold": 1172,
+          "grossRevenue": 4135220.5,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 17590,
+          "netRevenue": 4117630.5,
+          "avgCheck": 12056.04,
+          "knownCostRevenue": 701614,
+          "knownCogs": 446488.35,
+          "knownGrossProfit": 255125.65,
+          "knownMarginPct": 36.36
+        },
+        {
+          "month": "2022-04",
+          "checksCount": 356,
+          "unitsSold": 1416,
+          "grossRevenue": 2831443,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 1950,
+          "netRevenue": 2829493,
+          "avgCheck": 7953.49,
+          "knownCostRevenue": 341644,
+          "knownCogs": 186681.75,
+          "knownGrossProfit": 154962.25,
+          "knownMarginPct": 45.36
+        },
+        {
+          "month": "2022-05",
+          "checksCount": 373,
+          "unitsSold": 1747,
+          "grossRevenue": 2535670,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 150560,
+          "netRevenue": 2385110,
+          "avgCheck": 6798.04,
+          "knownCostRevenue": 476313,
+          "knownCogs": 340886.52,
+          "knownGrossProfit": 135426.48,
+          "knownMarginPct": 28.43
+        },
+        {
+          "month": "2022-06",
+          "checksCount": 385,
+          "unitsSold": 1394,
+          "grossRevenue": 2463125.9,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 22330,
+          "netRevenue": 2440795.9,
+          "avgCheck": 6397.73,
+          "knownCostRevenue": 411146,
+          "knownCogs": 258657.03,
+          "knownGrossProfit": 152488.97,
+          "knownMarginPct": 37.09
+        },
+        {
+          "month": "2022-07",
+          "checksCount": 335,
+          "unitsSold": 1341,
+          "grossRevenue": 2197184,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 3930,
+          "netRevenue": 2193254,
+          "avgCheck": 6558.76,
+          "knownCostRevenue": 354263,
+          "knownCogs": 224862.16,
+          "knownGrossProfit": 129400.84,
+          "knownMarginPct": 36.53
+        },
+        {
+          "month": "2022-08",
+          "checksCount": 377,
+          "unitsSold": 1538.189,
+          "grossRevenue": 2690944.26,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 52810.3,
+          "netRevenue": 2638133.96,
+          "avgCheck": 7137.78,
+          "knownCostRevenue": 547226.4,
+          "knownCogs": 381642.28,
+          "knownGrossProfit": 165584.12,
+          "knownMarginPct": 30.26
+        },
+        {
+          "month": "2022-09",
+          "checksCount": 310,
+          "unitsSold": 1096,
+          "grossRevenue": 2187262.1,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 2240,
+          "netRevenue": 2185022.1,
+          "avgCheck": 7055.68,
+          "knownCostRevenue": 524734.1,
+          "knownCogs": 335218.26,
+          "knownGrossProfit": 189515.84,
+          "knownMarginPct": 36.12
+        },
+        {
+          "month": "2022-10",
+          "checksCount": 312,
+          "unitsSold": 1292,
+          "grossRevenue": 4394541.1,
+          "discounts": 0,
+          "returnsCount": 1,
+          "returnsAmount": 2500,
+          "netRevenue": 4392041.1,
+          "avgCheck": 14085.07,
+          "knownCostRevenue": 1339036.5,
+          "knownCogs": 1019852.4,
+          "knownGrossProfit": 319184.1,
+          "knownMarginPct": 23.84
+        },
+        {
+          "month": "2022-11",
+          "checksCount": 286,
+          "unitsSold": 1047,
+          "grossRevenue": 4389899.5,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 53190,
+          "netRevenue": 4336709.5,
+          "avgCheck": 15349.3,
+          "knownCostRevenue": 455087,
+          "knownCogs": 258763.58,
+          "knownGrossProfit": 196323.42,
+          "knownMarginPct": 43.14
+        },
+        {
+          "month": "2022-12",
+          "checksCount": 334,
+          "unitsSold": 1323,
+          "grossRevenue": 4821018,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 19390,
+          "netRevenue": 4801628,
+          "avgCheck": 14434.19,
+          "knownCostRevenue": 1589006,
+          "knownCogs": 1198344.86,
+          "knownGrossProfit": 390661.14,
+          "knownMarginPct": 24.59
+        },
+        {
+          "month": "2023-01",
+          "checksCount": 230,
+          "unitsSold": 743,
+          "grossRevenue": 2754547,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 65190,
+          "netRevenue": 2689357,
+          "avgCheck": 11976.29,
+          "knownCostRevenue": 394222,
+          "knownCogs": 271581.6,
+          "knownGrossProfit": 122640.4,
+          "knownMarginPct": 31.11
+        },
+        {
+          "month": "2023-02",
+          "checksCount": 254,
+          "unitsSold": 4053,
+          "grossRevenue": 3386597.8,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 125950,
+          "netRevenue": 3260647.8,
+          "avgCheck": 13333.06,
+          "knownCostRevenue": 1069618,
+          "knownCogs": 836537.47,
+          "knownGrossProfit": 233080.53,
+          "knownMarginPct": 21.79
+        },
+        {
+          "month": "2023-03",
+          "checksCount": 322,
+          "unitsSold": 1083,
+          "grossRevenue": 2970995.9,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 47659,
+          "netRevenue": 2923336.9,
+          "avgCheck": 9226.7,
+          "knownCostRevenue": 609157.6,
+          "knownCogs": 413137.01,
+          "knownGrossProfit": 196020.59,
+          "knownMarginPct": 32.18
+        },
+        {
+          "month": "2023-04",
+          "checksCount": 351,
+          "unitsSold": 1646,
+          "grossRevenue": 3626351.8,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 133180,
+          "netRevenue": 3493171.8,
+          "avgCheck": 10331.49,
+          "knownCostRevenue": 759721.5,
+          "knownCogs": 592266.89,
+          "knownGrossProfit": 167454.61,
+          "knownMarginPct": 22.04
+        },
+        {
+          "month": "2023-05",
+          "checksCount": 370,
+          "unitsSold": 1379,
+          "grossRevenue": 4409635.9,
+          "discounts": 0,
+          "returnsCount": 12,
+          "returnsAmount": 284500,
+          "netRevenue": 4125135.9,
+          "avgCheck": 11917.93,
+          "knownCostRevenue": 750120,
+          "knownCogs": 453701.35,
+          "knownGrossProfit": 296418.65,
+          "knownMarginPct": 39.52
+        },
+        {
+          "month": "2023-06",
+          "checksCount": 371,
+          "unitsSold": 1682,
+          "grossRevenue": 3143604.5,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 32170,
+          "netRevenue": 3111434.5,
+          "avgCheck": 8473.33,
+          "knownCostRevenue": 687370.4,
+          "knownCogs": 510948.4,
+          "knownGrossProfit": 176422,
+          "knownMarginPct": 25.67
+        },
+        {
+          "month": "2023-07",
+          "checksCount": 374,
+          "unitsSold": 1374,
+          "grossRevenue": 3295400.5,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 27731,
+          "netRevenue": 3267669.5,
+          "avgCheck": 8811.23,
+          "knownCostRevenue": 351527,
+          "knownCogs": 198115.5,
+          "knownGrossProfit": 153411.5,
+          "knownMarginPct": 43.64
+        },
+        {
+          "month": "2023-08",
+          "checksCount": 351,
+          "unitsSold": 5321,
+          "grossRevenue": 4792293.1,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 326530,
+          "netRevenue": 4465763.1,
+          "avgCheck": 13653.26,
+          "knownCostRevenue": 460692,
+          "knownCogs": 323887.7,
+          "knownGrossProfit": 136804.3,
+          "knownMarginPct": 29.7
+        },
+        {
+          "month": "2023-09",
+          "checksCount": 369,
+          "unitsSold": 1251,
+          "grossRevenue": 4900973.85,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 5920,
+          "netRevenue": 4895053.85,
+          "avgCheck": 13281.77,
+          "knownCostRevenue": 823812,
+          "knownCogs": 591160.77,
+          "knownGrossProfit": 232651.23,
+          "knownMarginPct": 28.24
+        },
+        {
+          "month": "2023-10",
+          "checksCount": 276,
+          "unitsSold": 879,
+          "grossRevenue": 3276690.94,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 24192,
+          "netRevenue": 3252498.94,
+          "avgCheck": 11872.07,
+          "knownCostRevenue": 571971,
+          "knownCogs": 402284.22,
+          "knownGrossProfit": 169686.78,
+          "knownMarginPct": 29.67
+        },
+        {
+          "month": "2023-11",
+          "checksCount": 265,
+          "unitsSold": 863,
+          "grossRevenue": 4230448.87,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 49078,
+          "netRevenue": 4181370.87,
+          "avgCheck": 15963.96,
+          "knownCostRevenue": 825076,
+          "knownCogs": 602856.6,
+          "knownGrossProfit": 222219.4,
+          "knownMarginPct": 26.93
+        },
+        {
+          "month": "2023-12",
+          "checksCount": 284,
+          "unitsSold": 895,
+          "grossRevenue": 3888098,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 235790,
+          "netRevenue": 3652308,
+          "avgCheck": 13690.49,
+          "knownCostRevenue": 1039046,
+          "knownCogs": 708576.1,
+          "knownGrossProfit": 330469.9,
+          "knownMarginPct": 31.81
+        },
+        {
+          "month": "2024-01",
+          "checksCount": 219,
+          "unitsSold": 661,
+          "grossRevenue": 2277915.55,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 5400,
+          "netRevenue": 2272515.55,
+          "avgCheck": 10401.44,
+          "knownCostRevenue": 974690,
+          "knownCogs": 705440.58,
+          "knownGrossProfit": 269249.42,
+          "knownMarginPct": 27.62
+        },
+        {
+          "month": "2024-02",
+          "checksCount": 288,
+          "unitsSold": 999,
+          "grossRevenue": 4960265.1,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 101360,
+          "netRevenue": 4858905.1,
+          "avgCheck": 17223.14,
+          "knownCostRevenue": 940779.1,
+          "knownCogs": 701294.7,
+          "knownGrossProfit": 239484.4,
+          "knownMarginPct": 25.46
+        },
+        {
+          "month": "2024-03",
+          "checksCount": 324,
+          "unitsSold": 1030,
+          "grossRevenue": 3271448.5,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 48880,
+          "netRevenue": 3222568.5,
+          "avgCheck": 10097.06,
+          "knownCostRevenue": 706341,
+          "knownCogs": 446762.58,
+          "knownGrossProfit": 259578.42,
+          "knownMarginPct": 36.75
+        },
+        {
+          "month": "2024-04",
+          "checksCount": 364,
+          "unitsSold": 1227,
+          "grossRevenue": 4775212.6,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 20080,
+          "netRevenue": 4755132.6,
+          "avgCheck": 13118.72,
+          "knownCostRevenue": 642356,
+          "knownCogs": 420053.43,
+          "knownGrossProfit": 222302.57,
+          "knownMarginPct": 34.61
+        },
+        {
+          "month": "2024-05",
+          "checksCount": 361,
+          "unitsSold": 1511,
+          "grossRevenue": 5091904.18,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 142990,
+          "netRevenue": 4948914.18,
+          "avgCheck": 14105,
+          "knownCostRevenue": 512224,
+          "knownCogs": 337852.56,
+          "knownGrossProfit": 174371.44,
+          "knownMarginPct": 34.04
+        },
+        {
+          "month": "2024-06",
+          "checksCount": 336,
+          "unitsSold": 1294,
+          "grossRevenue": 4116397.6,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 37045,
+          "netRevenue": 4079352.6,
+          "avgCheck": 12251.18,
+          "knownCostRevenue": 669547,
+          "knownCogs": 491441.46,
+          "knownGrossProfit": 178105.54,
+          "knownMarginPct": 26.6
+        },
+        {
+          "month": "2024-07",
+          "checksCount": 364,
+          "unitsSold": 1043,
+          "grossRevenue": 4191544.3,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 424050,
+          "netRevenue": 3767494.3,
+          "avgCheck": 11515.23,
+          "knownCostRevenue": 676573,
+          "knownCogs": 459287.76,
+          "knownGrossProfit": 217285.24,
+          "knownMarginPct": 32.12
+        },
+        {
+          "month": "2024-08",
+          "checksCount": 389,
+          "unitsSold": 3928,
+          "grossRevenue": 4517013,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 23068,
+          "netRevenue": 4493945,
+          "avgCheck": 11611.86,
+          "knownCostRevenue": 637405,
+          "knownCogs": 469103.93,
+          "knownGrossProfit": 168301.07,
+          "knownMarginPct": 26.4
+        },
+        {
+          "month": "2024-09",
+          "checksCount": 347,
+          "unitsSold": 1569,
+          "grossRevenue": 4031905,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 84100,
+          "netRevenue": 3947805,
+          "avgCheck": 11619.32,
+          "knownCostRevenue": 473328,
+          "knownCogs": 253969.14,
+          "knownGrossProfit": 219358.86,
+          "knownMarginPct": 46.34
+        },
+        {
+          "month": "2024-10",
+          "checksCount": 368,
+          "unitsSold": 1123,
+          "grossRevenue": 4033431,
+          "discounts": 0,
+          "returnsCount": 6,
+          "returnsAmount": 16040,
+          "netRevenue": 4017391,
+          "avgCheck": 10960.41,
+          "knownCostRevenue": 741108,
+          "knownCogs": 548462.46,
+          "knownGrossProfit": 192645.54,
+          "knownMarginPct": 25.99
+        },
+        {
+          "month": "2024-11",
+          "checksCount": 302,
+          "unitsSold": 981,
+          "grossRevenue": 4135447.5,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 6220,
+          "netRevenue": 4129227.5,
+          "avgCheck": 13693.53,
+          "knownCostRevenue": 825949,
+          "knownCogs": 563375.18,
+          "knownGrossProfit": 262573.82,
+          "knownMarginPct": 31.79
+        },
+        {
+          "month": "2024-12",
+          "checksCount": 327,
+          "unitsSold": 1168,
+          "grossRevenue": 5906048.1,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 274119,
+          "netRevenue": 5631929.1,
+          "avgCheck": 18061.31,
+          "knownCostRevenue": 1220011,
+          "knownCogs": 807437.09,
+          "knownGrossProfit": 412573.91,
+          "knownMarginPct": 33.82
+        },
+        {
+          "month": "2025-01",
+          "checksCount": 251,
+          "unitsSold": 759,
+          "grossRevenue": 4666040,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 40210,
+          "netRevenue": 4625830,
+          "avgCheck": 18589.8,
+          "knownCostRevenue": 1370655,
+          "knownCogs": 878526.73,
+          "knownGrossProfit": 492128.27,
+          "knownMarginPct": 35.9
+        },
+        {
+          "month": "2025-02",
+          "checksCount": 283,
+          "unitsSold": 1056,
+          "grossRevenue": 4336939,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 16470,
+          "netRevenue": 4320469,
+          "avgCheck": 15324.87,
+          "knownCostRevenue": 742213,
+          "knownCogs": 474142.35,
+          "knownGrossProfit": 268070.65,
+          "knownMarginPct": 36.12
+        },
+        {
+          "month": "2025-03",
+          "checksCount": 334,
+          "unitsSold": 897,
+          "grossRevenue": 7026736,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 496794.67,
+          "netRevenue": 6529941.33,
+          "avgCheck": 21038.13,
+          "knownCostRevenue": 819642,
+          "knownCogs": 463485.64,
+          "knownGrossProfit": 356156.36,
+          "knownMarginPct": 43.45
+        },
+        {
+          "month": "2025-04",
+          "checksCount": 339,
+          "unitsSold": 1092,
+          "grossRevenue": 6226823.85,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 236520,
+          "netRevenue": 5990303.85,
+          "avgCheck": 18368.21,
+          "knownCostRevenue": 1132224.5,
+          "knownCogs": 794204.34,
+          "knownGrossProfit": 338020.16,
+          "knownMarginPct": 29.85
+        },
+        {
+          "month": "2025-05",
+          "checksCount": 402,
+          "unitsSold": 1351,
+          "grossRevenue": 7185864,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 89240,
+          "netRevenue": 7096624,
+          "avgCheck": 17875.28,
+          "knownCostRevenue": 1678593,
+          "knownCogs": 1229624.73,
+          "knownGrossProfit": 448968.27,
+          "knownMarginPct": 26.75
+        },
+        {
+          "month": "2025-06",
+          "checksCount": 343,
+          "unitsSold": 1333,
+          "grossRevenue": 6078582.5,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 95690,
+          "netRevenue": 5982892.5,
+          "avgCheck": 17721.81,
+          "knownCostRevenue": 711112,
+          "knownCogs": 464538.18,
+          "knownGrossProfit": 246573.82,
+          "knownMarginPct": 34.67
+        },
+        {
+          "month": "2025-07",
+          "checksCount": 375,
+          "unitsSold": 1483,
+          "grossRevenue": 4695970,
+          "discounts": 0,
+          "returnsCount": 1,
+          "returnsAmount": 27000,
+          "netRevenue": 4668970,
+          "avgCheck": 12522.59,
+          "knownCostRevenue": 746173.5,
+          "knownCogs": 492730.89,
+          "knownGrossProfit": 253442.61,
+          "knownMarginPct": 33.97
+        },
+        {
+          "month": "2025-08",
+          "checksCount": 299,
+          "unitsSold": 1183,
+          "grossRevenue": 4434891,
+          "discounts": 0,
+          "returnsCount": 1,
+          "returnsAmount": 52850,
+          "netRevenue": 4382041,
+          "avgCheck": 14832.41,
+          "knownCostRevenue": 797790,
+          "knownCogs": 578237.08,
+          "knownGrossProfit": 219552.92,
+          "knownMarginPct": 27.52
+        },
+        {
+          "month": "2025-09",
+          "checksCount": 318,
+          "unitsSold": 904,
+          "grossRevenue": 5433515.7,
+          "discounts": 0,
+          "returnsCount": 6,
+          "returnsAmount": 37826,
+          "netRevenue": 5395689.7,
+          "avgCheck": 17086.53,
+          "knownCostRevenue": 751897,
+          "knownCogs": 506583.56,
+          "knownGrossProfit": 245313.44,
+          "knownMarginPct": 32.63
+        },
+        {
+          "month": "2025-10",
+          "checksCount": 276,
+          "unitsSold": 1308,
+          "grossRevenue": 5719824.75,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 383020,
+          "netRevenue": 5336804.75,
+          "avgCheck": 20724,
+          "knownCostRevenue": 1033911,
+          "knownCogs": 725472.47,
+          "knownGrossProfit": 308438.53,
+          "knownMarginPct": 29.83
+        },
+        {
+          "month": "2025-11",
+          "checksCount": 287,
+          "unitsSold": 1169,
+          "grossRevenue": 5306958,
+          "discounts": 0,
+          "returnsCount": 6,
+          "returnsAmount": 252564,
+          "netRevenue": 5054394,
+          "avgCheck": 18491.14,
+          "knownCostRevenue": 1198137,
+          "knownCogs": 890591.64,
+          "knownGrossProfit": 307545.36,
+          "knownMarginPct": 25.67
+        },
+        {
+          "month": "2025-12",
+          "checksCount": 273,
+          "unitsSold": 751,
+          "grossRevenue": 7994841,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 173440,
+          "netRevenue": 7821401,
+          "avgCheck": 29285.13,
+          "knownCostRevenue": 1135494.5,
+          "knownCogs": 736996.43,
+          "knownGrossProfit": 398498.07,
+          "knownMarginPct": 35.09
+        },
+        {
+          "month": "2026-01",
+          "checksCount": 243,
+          "unitsSold": 723,
+          "grossRevenue": 6299996.23,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 63490,
+          "netRevenue": 6236506.23,
+          "avgCheck": 25925.91,
+          "knownCostRevenue": 1084590,
+          "knownCogs": 729104.79,
+          "knownGrossProfit": 355485.21,
+          "knownMarginPct": 32.78
+        },
+        {
+          "month": "2026-02",
+          "checksCount": 180,
+          "unitsSold": 494,
+          "grossRevenue": 4989400.1,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 8490,
+          "netRevenue": 4980910.1,
+          "avgCheck": 27718.89,
+          "knownCostRevenue": 1213448.1,
+          "knownCogs": 821244.14,
+          "knownGrossProfit": 392203.96,
+          "knownMarginPct": 32.32
+        },
+        {
+          "month": "2026-03",
+          "checksCount": 265,
+          "unitsSold": 957,
+          "grossRevenue": 4760697.19,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 217100,
+          "netRevenue": 4543597.19,
+          "avgCheck": 17964.9,
+          "knownCostRevenue": 1476548.51,
+          "knownCogs": 909981.7,
+          "knownGrossProfit": 566566.81,
+          "knownMarginPct": 38.37
+        },
+        {
+          "month": "2026-04",
+          "checksCount": 303,
+          "unitsSold": 955,
+          "grossRevenue": 5544529.19,
+          "discounts": 0,
+          "returnsCount": 6,
+          "returnsAmount": 342815,
+          "netRevenue": 5201714.19,
+          "avgCheck": 18298.78,
+          "knownCostRevenue": 950941,
+          "knownCogs": 632998.85,
+          "knownGrossProfit": 317942.15,
+          "knownMarginPct": 33.43
+        },
+        {
+          "month": "2026-05",
+          "checksCount": 350,
+          "unitsSold": 1366,
+          "grossRevenue": 6178748.9,
+          "discounts": 0,
+          "returnsCount": 4,
+          "returnsAmount": 604990,
+          "netRevenue": 5573758.9,
+          "avgCheck": 17653.57,
+          "knownCostRevenue": 1353272.71,
+          "knownCogs": 926646.21,
+          "knownGrossProfit": 426626.5,
+          "knownMarginPct": 31.53
+        },
+        {
+          "month": "2026-06",
+          "checksCount": 337,
+          "unitsSold": 897,
+          "grossRevenue": 4428575.5,
+          "discounts": 0,
+          "returnsCount": 8,
+          "returnsAmount": 39849,
+          "netRevenue": 4388726.5,
+          "avgCheck": 13141.17,
+          "knownCostRevenue": 784313.8,
+          "knownCogs": 485427.76,
+          "knownGrossProfit": 298886.04,
+          "knownMarginPct": 38.11
+        },
+        {
+          "month": "2026-07",
+          "checksCount": 328,
+          "unitsSold": 993,
+          "grossRevenue": 5978090.51,
+          "discounts": 0,
+          "returnsCount": 2,
+          "returnsAmount": 21990,
+          "netRevenue": 5956100.51,
+          "avgCheck": 18225.89,
+          "knownCostRevenue": 914049.18,
+          "knownCogs": 591380.95,
+          "knownGrossProfit": 322668.23,
+          "knownMarginPct": 35.3
+        },
+        {
+          "month": "2026-08",
+          "checksCount": 334,
+          "unitsSold": 987,
+          "grossRevenue": 6467391.18,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 119590,
+          "netRevenue": 6347801.18,
+          "avgCheck": 19363.45,
+          "knownCostRevenue": 1065735.41,
+          "knownCogs": 709292.23,
+          "knownGrossProfit": 356443.18,
+          "knownMarginPct": 33.45
+        },
+        {
+          "month": "2026-09",
+          "checksCount": 314,
+          "unitsSold": 739,
+          "grossRevenue": 4786986.6,
+          "discounts": 0,
+          "returnsCount": 7,
+          "returnsAmount": 131870,
+          "netRevenue": 4655116.6,
+          "avgCheck": 15245.18,
+          "knownCostRevenue": 1074764,
+          "knownCogs": 689780.44,
+          "knownGrossProfit": 384983.56,
+          "knownMarginPct": 35.82
+        },
+        {
+          "month": "2026-10",
+          "checksCount": 348,
+          "unitsSold": 914,
+          "grossRevenue": 6916967.23,
+          "discounts": 0,
+          "returnsCount": 5,
+          "returnsAmount": 121870,
+          "netRevenue": 6795097.23,
+          "avgCheck": 19876.34,
+          "knownCostRevenue": 1175158,
+          "knownCogs": 738690.55,
+          "knownGrossProfit": 436467.45,
+          "knownMarginPct": 37.14
+        },
+        {
+          "month": "2026-11",
+          "checksCount": 235,
+          "unitsSold": 745,
+          "grossRevenue": 6968585.58,
+          "discounts": 0,
+          "returnsCount": 3,
+          "returnsAmount": 216079,
+          "netRevenue": 6752506.58,
+          "avgCheck": 29653.56,
+          "knownCostRevenue": 1402505.7,
+          "knownCogs": 945443.18,
+          "knownGrossProfit": 457062.52,
+          "knownMarginPct": 32.59
+        },
+        {
+          "month": "2026-12",
+          "checksCount": 155,
+          "unitsSold": 479,
+          "grossRevenue": 4622441.31,
+          "discounts": 0,
+          "returnsCount": 0,
+          "returnsAmount": 0,
+          "netRevenue": 4622441.31,
+          "avgCheck": 29822.2,
+          "knownCostRevenue": 1282006.49,
+          "knownCogs": 844440.47,
+          "knownGrossProfit": 437566.02,
+          "knownMarginPct": 34.13
+        }
+      ],
+      "byRootCategory": [
+        {
+          "rootCategory": "Пневматика",
+          "checksCount": 11794,
+          "distinctSkusSold": 1101,
+          "unitsSold": 39440,
+          "revenue": 163988560.78,
+          "revenueSharePct": 54.09,
+          "knownCostRevenue": 29105520.7,
+          "knownCogs": 19598068.75,
+          "knownGrossProfit": 9507451.95,
+          "knownMarginPct": 32.67
+        },
+        {
+          "rootCategory": "Без категории",
+          "checksCount": 8595,
+          "distinctSkusSold": 2267,
+          "unitsSold": 27026.2,
+          "revenue": 69289033.66,
+          "revenueSharePct": 22.86,
+          "knownCostRevenue": 14442864.8,
+          "knownCogs": 9902933.32,
+          "knownGrossProfit": 4539931.48,
+          "knownMarginPct": 31.43
+        },
+        {
+          "rootCategory": "Прицелы",
+          "checksCount": 1211,
+          "distinctSkusSold": 211,
+          "unitsSold": 1516,
+          "revenue": 24962634.09,
+          "revenueSharePct": 8.23,
+          "knownCostRevenue": 5650035.71,
+          "knownCogs": 4137095.34,
+          "knownGrossProfit": 1512940.37,
+          "knownMarginPct": 26.78
+        },
+        {
+          "rootCategory": "Средства самообороны",
+          "checksCount": 5414,
+          "distinctSkusSold": 81,
+          "unitsSold": 12499.189,
+          "revenue": 11410264.08,
+          "revenueSharePct": 3.76,
+          "knownCostRevenue": 2488125.38,
+          "knownCogs": 1453194.15,
+          "knownGrossProfit": 1034931.23,
+          "knownMarginPct": 41.59
+        },
+        {
+          "rootCategory": "Луки",
+          "checksCount": 943,
+          "distinctSkusSold": 413,
+          "unitsSold": 1683,
+          "revenue": 8370773.8,
+          "revenueSharePct": 2.76,
+          "knownCostRevenue": 1857894.2,
+          "knownCogs": 1379655.13,
+          "knownGrossProfit": 478239.07,
+          "knownMarginPct": 25.74
+        },
+        {
+          "rootCategory": "Арбалеты",
+          "checksCount": 446,
+          "distinctSkusSold": 116,
+          "unitsSold": 620,
+          "revenue": 6607181.36,
+          "revenueSharePct": 2.18,
+          "knownCostRevenue": 1265120.21,
+          "knownCogs": 819601.89,
+          "knownGrossProfit": 445518.32,
+          "knownMarginPct": 35.22
+        },
+        {
+          "rootCategory": "Ножи",
+          "checksCount": 1868,
+          "distinctSkusSold": 828,
+          "unitsSold": 2164,
+          "revenue": 6342973.89,
+          "revenueSharePct": 2.09,
+          "knownCostRevenue": 1383682,
+          "knownCogs": 784925.81,
+          "knownGrossProfit": 598756.19,
+          "knownMarginPct": 43.27
+        },
+        {
+          "rootCategory": "Сигнальное оружие (СХП)",
+          "checksCount": 356,
+          "distinctSkusSold": 34,
+          "unitsSold": 6944,
+          "revenue": 3996854,
+          "revenueSharePct": 1.32,
+          "knownCostRevenue": 726312,
+          "knownCogs": 521664.48,
+          "knownGrossProfit": 204647.52,
+          "knownMarginPct": 28.18
+        },
+        {
+          "rootCategory": "Стрелы",
+          "checksCount": 1470,
+          "distinctSkusSold": 227,
+          "unitsSold": 9909,
+          "revenue": 2611233.37,
+          "revenueSharePct": 0.86,
+          "knownCostRevenue": 635266.4,
+          "knownCogs": 379822.12,
+          "knownGrossProfit": 255444.28,
+          "knownMarginPct": 40.21
+        },
+        {
+          "rootCategory": "Чехлы, кобуры, рюкзаки",
+          "checksCount": 871,
+          "distinctSkusSold": 121,
+          "unitsSold": 957,
+          "revenue": 2338599.34,
+          "revenueSharePct": 0.77,
+          "knownCostRevenue": 457820.6,
+          "knownCogs": 269782.29,
+          "knownGrossProfit": 188038.31,
+          "knownMarginPct": 41.07
+        },
+        {
+          "rootCategory": "Сошки, упоры",
+          "checksCount": 201,
+          "distinctSkusSold": 14,
+          "unitsSold": 210,
+          "revenue": 886993.3,
+          "revenueSharePct": 0.29,
+          "knownCostRevenue": 195311,
+          "knownCogs": 98324.74,
+          "knownGrossProfit": 96986.26,
+          "knownMarginPct": 49.66
+        },
+        {
+          "rootCategory": "Мишени, минитиры",
+          "checksCount": 834,
+          "distinctSkusSold": 41,
+          "unitsSold": 6563,
+          "revenue": 839803.25,
+          "revenueSharePct": 0.28,
+          "knownCostRevenue": 188615.1,
+          "knownCogs": 93476.92,
+          "knownGrossProfit": 95138.18,
+          "knownMarginPct": 50.44
+        },
+        {
+          "rootCategory": "Хронографы",
+          "checksCount": 54,
+          "distinctSkusSold": 8,
+          "unitsSold": 56,
+          "revenue": 370011,
+          "revenueSharePct": 0.12,
+          "knownCostRevenue": 92640,
+          "knownCogs": 67625,
+          "knownGrossProfit": 25015,
+          "knownMarginPct": 27
+        },
+        {
+          "rootCategory": "Боуфишинг",
+          "checksCount": 75,
+          "distinctSkusSold": 23,
+          "unitsSold": 146,
+          "revenue": 273198.2,
+          "revenueSharePct": 0.09,
+          "knownCostRevenue": 27611,
+          "knownCogs": 16128.05,
+          "knownGrossProfit": 11482.95,
+          "knownMarginPct": 41.59
+        },
+        {
+          "rootCategory": "Мультитулы",
+          "checksCount": 71,
+          "distinctSkusSold": 34,
+          "unitsSold": 75,
+          "revenue": 259912.2,
+          "revenueSharePct": 0.09,
+          "knownCostRevenue": 74536,
+          "knownCogs": 43603.13,
+          "knownGrossProfit": 30932.87,
+          "knownMarginPct": 41.5
+        },
+        {
+          "rootCategory": "КОМИССИОНКА",
+          "checksCount": 7,
+          "distinctSkusSold": 4,
+          "unitsSold": 7,
+          "revenue": 194708.4,
+          "revenueSharePct": 0.06,
+          "knownCostRevenue": 142112.8,
+          "knownCogs": 100500,
+          "knownGrossProfit": 41612.8,
+          "knownMarginPct": 29.28
+        },
+        {
+          "rootCategory": "Уход за оружием",
+          "checksCount": 353,
+          "distinctSkusSold": 34,
+          "unitsSold": 442,
+          "revenue": 174333.9,
+          "revenueSharePct": 0.06,
+          "knownCostRevenue": 37786,
+          "knownCogs": 19620.35,
+          "knownGrossProfit": 18165.65,
+          "knownMarginPct": 48.08
+        },
+        {
+          "rootCategory": "Рогатки",
+          "checksCount": 150,
+          "distinctSkusSold": 20,
+          "unitsSold": 187,
+          "revenue": 159067.5,
+          "revenueSharePct": 0.05,
+          "knownCostRevenue": 25953,
+          "knownCogs": 16019.75,
+          "knownGrossProfit": 9933.25,
+          "knownMarginPct": 38.27
+        },
+        {
+          "rootCategory": "Мерч ГАНСЛИНГЕР",
+          "checksCount": 24,
+          "distinctSkusSold": 10,
+          "unitsSold": 39,
+          "revenue": 45912,
+          "revenueSharePct": 0.02,
+          "knownCostRevenue": 9781,
+          "knownCogs": 7561.4,
+          "knownGrossProfit": 2219.6,
+          "knownMarginPct": 22.69
+        },
+        {
+          "rootCategory": "Трубки духовые",
+          "checksCount": 24,
+          "distinctSkusSold": 9,
+          "unitsSold": 34,
+          "revenue": 31027.4,
+          "revenueSharePct": 0.01,
+          "knownCostRevenue": 2219,
+          "knownCogs": 1330,
+          "knownGrossProfit": 889,
+          "knownMarginPct": 40.06
+        }
+      ],
+      "byLeafCategoryTop35": [
+        {
+          "category": "Без категории",
+          "checksCount": 8595,
+          "distinctSkusSold": 2267,
+          "unitsSold": 27026.2,
+          "revenue": 69289033.66,
+          "revenueSharePct": 22.86,
+          "knownCostRevenue": 14442864.8,
+          "knownCogs": 9902933.32,
+          "knownGrossProfit": 4539931.48,
+          "knownMarginPct": 31.43
+        },
+        {
+          "category": "Jaeger Егерь (РОК)",
+          "checksCount": 351,
+          "distinctSkusSold": 20,
+          "unitsSold": 359,
+          "revenue": 42646852.83,
+          "revenueSharePct": 14.07,
+          "knownCostRevenue": 7416988.4,
+          "knownCogs": 5898564.81,
+          "knownGrossProfit": 1518423.59,
+          "knownMarginPct": 20.47
+        },
+        {
+          "category": "Edgun (Россия)",
+          "checksCount": 275,
+          "distinctSkusSold": 17,
+          "unitsSold": 278,
+          "revenue": 37935515.68,
+          "revenueSharePct": 12.51,
+          "knownCostRevenue": 6787890,
+          "knownCogs": 5734000,
+          "knownGrossProfit": 1053890,
+          "knownMarginPct": 15.53
+        },
+        {
+          "category": "Компрессоры, баллоны вд, насосы вд, заправочные станции",
+          "checksCount": 1139,
+          "distinctSkusSold": 53,
+          "unitsSold": 1611,
+          "revenue": 22394153.09,
+          "revenueSharePct": 7.39,
+          "knownCostRevenue": 4288462.56,
+          "knownCogs": 2875163.43,
+          "knownGrossProfit": 1413299.13,
+          "knownMarginPct": 32.96
+        },
+        {
+          "category": "Аксессуары для РСР винтовок",
+          "checksCount": 3169,
+          "distinctSkusSold": 50,
+          "unitsSold": 9969,
+          "revenue": 13981211.3,
+          "revenueSharePct": 4.61,
+          "knownCostRevenue": 2901050.6,
+          "knownCogs": 60508.62,
+          "knownGrossProfit": 2840541.98,
+          "knownMarginPct": 97.91
+        },
+        {
+          "category": "Тепловизионные прицелы",
+          "checksCount": 72,
+          "distinctSkusSold": 12,
+          "unitsSold": 79,
+          "revenue": 7796803.6,
+          "revenueSharePct": 2.57,
+          "knownCostRevenue": 1774360,
+          "knownCogs": 1382500,
+          "knownGrossProfit": 391860,
+          "knownMarginPct": 22.08
+        },
+        {
+          "category": "Аксессуары для EdGun",
+          "checksCount": 471,
+          "distinctSkusSold": 77,
+          "unitsSold": 1137,
+          "revenue": 6519237.5,
+          "revenueSharePct": 2.15,
+          "knownCostRevenue": 868990,
+          "knownCogs": 625843.7,
+          "knownGrossProfit": 243146.3,
+          "knownMarginPct": 27.98
+        },
+        {
+          "category": "Discovery",
+          "checksCount": 357,
+          "distinctSkusSold": 40,
+          "unitsSold": 361,
+          "revenue": 6466173.48,
+          "revenueSharePct": 2.13,
+          "knownCostRevenue": 1250637,
+          "knownCogs": 812363.46,
+          "knownGrossProfit": 438273.54,
+          "knownMarginPct": 35.04
+        },
+        {
+          "category": "Прицелы ночного видения",
+          "checksCount": 72,
+          "distinctSkusSold": 13,
+          "unitsSold": 73,
+          "revenue": 6142585,
+          "revenueSharePct": 2.03,
+          "knownCostRevenue": 1570470,
+          "knownCogs": 1254666.67,
+          "knownGrossProfit": 315803.33,
+          "knownMarginPct": 20.11
+        },
+        {
+          "category": "Полнотелые пули ГАНСЛИНГЕР",
+          "checksCount": 1341,
+          "distinctSkusSold": 11,
+          "unitsSold": 2873,
+          "revenue": 4942598.86,
+          "revenueSharePct": 1.63,
+          "knownCostRevenue": 883241.58,
+          "knownCogs": 461747.58,
+          "knownGrossProfit": 421494,
+          "knownMarginPct": 47.72
+        },
+        {
+          "category": "Hatsan (Турция)",
+          "checksCount": 367,
+          "distinctSkusSold": 22,
+          "unitsSold": 378,
+          "revenue": 4868250.7,
+          "revenueSharePct": 1.61,
+          "knownCostRevenue": 712120,
+          "knownCogs": 506970.31,
+          "knownGrossProfit": 205149.69,
+          "knownMarginPct": 28.81
+        },
+        {
+          "category": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "checksCount": 839,
+          "distinctSkusSold": 17,
+          "unitsSold": 888,
+          "revenue": 4352502.16,
+          "revenueSharePct": 1.44,
+          "knownCostRevenue": 1026325.58,
+          "knownCogs": 701794.17,
+          "knownGrossProfit": 324531.41,
+          "knownMarginPct": 31.62
+        },
+        {
+          "category": "Сигнальное оружие (СХП)",
+          "checksCount": 356,
+          "distinctSkusSold": 34,
+          "unitsSold": 6944,
+          "revenue": 3996854,
+          "revenueSharePct": 1.32,
+          "knownCostRevenue": 726312,
+          "knownCogs": 521664.48,
+          "knownGrossProfit": 204647.52,
+          "knownMarginPct": 28.18
+        },
+        {
+          "category": "Баллончики газовые",
+          "checksCount": 3500,
+          "distinctSkusSold": 30,
+          "unitsSold": 4920,
+          "revenue": 3651840,
+          "revenueSharePct": 1.2,
+          "knownCostRevenue": 746799.4,
+          "knownCogs": 405970.81,
+          "knownGrossProfit": 340828.59,
+          "knownMarginPct": 45.64
+        },
+        {
+          "category": "Dobermann (Россия)",
+          "checksCount": 48,
+          "distinctSkusSold": 19,
+          "unitsSold": 49,
+          "revenue": 3507830,
+          "revenueSharePct": 1.16,
+          "knownCostRevenue": 461000,
+          "knownCogs": 337600,
+          "knownGrossProfit": 123400,
+          "knownMarginPct": 26.77
+        },
+        {
+          "category": "Арбалеты блочные",
+          "checksCount": 87,
+          "distinctSkusSold": 18,
+          "unitsSold": 88,
+          "revenue": 3469919.42,
+          "revenueSharePct": 1.14,
+          "knownCostRevenue": 549604.42,
+          "knownCogs": 373241.58,
+          "knownGrossProfit": 176362.84,
+          "knownMarginPct": 32.09
+        },
+        {
+          "category": "Прицелы и скопы",
+          "checksCount": 55,
+          "distinctSkusSold": 21,
+          "unitsSold": 63,
+          "revenue": 2996848,
+          "revenueSharePct": 0.99,
+          "knownCostRevenue": 912581,
+          "knownCogs": 771606,
+          "knownGrossProfit": 140975,
+          "knownMarginPct": 15.45
+        },
+        {
+          "category": "Аксессуары для Jaeger",
+          "checksCount": 529,
+          "distinctSkusSold": 53,
+          "unitsSold": 721,
+          "revenue": 2859594.2,
+          "revenueSharePct": 0.94,
+          "knownCostRevenue": 501350,
+          "knownCogs": 326195.02,
+          "knownGrossProfit": 175154.98,
+          "knownMarginPct": 34.94
+        },
+        {
+          "category": "Атаман (Россия)",
+          "checksCount": 16,
+          "distinctSkusSold": 7,
+          "unitsSold": 17,
+          "revenue": 2441421.01,
+          "revenueSharePct": 0.81,
+          "knownCostRevenue": 545101.01,
+          "knownCogs": 411150,
+          "knownGrossProfit": 133951.01,
+          "knownMarginPct": 24.57
+        },
+        {
+          "category": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "checksCount": 1485,
+          "distinctSkusSold": 8,
+          "unitsSold": 5743.189,
+          "revenue": 2293462.13,
+          "revenueSharePct": 0.76,
+          "knownCostRevenue": 500425.4,
+          "knownCogs": 283270.73,
+          "knownGrossProfit": 217154.67,
+          "knownMarginPct": 43.39
+        },
+        {
+          "category": "Калибр 6,35мм",
+          "checksCount": 953,
+          "distinctSkusSold": 22,
+          "unitsSold": 1378,
+          "revenue": 2271860.1,
+          "revenueSharePct": 0.75,
+          "knownCostRevenue": 440595.4,
+          "knownCogs": 285043.04,
+          "knownGrossProfit": 155552.36,
+          "knownMarginPct": 35.31
+        },
+        {
+          "category": "Borner",
+          "checksCount": 207,
+          "distinctSkusSold": 52,
+          "unitsSold": 221,
+          "revenue": 2206609.53,
+          "revenueSharePct": 0.73,
+          "knownCostRevenue": 334415.5,
+          "knownCogs": 232408.35,
+          "knownGrossProfit": 102007.15,
+          "knownMarginPct": 30.5
+        },
+        {
+          "category": "Луки блочные",
+          "checksCount": 56,
+          "distinctSkusSold": 28,
+          "unitsSold": 57,
+          "revenue": 2122891,
+          "revenueSharePct": 0.7,
+          "knownCostRevenue": 227481,
+          "knownCogs": 160290,
+          "knownGrossProfit": 67191,
+          "knownMarginPct": 29.54
+        },
+        {
+          "category": "Арбалеты рекурсивные",
+          "checksCount": 86,
+          "distinctSkusSold": 15,
+          "unitsSold": 87,
+          "revenue": 1847866.16,
+          "revenueSharePct": 0.61,
+          "knownCostRevenue": 417826,
+          "knownCogs": 270154,
+          "knownGrossProfit": 147672,
+          "knownMarginPct": 35.34
+        },
+        {
+          "category": "Чехлы",
+          "checksCount": 535,
+          "distinctSkusSold": 51,
+          "unitsSold": 584,
+          "revenue": 1747540.94,
+          "revenueSharePct": 0.58,
+          "knownCostRevenue": 328197.6,
+          "knownCogs": 204328,
+          "knownGrossProfit": 123869.6,
+          "knownMarginPct": 37.74
+        },
+        {
+          "category": "Пистолеты PCP",
+          "checksCount": 37,
+          "distinctSkusSold": 12,
+          "unitsSold": 44,
+          "revenue": 1727870,
+          "revenueSharePct": 0.57,
+          "knownCostRevenue": 206100,
+          "knownCogs": 157551,
+          "knownGrossProfit": 48549,
+          "knownMarginPct": 23.56
+        },
+        {
+          "category": "Стрелы для лука",
+          "checksCount": 569,
+          "distinctSkusSold": 47,
+          "unitsSold": 2999,
+          "revenue": 1291862.45,
+          "revenueSharePct": 0.43,
+          "knownCostRevenue": 375425.5,
+          "knownCogs": 244815.81,
+          "knownGrossProfit": 130609.69,
+          "knownMarginPct": 34.79
+        },
+        {
+          "category": "Baikal (Ижевск)",
+          "checksCount": 94,
+          "distinctSkusSold": 10,
+          "unitsSold": 96,
+          "revenue": 1281977.3,
+          "revenueSharePct": 0.42,
+          "knownCostRevenue": 253280,
+          "knownCogs": 180608.08,
+          "knownGrossProfit": 72671.92,
+          "knownMarginPct": 28.69
+        },
+        {
+          "category": "Разное",
+          "checksCount": 81,
+          "distinctSkusSold": 19,
+          "unitsSold": 81,
+          "revenue": 1237815.01,
+          "revenueSharePct": 0.41,
+          "knownCostRevenue": 382355.01,
+          "knownCogs": 276759.3,
+          "knownGrossProfit": 105595.71,
+          "knownMarginPct": 27.62
+        },
+        {
+          "category": "Калибр 4,5мм",
+          "checksCount": 1915,
+          "distinctSkusSold": 50,
+          "unitsSold": 2373,
+          "revenue": 1219597.85,
+          "revenueSharePct": 0.4,
+          "knownCostRevenue": 231355,
+          "knownCogs": 126922.89,
+          "knownGrossProfit": 104432.11,
+          "knownMarginPct": 45.14
+        },
+        {
+          "category": "Gletcher",
+          "checksCount": 104,
+          "distinctSkusSold": 30,
+          "unitsSold": 105,
+          "revenue": 1196706.5,
+          "revenueSharePct": 0.39,
+          "knownCostRevenue": 212891,
+          "knownCogs": 142967.25,
+          "knownGrossProfit": 69923.75,
+          "knownMarginPct": 32.84
+        },
+        {
+          "category": "Прочие",
+          "checksCount": 354,
+          "distinctSkusSold": 133,
+          "unitsSold": 398,
+          "revenue": 1088442.85,
+          "revenueSharePct": 0.36,
+          "knownCostRevenue": 225666.5,
+          "knownCogs": 112905.96,
+          "knownGrossProfit": 112760.54,
+          "knownMarginPct": 49.97
+        },
+        {
+          "category": "Gamo (Испания)",
+          "checksCount": 51,
+          "distinctSkusSold": 12,
+          "unitsSold": 51,
+          "revenue": 1068966,
+          "revenueSharePct": 0.35,
+          "knownCostRevenue": 218700,
+          "knownCogs": 163319.33,
+          "knownGrossProfit": 55380.67,
+          "knownMarginPct": 25.32
+        },
+        {
+          "category": "Marcool",
+          "checksCount": 46,
+          "distinctSkusSold": 7,
+          "unitsSold": 46,
+          "revenue": 1014280,
+          "revenueSharePct": 0.33,
+          "knownCostRevenue": 108180,
+          "knownCogs": 78400,
+          "knownGrossProfit": 29780,
+          "knownMarginPct": 27.53
+        },
+        {
+          "category": "Пружины газовые",
+          "checksCount": 618,
+          "distinctSkusSold": 52,
+          "unitsSold": 625,
+          "revenue": 966222.8,
+          "revenueSharePct": 0.32,
+          "knownCostRevenue": 168187.5,
+          "knownCogs": 68140.56,
+          "knownGrossProfit": 100046.94,
+          "knownMarginPct": 59.49
+        }
+      ],
+      "byDayOfWeek": [
+        {
+          "isoDayOfWeek": 1,
+          "checksCount": 3644,
+          "revenue": 43866164,
+          "avgCheck": 12037.92
+        },
+        {
+          "isoDayOfWeek": 2,
+          "checksCount": 3795,
+          "revenue": 46458811.05,
+          "avgCheck": 12242.11
+        },
+        {
+          "isoDayOfWeek": 3,
+          "checksCount": 3842,
+          "revenue": 45233326.66,
+          "avgCheck": 11773.38
+        },
+        {
+          "isoDayOfWeek": 4,
+          "checksCount": 3920,
+          "revenue": 47526424.11,
+          "avgCheck": 12124.09
+        },
+        {
+          "isoDayOfWeek": 5,
+          "checksCount": 4186,
+          "revenue": 46686400.54,
+          "avgCheck": 11152.99
+        },
+        {
+          "isoDayOfWeek": 6,
+          "checksCount": 4029,
+          "revenue": 41762853.65,
+          "avgCheck": 10365.56
+        },
+        {
+          "isoDayOfWeek": 7,
+          "checksCount": 3281,
+          "revenue": 31618330.59,
+          "avgCheck": 9636.8
+        }
+      ]
+    }
+  },
+  "assortmentAbcXyzAndHealth": {
+    "available": true,
+    "data": {
+      "publishedRun": {
+        "formulaVersion": "stage2b42_v1",
+        "windowStart": "2025-12-01",
+        "windowEnd": "2026-11-30",
+        "historyDaysAvailable": 365,
+        "reliabilityStatus": "partial_history",
+        "publishedAt": "2026-12-19 03:50:42.704669+00"
+      },
+      "totals": {
+        "analyzedSkus": 4007,
+        "netRevenue": 64571210.21,
+        "netQty": 9617,
+        "knownCostRevenue": 12538550.91,
+        "knownCogs": 8916833.23,
+        "knownGrossProfit": 3621717.68,
+        "estimatedCogsByPurchase": 43956697.22,
+        "estimatedGrossProfitByPurchase": 17040158.99,
+        "stockValuePurchase": 11824357.89,
+        "stockValueRetail": 20149232,
+        "avgTurnoverDays": 557.1,
+        "medianTurnoverDays": 185.1,
+        "avgDaysOfStockLeft": 510.6,
+        "avgInStockRatio": 0.3306,
+        "totalOosDays": 928995,
+        "avgFactualMarginPct": 45.28,
+        "avgEstimatedMarginPct": 44.41,
+        "avgGmroiFactual": 3.11,
+        "avgGmroiEstimated": 2.49
+      },
+      "abcRevenue": [
+        {
+          "class": "A",
+          "skuCount": 141,
+          "skuSharePct": 3.52,
+          "netRevenue": 51674314.05,
+          "revenueSharePct": 80.03,
+          "netQty": 2906,
+          "knownGrossProfit": 2649270.94,
+          "stockValuePurchase": 3855376.52,
+          "stockValueRetail": 5785290
+        },
+        {
+          "class": "B",
+          "skuCount": 262,
+          "skuSharePct": 6.54,
+          "netRevenue": 9683105.82,
+          "revenueSharePct": 15,
+          "netQty": 3599,
+          "knownGrossProfit": 720448.22,
+          "stockValuePurchase": 2020631.5,
+          "stockValueRetail": 3212140
+        },
+        {
+          "class": "C",
+          "skuCount": 810,
+          "skuSharePct": 20.21,
+          "netRevenue": 3213790.34,
+          "revenueSharePct": 4.98,
+          "netQty": 3110,
+          "knownGrossProfit": 252998.52,
+          "stockValuePurchase": 1206574.48,
+          "stockValueRetail": 2508315
+        },
+        {
+          "class": "unclassified",
+          "skuCount": 2794,
+          "skuSharePct": 69.73,
+          "netRevenue": 0,
+          "revenueSharePct": 0,
+          "netQty": 2,
+          "knownGrossProfit": -1000,
+          "stockValuePurchase": 4741775.39,
+          "stockValueRetail": 8643487
+        }
+      ],
+      "abcProfit": [
+        {
+          "class": "A",
+          "skuCount": 34,
+          "netRevenue": 966666.14,
+          "knownGrossProfit": 311834.23
+        },
+        {
+          "class": "B",
+          "skuCount": 36,
+          "netRevenue": 124331,
+          "knownGrossProfit": 58332.39
+        },
+        {
+          "class": "C",
+          "skuCount": 38,
+          "netRevenue": 40568.5,
+          "knownGrossProfit": 18928.72
+        },
+        {
+          "class": "unclassified",
+          "skuCount": 3899,
+          "netRevenue": 63439644.57,
+          "knownGrossProfit": 3232622.34
+        }
+      ],
+      "xyz": [
+        {
+          "class": "X",
+          "skuCount": 14,
+          "netRevenue": 4075857.39,
+          "avgCvOosAdjusted": 0.5364
+        },
+        {
+          "class": "Y",
+          "skuCount": 69,
+          "netRevenue": 8950751.77,
+          "avgCvOosAdjusted": 0.9089
+        },
+        {
+          "class": "Z",
+          "skuCount": 110,
+          "netRevenue": 4049605.97,
+          "avgCvOosAdjusted": 1.5999
+        },
+        {
+          "class": "unclassified",
+          "skuCount": 3814,
+          "netRevenue": 47494995.08,
+          "avgCvOosAdjusted": null
+        }
+      ],
+      "abcXyzMatrix": [
+        {
+          "cell": "--",
+          "skuCount": 2794,
+          "netRevenue": 0,
+          "revenueSharePct": 0,
+          "stockValuePurchase": 4741775.39,
+          "stockValueRetail": 8643487
+        },
+        {
+          "cell": "A-",
+          "skuCount": 103,
+          "netRevenue": 37217704.02,
+          "revenueSharePct": 57.64,
+          "stockValuePurchase": 1599198.92,
+          "stockValueRetail": 2437330
+        },
+        {
+          "cell": "AX",
+          "skuCount": 8,
+          "netRevenue": 3805828.39,
+          "revenueSharePct": 5.89,
+          "stockValuePurchase": 449817.6,
+          "stockValueRetail": 659350
+        },
+        {
+          "cell": "AY",
+          "skuCount": 19,
+          "netRevenue": 7704870.62,
+          "revenueSharePct": 11.93,
+          "stockValuePurchase": 1363290,
+          "stockValueRetail": 1985960
+        },
+        {
+          "cell": "AZ",
+          "skuCount": 11,
+          "netRevenue": 2945911.02,
+          "revenueSharePct": 4.56,
+          "stockValuePurchase": 443070,
+          "stockValueRetail": 702650
+        },
+        {
+          "cell": "B-",
+          "skuCount": 203,
+          "netRevenue": 7628587.92,
+          "revenueSharePct": 11.81,
+          "stockValuePurchase": 1565094.3,
+          "stockValueRetail": 2421088
+        },
+        {
+          "cell": "BX",
+          "skuCount": 5,
+          "netRevenue": 261279,
+          "revenueSharePct": 0.4,
+          "stockValuePurchase": 54577.2,
+          "stockValueRetail": 109105
+        },
+        {
+          "cell": "BY",
+          "skuCount": 27,
+          "netRevenue": 1065291.95,
+          "revenueSharePct": 1.65,
+          "stockValuePurchase": 186514,
+          "stockValueRetail": 346327
+        },
+        {
+          "cell": "BZ",
+          "skuCount": 27,
+          "netRevenue": 727946.95,
+          "revenueSharePct": 1.13,
+          "stockValuePurchase": 214446,
+          "stockValueRetail": 335620
+        },
+        {
+          "cell": "C-",
+          "skuCount": 714,
+          "netRevenue": 2648703.14,
+          "revenueSharePct": 4.1,
+          "stockValuePurchase": 929893.39,
+          "stockValueRetail": 1895960
+        },
+        {
+          "cell": "CX",
+          "skuCount": 1,
+          "netRevenue": 8750,
+          "revenueSharePct": 0.01,
+          "stockValuePurchase": 770,
+          "stockValueRetail": 2450
+        },
+        {
+          "cell": "CY",
+          "skuCount": 23,
+          "netRevenue": 180589.2,
+          "revenueSharePct": 0.28,
+          "stockValuePurchase": 88847,
+          "stockValueRetail": 173775
+        },
+        {
+          "cell": "CZ",
+          "skuCount": 72,
+          "netRevenue": 375748,
+          "revenueSharePct": 0.58,
+          "stockValuePurchase": 187064.09,
+          "stockValueRetail": 436130
+        }
+      ],
+      "demandPatterns": [
+        {
+          "pattern": "no_sales",
+          "skuCount": 2790,
+          "netRevenue": 0,
+          "stockValuePurchase": 4736275.39
+        },
+        {
+          "pattern": "ultra_rare",
+          "skuCount": 675,
+          "netRevenue": 11370733.32,
+          "stockValuePurchase": 1334855.94
+        },
+        {
+          "pattern": "intermittent",
+          "skuCount": 454,
+          "netRevenue": 35412539.17,
+          "stockValuePurchase": 3945600.24
+        },
+        {
+          "pattern": "smooth",
+          "skuCount": 46,
+          "netRevenue": 13699852.79,
+          "stockValuePurchase": 1491728.52
+        },
+        {
+          "pattern": "lumpy",
+          "skuCount": 31,
+          "netRevenue": 3188630.55,
+          "stockValuePurchase": 224627
+        },
+        {
+          "pattern": "erratic",
+          "skuCount": 11,
+          "netRevenue": 899454.38,
+          "stockValuePurchase": 91270.8
+        }
+      ],
+      "demandSegments": [
+        {
+          "segment": "S0",
+          "skuCount": 2790,
+          "netRevenue": 0
+        },
+        {
+          "segment": "S1",
+          "skuCount": 675,
+          "netRevenue": 11370733.32
+        },
+        {
+          "segment": "S2",
+          "skuCount": 57,
+          "netRevenue": 14599307.17
+        },
+        {
+          "segment": "S3",
+          "skuCount": 454,
+          "netRevenue": 35412539.17
+        },
+        {
+          "segment": "S4",
+          "skuCount": 31,
+          "netRevenue": 3188630.55
+        }
+      ],
+      "stockHealth": [
+        {
+          "status": "optimal",
+          "skuCount": 2326,
+          "physicalQty": 2196,
+          "netRevenue": 16474432.4,
+          "stockValuePurchase": 5748347.33,
+          "stockValueSharePct": 48.61,
+          "stockValueRetail": 8495340
+        },
+        {
+          "status": "slow_moving",
+          "skuCount": 423,
+          "physicalQty": 2424,
+          "netRevenue": 1753656.02,
+          "stockValuePurchase": 2578308.28,
+          "stockValueSharePct": 21.81,
+          "stockValueRetail": 5094163
+        },
+        {
+          "status": "dead_stock",
+          "skuCount": 512,
+          "physicalQty": 2597,
+          "netRevenue": 17319,
+          "stockValuePurchase": 1752005.36,
+          "stockValueSharePct": 14.82,
+          "stockValueRetail": 3398931
+        },
+        {
+          "status": "excess",
+          "skuCount": 52,
+          "physicalQty": 1217,
+          "netRevenue": 941806,
+          "stockValuePurchase": 865049.52,
+          "stockValueSharePct": 7.32,
+          "stockValueRetail": 1870478
+        },
+        {
+          "status": "low",
+          "skuCount": 35,
+          "physicalQty": 114,
+          "netRevenue": 9565323.09,
+          "stockValuePurchase": 809638.4,
+          "stockValueSharePct": 6.85,
+          "stockValueRetail": 1166486
+        },
+        {
+          "status": "deficit",
+          "skuCount": 485,
+          "physicalQty": 22,
+          "netRevenue": 29658292.7,
+          "stockValuePurchase": 71009,
+          "stockValueSharePct": 0.6,
+          "stockValueRetail": 123834
+        },
+        {
+          "status": "insufficient_data",
+          "skuCount": 174,
+          "physicalQty": 29,
+          "netRevenue": 6160381,
+          "stockValuePurchase": 0,
+          "stockValueSharePct": 0,
+          "stockValueRetail": 0
+        }
+      ],
+      "strategicRoles": [
+        {
+          "role": "standard",
+          "skuCount": 4007,
+          "netRevenue": 64571210.21,
+          "stockValuePurchase": 11824357.89
+        }
+      ]
+    }
+  },
+  "basketAndCrossSell": {
+    "available": true,
+    "data": {
+      "publishedRun": {
+        "windowStart": "2019-07-14",
+        "windowEnd": "2026-12-17",
+        "publishedAt": "2026-12-18 18:53:53.078744+00"
+      },
+      "summary": {
+        "totalPairs": 11754,
+        "reliablePairs": 5598,
+        "companionOosPairs": 3169,
+        "avgLift": 225.26,
+        "maxLift": 12823
+      },
+      "topPairs": [
+        {
+          "anchorProduct": "Баллончик CO2 12 гр",
+          "anchorCategory": "Баллончики С02",
+          "companionProduct": "Шарики Borner Silver 4,5мм 500шт",
+          "companionCategory": "Шарики",
+          "coPurchaseChecksCount": 340,
+          "support": 0.0133,
+          "confidence": 0.1519,
+          "lift": 9.19,
+          "companionRevenueTotal": 78509.3,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Шарики Borner Silver 4,5мм 500шт",
+          "anchorCategory": "Шарики",
+          "companionProduct": "Баллончик CO2 12 гр",
+          "companionCategory": "Баллончики С02",
+          "coPurchaseChecksCount": 340,
+          "support": 0.0133,
+          "confidence": 0.8019,
+          "lift": 9.19,
+          "companionRevenueTotal": 105866.2,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Баллончик CO2 12 гр",
+          "anchorCategory": "Баллончики С02",
+          "companionProduct": "Шарики Borner 4,5мм 250шт",
+          "companionCategory": "Шарики",
+          "coPurchaseChecksCount": 270,
+          "support": 0.0105,
+          "confidence": 0.1206,
+          "lift": 8.79,
+          "companionRevenueTotal": 41513.5,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Шарики Borner 4,5мм 250шт",
+          "anchorCategory": "Шарики",
+          "companionProduct": "Баллончик CO2 12 гр",
+          "companionCategory": "Баллончики С02",
+          "coPurchaseChecksCount": 270,
+          "support": 0.0105,
+          "confidence": 0.767,
+          "lift": 8.79,
+          "companionRevenueTotal": 51963,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Баллончик CO2 12 гр",
+          "anchorCategory": "Баллончики С02",
+          "companionProduct": "Товар по свободной цене",
+          "companionCategory": "Без категории",
+          "coPurchaseChecksCount": 237,
+          "support": 0.0092,
+          "confidence": 0.1059,
+          "lift": 0.85,
+          "companionRevenueTotal": 289794.5,
+          "companionInStockNow": false,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Товар по свободной цене",
+          "anchorCategory": "Без категории",
+          "companionProduct": "Баллончик CO2 12 гр",
+          "companionCategory": "Баллончики С02",
+          "coPurchaseChecksCount": 237,
+          "support": 0.0092,
+          "confidence": 0.0743,
+          "lift": 0.85,
+          "companionRevenueTotal": 54041.5,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 232,
+          "support": 0.009,
+          "confidence": 0.4487,
+          "lift": 18.35,
+          "companionRevenueTotal": 284903.4,
+          "companionInStockNow": false,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 232,
+          "support": 0.009,
+          "confidence": 0.37,
+          "lift": 18.35,
+          "companionRevenueTotal": 268376.15,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Аэрозольное устройство Пионер с ЛЦУ",
+          "anchorCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "companionProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 187,
+          "support": 0.0073,
+          "confidence": 0.7824,
+          "lift": 32,
+          "companionRevenueTotal": 234125.9,
+          "companionInStockNow": false,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Аэрозольное устройство Пионер с ЛЦУ",
+          "companionCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "coPurchaseChecksCount": 187,
+          "support": 0.0073,
+          "confidence": 0.2982,
+          "lift": 32,
+          "companionRevenueTotal": 1414707.8,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Шарики Выстрел 4,5мм 500шт",
+          "anchorCategory": "Без категории",
+          "companionProduct": "Баллончик CO2 12 гр",
+          "companionCategory": "Баллончики С02",
+          "coPurchaseChecksCount": 176,
+          "support": 0.0069,
+          "confidence": 0.7857,
+          "lift": 9,
+          "companionRevenueTotal": 55690,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Баллончик CO2 12 гр",
+          "anchorCategory": "Баллончики С02",
+          "companionProduct": "Шарики Выстрел 4,5мм 500шт",
+          "companionCategory": "Без категории",
+          "coPurchaseChecksCount": 176,
+          "support": 0.0069,
+          "confidence": 0.0786,
+          "lift": 9,
+          "companionRevenueTotal": 37883.4,
+          "companionInStockNow": false,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Аэрозольное устройство Пионер",
+          "anchorCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "companionProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 154,
+          "support": 0.006,
+          "confidence": 0.6581,
+          "lift": 26.92,
+          "companionRevenueTotal": 162848,
+          "companionInStockNow": false,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Аэрозольное устройство Пионер",
+          "companionCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "coPurchaseChecksCount": 154,
+          "support": 0.006,
+          "confidence": 0.2456,
+          "lift": 26.92,
+          "companionRevenueTotal": 993554.92,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Патрон Сигнал охотника сигнальный резьбовой пластик 15шт",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 140,
+          "support": 0.0055,
+          "confidence": 0.2708,
+          "lift": 13.28,
+          "companionRevenueTotal": 182040.07,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Патрон Сигнал охотника сигнальный резьбовой пластик 15шт",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 140,
+          "support": 0.0055,
+          "confidence": 0.2677,
+          "lift": 13.28,
+          "companionRevenueTotal": 154327.85,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Аэрозольное устройство Пионер с ЛЦУ",
+          "companionCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "coPurchaseChecksCount": 135,
+          "support": 0.0053,
+          "confidence": 0.2611,
+          "lift": 28.02,
+          "companionRevenueTotal": 1050798.6,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Аэрозольное устройство Пионер с ЛЦУ",
+          "anchorCategory": "А+А ( Пионер, Премьер, Добрыня, ПУ )",
+          "companionProduct": "Патрон Гром 15шт светошумовой резьбовой",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 135,
+          "support": 0.0053,
+          "confidence": 0.5649,
+          "lift": 28.02,
+          "companionRevenueTotal": 155673.7,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "Патрон Сигнал охотника сигнальный резьбовой пластик 15шт",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 134,
+          "support": 0.0052,
+          "confidence": 0.2137,
+          "lift": 10.48,
+          "companionRevenueTotal": 187496.47,
+          "companionInStockNow": true,
+          "lowSupport": false
+        },
+        {
+          "anchorProduct": "Патрон Сигнал охотника сигнальный резьбовой пластик 15шт",
+          "anchorCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "companionProduct": "БАМ ОС+СR 18х51 4шт - Пионер, Добрыня",
+          "companionCategory": "Перцовые БАМы и резьбовые патроны ( Гром, Сигнал охотника )",
+          "coPurchaseChecksCount": 134,
+          "support": 0.0052,
+          "confidence": 0.2562,
+          "lift": 10.48,
+          "companionRevenueTotal": 148395.2,
+          "companionInStockNow": false,
+          "lowSupport": false
+        }
+      ]
+    }
+  },
+  "demandForecastAndReplenishment": {
+    "available": true,
+    "data": {
+      "publishedRun": {
+        "formulaVersion": "stage2b45_v1",
+        "windowStart": "2019-08-01",
+        "windowEnd": "2026-11-30",
+        "reliabilityStatus": "partial_history",
+        "publishedAt": "2026-12-19 04:13:29.169434+00"
+      },
+      "byModel": [
+        {
+          "modelUsed": "none",
+          "forecastsCount": 8331,
+          "fallbackCount": 0,
+          "avgWape": null,
+          "avgMase": null,
+          "avgBias": null
+        },
+        {
+          "modelUsed": "s1_policy",
+          "forecastsCount": 1716,
+          "fallbackCount": 0,
+          "avgWape": 123.6612,
+          "avgMase": 2.7859,
+          "avgBias": -65.5965
+        },
+        {
+          "modelUsed": "ma3",
+          "forecastsCount": 851,
+          "fallbackCount": 98,
+          "avgWape": 140.2297,
+          "avgMase": 4.5529,
+          "avgBias": -0.5989
+        },
+        {
+          "modelUsed": "sba",
+          "forecastsCount": 519,
+          "fallbackCount": 0,
+          "avgWape": 127.6853,
+          "avgMase": 2.122,
+          "avgBias": -1.8948
+        },
+        {
+          "modelUsed": "tsb",
+          "forecastsCount": 206,
+          "fallbackCount": 0,
+          "avgWape": 117.5673,
+          "avgMase": 2.6138,
+          "avgBias": 0.4567
+        },
+        {
+          "modelUsed": "add_hw",
+          "forecastsCount": 18,
+          "fallbackCount": 0,
+          "avgWape": 168.4512,
+          "avgMase": 2.7393,
+          "avgBias": 43.9399
+        },
+        {
+          "modelUsed": "naive",
+          "forecastsCount": 17,
+          "fallbackCount": 0,
+          "avgWape": 153.0348,
+          "avgMase": 1.4645,
+          "avgBias": 20.5139
+        }
+      ],
+      "byRecommendation": [
+        {
+          "recommendationType": "none",
+          "itemsCount": 10041,
+          "ropBlockedCount": 7605,
+          "totalRecommendedReorderQty": 0
+        },
+        {
+          "recommendationType": "audit_dead_slow",
+          "itemsCount": 935,
+          "ropBlockedCount": 681,
+          "totalRecommendedReorderQty": 0
+        },
+        {
+          "recommendationType": "replenish",
+          "itemsCount": 496,
+          "ropBlockedCount": 0,
+          "totalRecommendedReorderQty": 683.07
+        },
+        {
+          "recommendationType": "monitor_low",
+          "itemsCount": 81,
+          "ropBlockedCount": 0,
+          "totalRecommendedReorderQty": 0
+        },
+        {
+          "recommendationType": "audit_excess",
+          "itemsCount": 53,
+          "ropBlockedCount": 0,
+          "totalRecommendedReorderQty": 0
+        },
+        {
+          "recommendationType": "fix_data",
+          "itemsCount": 52,
+          "ropBlockedCount": 52,
+          "totalRecommendedReorderQty": 0
+        }
+      ],
+      "byHorizon": [
+        {
+          "entityLevel": "category",
+          "horizonMonths": 1,
+          "entitiesCount": 163,
+          "totalPointForecastQty": 704.79,
+          "ropBlockedCount": 0
+        },
+        {
+          "entityLevel": "category",
+          "horizonMonths": 2,
+          "entitiesCount": 163,
+          "totalPointForecastQty": 677.19,
+          "ropBlockedCount": 0
+        },
+        {
+          "entityLevel": "category",
+          "horizonMonths": 3,
+          "entitiesCount": 163,
+          "totalPointForecastQty": 702.42,
+          "ropBlockedCount": 0
+        },
+        {
+          "entityLevel": "product",
+          "horizonMonths": 1,
+          "entitiesCount": 3886,
+          "totalPointForecastQty": 736.11,
+          "ropBlockedCount": 2784
+        },
+        {
+          "entityLevel": "product",
+          "horizonMonths": 2,
+          "entitiesCount": 3886,
+          "totalPointForecastQty": 762.12,
+          "ropBlockedCount": 2777
+        },
+        {
+          "entityLevel": "product",
+          "horizonMonths": 3,
+          "entitiesCount": 3886,
+          "totalPointForecastQty": 787.36,
+          "ropBlockedCount": 2777
+        },
+        {
+          "entityLevel": "store",
+          "horizonMonths": 1,
+          "entitiesCount": 1,
+          "totalPointForecastQty": 785.34,
+          "ropBlockedCount": 0
+        },
+        {
+          "entityLevel": "store",
+          "horizonMonths": 2,
+          "entitiesCount": 1,
+          "totalPointForecastQty": 785.34,
+          "ropBlockedCount": 0
+        },
+        {
+          "entityLevel": "store",
+          "horizonMonths": 3,
+          "entitiesCount": 1,
+          "totalPointForecastQty": 785.34,
+          "ropBlockedCount": 0
+        }
+      ]
+    }
+  },
+  "unmetDemand": {
+    "available": true,
+    "data": {
+      "summary": {
+        "totalEntries": 1,
+        "totalRequestedQty": 1,
+        "estimatedLostRevenue": 0,
+        "firstEntryAt": "2026-12-24 17:40:55.65362+00",
+        "lastEntryAt": "2026-12-24 17:40:55.65362+00"
+      },
+      "byReason": [
+        {
+          "reasonCode": "unspecified",
+          "entriesCount": 1,
+          "estimatedLostRevenue": 0
+        }
+      ],
+      "byAnalogOutcome": [
+        {
+          "analogOutcome": "unspecified",
+          "entriesCount": 1
+        }
+      ],
+      "byChannel": [
+        {
+          "channel": "retail_store",
+          "entriesCount": 1
+        }
+      ],
+      "byCategoryTop15": [
+        {
+          "category": "Без категории",
+          "entriesCount": 1,
+          "estimatedLostRevenue": 0
+        }
+      ]
+    }
+  },
+  "customersAndRfm": {
+    "available": true,
+    "data": {
+      "piiExcluded": true,
+      "overview": {
+        "totalActiveCustomers": 824,
+        "buyers1Plus": 819,
+        "repeatBuyers2Plus": 101,
+        "repeatPurchaseRatePct": 12.33,
+        "loyalBuyers3Plus": 24,
+        "withPersonalDiscount": 0,
+        "totalLoyaltyBonusBalance": 0,
+        "genderBreakdown": {
+          "male": 2,
+          "female": 0,
+          "other": 0,
+          "unspecified": 822
+        }
+      },
+      "rfmRun": {
+        "windowStart": "2019-07-14",
+        "windowEnd": "2026-12-17",
+        "reliabilityStatus": "partial_history",
+        "publishedAt": "2026-12-19 03:49:28.329458+00"
+      },
+      "rfmSegments": [
+        {
+          "segment": "lost",
+          "customersCount": 517,
+          "customersSharePct": 62.74,
+          "purchasesCount": 595,
+          "netSpent": 6512134.92,
+          "netSpentSharePct": 51.19,
+          "avgCheck": 11427.8,
+          "avgRecencyDays": 1421
+        },
+        {
+          "segment": "inactive",
+          "customersCount": 145,
+          "customersSharePct": 17.6,
+          "purchasesCount": 167,
+          "netSpent": 3030936,
+          "netSpentSharePct": 23.83,
+          "avgCheck": 19495.81,
+          "avgRecencyDays": 557.5
+        },
+        {
+          "segment": "valuable",
+          "customersCount": 13,
+          "customersSharePct": 1.58,
+          "purchasesCount": 22,
+          "netSpent": 1992006,
+          "netSpentSharePct": 15.66,
+          "avgCheck": 135256.54,
+          "avgRecencyDays": 207
+        },
+        {
+          "segment": "new",
+          "customersCount": 35,
+          "customersSharePct": 4.25,
+          "purchasesCount": 39,
+          "netSpent": 548260,
+          "netSpentSharePct": 4.31,
+          "avgCheck": 15448.86,
+          "avgRecencyDays": 42.7
+        },
+        {
+          "segment": "one_time",
+          "customersCount": 93,
+          "customersSharePct": 11.29,
+          "purchasesCount": 93,
+          "netSpent": 521306,
+          "netSpentSharePct": 4.1,
+          "avgCheck": 5605.44,
+          "avgRecencyDays": 208.4
+        },
+        {
+          "segment": "loyal",
+          "customersCount": 16,
+          "customersSharePct": 1.94,
+          "purchasesCount": 34,
+          "netSpent": 116220,
+          "netSpentSharePct": 0.91,
+          "avgCheck": 3480.31,
+          "avgRecencyDays": 171.9
+        },
+        {
+          "segment": "no_purchases",
+          "customersCount": 5,
+          "customersSharePct": 0.61,
+          "purchasesCount": 0,
+          "netSpent": 0,
+          "netSpentSharePct": 0,
+          "avgCheck": null,
+          "avgRecencyDays": null
+        }
+      ]
+    }
+  },
+  "purchasingAndSuppliers": {
+    "available": true,
+    "data": {
+      "suppliersOverview": {
+        "totalSuppliers": 26,
+        "activeSuppliers": 26,
+        "suppliersWithPostedReceipts": 26
+      },
+      "purchaseOrdersByStatus": [],
+      "purchaseReceipts": {
+        "postedCount": 2349,
+        "subtotalAmount": 196597063.01,
+        "discountAmount": 0,
+        "extraCostsAmount": 0,
+        "totalAmount": 196597062.97,
+        "avgReceiptAmount": 83693.94,
+        "byYear": [
+          {
+            "year": 2019,
+            "receiptsCount": 109,
+            "totalAmount": 1916799.23
+          },
+          {
+            "year": 2020,
+            "receiptsCount": 370,
+            "totalAmount": 7252508.48
+          },
+          {
+            "year": 2021,
+            "receiptsCount": 386,
+            "totalAmount": 13149816.27
+          },
+          {
+            "year": 2022,
+            "receiptsCount": 361,
+            "totalAmount": 25620393.14
+          },
+          {
+            "year": 2023,
+            "receiptsCount": 256,
+            "totalAmount": 27370036.18
+          },
+          {
+            "year": 2024,
+            "receiptsCount": 293,
+            "totalAmount": 33083828.29
+          },
+          {
+            "year": 2025,
+            "receiptsCount": 259,
+            "totalAmount": 41749560.71
+          },
+          {
+            "year": 2026,
+            "receiptsCount": 315,
+            "totalAmount": 46454120.67
+          }
+        ],
+        "byMonth": [
+          {
+            "month": "2024-01",
+            "receiptsCount": 9,
+            "totalAmount": 1688528.96
+          },
+          {
+            "month": "2024-02",
+            "receiptsCount": 17,
+            "totalAmount": 2104554.25
+          },
+          {
+            "month": "2024-03",
+            "receiptsCount": 16,
+            "totalAmount": 1287610.93
+          },
+          {
+            "month": "2024-04",
+            "receiptsCount": 34,
+            "totalAmount": 4081071.71
+          },
+          {
+            "month": "2024-05",
+            "receiptsCount": 22,
+            "totalAmount": 2890492.6
+          },
+          {
+            "month": "2024-06",
+            "receiptsCount": 22,
+            "totalAmount": 2774730.65
+          },
+          {
+            "month": "2024-07",
+            "receiptsCount": 22,
+            "totalAmount": 1934695.47
+          },
+          {
+            "month": "2024-08",
+            "receiptsCount": 23,
+            "totalAmount": 4737930
+          },
+          {
+            "month": "2024-09",
+            "receiptsCount": 32,
+            "totalAmount": 1941185.91
+          },
+          {
+            "month": "2024-10",
+            "receiptsCount": 26,
+            "totalAmount": 4279563.75
+          },
+          {
+            "month": "2024-11",
+            "receiptsCount": 28,
+            "totalAmount": 1495554.06
+          },
+          {
+            "month": "2024-12",
+            "receiptsCount": 42,
+            "totalAmount": 3867910
+          },
+          {
+            "month": "2025-01",
+            "receiptsCount": 14,
+            "totalAmount": 1505790
+          },
+          {
+            "month": "2025-02",
+            "receiptsCount": 21,
+            "totalAmount": 4254749
+          },
+          {
+            "month": "2025-03",
+            "receiptsCount": 26,
+            "totalAmount": 4572127.9
+          },
+          {
+            "month": "2025-04",
+            "receiptsCount": 29,
+            "totalAmount": 1881454
+          },
+          {
+            "month": "2025-05",
+            "receiptsCount": 31,
+            "totalAmount": 6883107
+          },
+          {
+            "month": "2025-06",
+            "receiptsCount": 12,
+            "totalAmount": 1876775
+          },
+          {
+            "month": "2025-07",
+            "receiptsCount": 18,
+            "totalAmount": 4351921
+          },
+          {
+            "month": "2025-08",
+            "receiptsCount": 15,
+            "totalAmount": 3008735
+          },
+          {
+            "month": "2025-09",
+            "receiptsCount": 23,
+            "totalAmount": 2932256
+          },
+          {
+            "month": "2025-10",
+            "receiptsCount": 25,
+            "totalAmount": 3856389
+          },
+          {
+            "month": "2025-11",
+            "receiptsCount": 16,
+            "totalAmount": 1745715.8
+          },
+          {
+            "month": "2025-12",
+            "receiptsCount": 29,
+            "totalAmount": 4880541.01
+          },
+          {
+            "month": "2026-01",
+            "receiptsCount": 18,
+            "totalAmount": 2802091
+          },
+          {
+            "month": "2026-02",
+            "receiptsCount": 20,
+            "totalAmount": 3452456
+          },
+          {
+            "month": "2026-03",
+            "receiptsCount": 21,
+            "totalAmount": 5812607
+          },
+          {
+            "month": "2026-04",
+            "receiptsCount": 25,
+            "totalAmount": 2390620.97
+          },
+          {
+            "month": "2026-05",
+            "receiptsCount": 27,
+            "totalAmount": 2689153
+          },
+          {
+            "month": "2026-06",
+            "receiptsCount": 27,
+            "totalAmount": 4106100
+          },
+          {
+            "month": "2026-07",
+            "receiptsCount": 27,
+            "totalAmount": 3040847
+          },
+          {
+            "month": "2026-08",
+            "receiptsCount": 32,
+            "totalAmount": 5354841.7
+          },
+          {
+            "month": "2026-09",
+            "receiptsCount": 34,
+            "totalAmount": 3711470
+          },
+          {
+            "month": "2026-10",
+            "receiptsCount": 36,
+            "totalAmount": 4822407
+          },
+          {
+            "month": "2026-11",
+            "receiptsCount": 32,
+            "totalAmount": 6167245
+          },
+          {
+            "month": "2026-12",
+            "receiptsCount": 16,
+            "totalAmount": 2104282
+          }
+        ]
+      },
+      "stockMovementsByType": [
+        {
+          "movementType": "sale",
+          "movementsCount": 50694,
+          "netQtyDelta": -110517.389
+        },
+        {
+          "movementType": "purchase_receipt",
+          "movementsCount": 12108,
+          "netQtyDelta": 99242
+        },
+        {
+          "movementType": "adjustment",
+          "movementsCount": 4726,
+          "netQtyDelta": 1000045023.7
+        },
+        {
+          "movementType": "write_off",
+          "movementsCount": 4308,
+          "netQtyDelta": -1000048031.122
+        },
+        {
+          "movementType": "customer_return",
+          "movementsCount": 649,
+          "netQtyDelta": 9014
+        },
+        {
+          "movementType": "supplier_return",
+          "movementsCount": 5,
+          "netQtyDelta": -340
+        }
+      ]
+    }
+  }
+}

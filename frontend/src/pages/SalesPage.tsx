@@ -46,6 +46,12 @@ import {
   TableHeadCell,
   TableRow,
 } from '../components/ui/Primitives.tsx';
+import {
+  PeriodSwitcher,
+  detectPeriodFromDates,
+  getPeriodDateRange,
+  type PeriodKey,
+} from '../components/ui/PeriodSwitcher.tsx';
 import { ApiClientError, apiClient } from '../services/api.ts';
 import { SaleEditorModal } from './sales/SaleEditorModal.tsx';
 
@@ -437,6 +443,8 @@ function SaleDetailView({
     isErp &&
     detail.status !== 'cancelled' &&
     (detail.status === 'posted' ? canCancelPerm : canWrite || canCancelPerm);
+  const isCashOnlySale = detail.paymentMethodSummary === 'cash';
+  const cancelBlockedByPayment = detail.status === 'posted' && !isCashOnlySale;
 
   return (
     <div className="space-y-5">
@@ -513,7 +521,29 @@ function SaleDetailView({
               <Button
                 size="sm"
                 variant="secondary"
+                className={cancelBlockedByPayment ? 'opacity-65' : ''}
+                title={
+                  cancelBlockedByPayment
+                    ? 'Отмена возможна только при оплате наличными'
+                    : undefined
+                }
                 onClick={() => {
+                  if (cancelBlockedByPayment) {
+                    setCancelOpen(false);
+                    setShortages(null);
+                    setActionNotice(null);
+                    const isCardOrBank =
+                      detail.paymentMethodSummary === 'card' ||
+                      detail.paymentMethodSummary === 'sbp' ||
+                      detail.paymentMethodSummary === 'mixed';
+                    setActionError(
+                      isCardOrBank
+                        ? 'Отмена продажи заблокирована: оплата картой или безналичным способом уже передана в банк. Используйте кнопку «Оформить возврат».'
+                        : 'Отмена проведённой продажи возможна только при оплате наличными. Для этой продажи используйте кнопку «Оформить возврат».',
+                    );
+                    return;
+                  }
+                  setActionError(null);
                   setCancelOpen((v) => !v);
                   setShortages(null);
                 }}
@@ -1071,18 +1101,49 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [status, setStatus] = useState<'all' | SaleStatus>('all');
-  const [source, setSource] = useState<'all' | SaleSource>('all');
-  const [channel, setChannel] = useState<'all' | SaleChannel>('all');
+  const [channel, setChannel] = useState<'all' | SaleChannel>(() => {
+    const ch = readUrlParam('channel');
+    return ch === 'retail_pos' || ch === 'online_store' ? ch : 'all';
+  });
   const [warehouseId, setWarehouseId] = useState('');
   const [customerIdFilter] = useState<string | undefined>(() => readUrlParam('customer') ?? undefined);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const initialDateState = React.useMemo(() => {
+    const urlFrom = readUrlParam('from') ?? '';
+    const urlTo = readUrlParam('to') ?? '';
+    if (urlFrom || urlTo) {
+      return {
+        period: detectPeriodFromDates(urlFrom, urlTo),
+        dateFrom: urlFrom,
+        dateTo: urlTo,
+      };
+    }
+    const range = getPeriodDateRange('week');
+    return {
+      period: 'week' as PeriodKey,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+    };
+  }, []);
+  const [period, setPeriod] = useState<PeriodKey>(initialDateState.period);
+  const [dateFrom, setDateFrom] = useState(initialDateState.dateFrom);
+  const [dateTo, setDateTo] = useState(initialDateState.dateTo);
   const [sortBy, setSortBy] = useState<SaleSortBy>('sold_at');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState<boolean>(
+    () => readUrlParam('action') === 'new' && canWrite,
+  );
+
+  useEffect(() => {
+    if (readUrlParam('action') === 'new') {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      window.history.replaceState({}, '', `/sales${qs ? `?${qs}` : ''}`);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1092,14 +1153,30 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
     return () => window.clearTimeout(timer);
   }, [q]);
 
-  const loadMeta = useCallback(async () => {
+  const loadWarehouses = useCallback(async () => {
     try {
-      const [sumRes, whRes] = await Promise.all([
-        apiClient.getSalesSummary(),
-        apiClient.getSalesWarehouses(),
-      ]);
-      setSummary(sumRes);
+      const whRes = await apiClient.getSalesWarehouses();
       setWarehouses(whRes.items);
+      if (whRes.items.length === 1) {
+        setWarehouseId(whRes.items[0].id);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Не удалось загрузить список складов.',
+      );
+    }
+  }, []);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const sumRes = await apiClient.getSalesSummary({
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        warehouseId: warehouseId || undefined,
+      });
+      setSummary(sumRes);
     } catch (err) {
       setError(
         err instanceof Error
@@ -1107,7 +1184,11 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
           : 'Не удалось загрузить сводку продаж (проверьте применение миграции 0014).',
       );
     }
-  }, []);
+  }, [dateFrom, dateTo, warehouseId]);
+
+  const loadMeta = useCallback(async () => {
+    await Promise.all([loadSummary(), loadWarehouses()]);
+  }, [loadSummary, loadWarehouses]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -1116,7 +1197,6 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
       const data = await apiClient.getSalesList({
         q: debouncedQ || undefined,
         status,
-        source,
         channel,
         warehouseId: warehouseId || undefined,
         customerId: customerIdFilter,
@@ -1137,11 +1217,15 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
     } finally {
       setLoading(false);
     }
-  }, [debouncedQ, status, source, channel, warehouseId, customerIdFilter, dateFrom, dateTo, sortBy, sortDir, page, pageSize]);
+  }, [debouncedQ, status, channel, warehouseId, customerIdFilter, dateFrom, dateTo, sortBy, sortDir, page, pageSize]);
 
   useEffect(() => {
-    void loadMeta();
-  }, [loadMeta]);
+    void loadWarehouses();
+  }, [loadWarehouses]);
+
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
 
   useEffect(() => {
     void loadList();
@@ -1183,30 +1267,53 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
       <PageHeader
         title="Продажи"
         meta={summary ? `${formatInt(summary.totalSales)} док.` : undefined}
-        description="Операционный контур продаж ERP с резервированием FIFO, контролем цен (E.1) и подтверждением отрицательных остатков (BR-022). Исторические продажи CloudShop доступны только для чтения."
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => onNavigate('/returns')}>
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-              Возвраты
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                void loadMeta();
-                void loadList();
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PeriodSwitcher
+              value={period}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              ariaLabel="Период продаж"
+              onChange={(nextPeriod, range) => {
+                setPeriod(nextPeriod);
+                setDateFrom(range.dateFrom);
+                setDateTo(range.dateTo);
+                setPage(1);
               }}
-            >
-              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-              Обновить
-            </Button>
-            {canWrite && (
-              <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                Новая продажа
+              onCustomRangeChange={(range) => {
+                setPeriod('custom');
+                setDateFrom(range.dateFrom);
+                setDateTo(range.dateTo);
+                setPage(1);
+              }}
+            />
+            <div className="flex items-center gap-2">
+              <Button size="md" variant="secondary" onClick={() => onNavigate('/returns')}>
+                <RotateCcw className="w-4 h-4" strokeWidth={ICON_STROKE} />
+                Возвраты
               </Button>
-            )}
+              <Button
+                size="md"
+                variant="secondary"
+                title="Обновить"
+                aria-label="Обновить"
+                onClick={() => {
+                  void loadMeta();
+                  void loadList();
+                }}
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                  strokeWidth={ICON_STROKE}
+                />
+              </Button>
+              {canWrite && (
+                <Button size="md" variant="primary" onClick={() => setCreateOpen(true)}>
+                  <Plus className="w-4 h-4" strokeWidth={2} />
+                  Новая продажа
+                </Button>
+              )}
+            </div>
           </div>
         }
       />
@@ -1220,45 +1327,21 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
         </SurfaceCard>
       )}
 
-      {/* Summary KPI strip */}
+      {/* Unified sleek summary strip */}
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Всего продаж</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
-              {formatInt(summary.totalSales)}
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-              ERP: {formatInt(summary.erpSales)} · CloudShop: {formatInt(summary.cloudshopSales)}
-            </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Черновики</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
-              {formatInt(summary.draftCount)}
-            </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">На проверке</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--status-warn)] mt-0.5">
-              {formatInt(summary.pendingReviewCount)}
-            </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Проведено</div>
-            <div className="text-[20px] font-semibold tabular-nums text-[var(--status-ok)] mt-0.5">
-              {formatInt(summary.postedCount)}
-            </div>
-          </SurfaceCard>
-          <SurfaceCard padding="sm" className="col-span-2 lg:col-span-1">
-            <div className="text-[11.5px] text-[var(--text-muted)]">Выручка проведённых</div>
-            <div className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
+        <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] grid grid-cols-2 divide-x divide-[var(--divider)]">
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Выручка</div>
+            <div className="text-[24px] leading-tight font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
               {formatMoney(summary.postedRevenueTotal)}
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-              ERP: {formatMoney(summary.erpPostedRevenueTotal)}
+          </div>
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Всего продаж</div>
+            <div className="text-[18px] leading-tight font-medium tabular-nums text-[var(--text-secondary)] mt-0.5">
+              {formatInt(summary.totalSales)}
             </div>
-          </SurfaceCard>
+          </div>
         </div>
       )}
 
@@ -1279,19 +1362,6 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
               { id: 'cancelled', label: 'Отменённые' },
             ]}
           />
-          <SegmentedTabs
-            size="sm"
-            value={source}
-            onChange={(next) => {
-              setSource(next);
-              setPage(1);
-            }}
-            options={[
-              { id: 'all', label: 'Все источники' },
-              { id: 'erp', label: 'ERP' },
-              { id: 'cloudshop', label: 'CloudShop' },
-            ]}
-          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
@@ -1303,7 +1373,7 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
             <FieldInput
               size="sm"
               className="pl-8"
-              placeholder="Номер продажи, покупатель..."
+              placeholder="Номер продажи, товар, покупатель..."
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -1323,22 +1393,35 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
             <option value="online_store">Интернет-магазин</option>
           </FieldSelect>
 
-          <FieldSelect
-            size="sm"
-            aria-label="Склад"
-            value={warehouseId}
-            onChange={(e) => {
-              setWarehouseId(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Все склады</option>
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </FieldSelect>
+          {warehouses.length > 1 ? (
+            <FieldSelect
+              size="sm"
+              aria-label="Склад"
+              value={warehouseId}
+              onChange={(e) => {
+                setWarehouseId(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Все склады</option>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </FieldSelect>
+          ) : warehouses.length === 1 ? (
+            <div
+              className="h-[var(--control-height-sm)] px-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px] text-[var(--text-secondary)] flex items-center truncate"
+              title={warehouses[0].name}
+            >
+              {warehouses[0].name}
+            </div>
+          ) : (
+            <div className="h-[var(--control-height-sm)] px-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[12px] text-[var(--text-muted)] flex items-center">
+              Склад не задан
+            </div>
+          )}
 
           <FieldInput
             size="sm"
@@ -1346,7 +1429,9 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
             aria-label="Дата с"
             value={dateFrom}
             onChange={(e) => {
-              setDateFrom(e.target.value);
+              const next = e.target.value;
+              setDateFrom(next);
+              setPeriod(detectPeriodFromDates(next, dateTo));
               setPage(1);
             }}
           />
@@ -1357,7 +1442,9 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
             aria-label="Дата по"
             value={dateTo}
             onChange={(e) => {
-              setDateTo(e.target.value);
+              const next = e.target.value;
+              setDateTo(next);
+              setPeriod(detectPeriodFromDates(dateFrom, next));
               setPage(1);
             }}
           />
@@ -1388,71 +1475,125 @@ export function SalesPage({ onNavigate }: { onNavigate: (path: string) => void }
         <DataTable
           headers={
             <>
-              <TableHeadCell>Номер</TableHeadCell>
-              <TableHeadCell>Дата</TableHeadCell>
-              <TableHeadCell>Источник</TableHeadCell>
-              <TableHeadCell>Покупатель</TableHeadCell>
-              <TableHeadCell>Склад</TableHeadCell>
-              <TableHeadCell align="right">Поз.</TableHeadCell>
-              <TableHeadCell align="right">Сумма</TableHeadCell>
-              {list?.costVisible && <TableHeadCell align="right">Себестоимость</TableHeadCell>}
-              <TableHeadCell>Статус</TableHeadCell>
+              <TableHeadCell className="w-[96px]">Номер</TableHeadCell>
+              <TableHeadCell className="w-[74px]">Дата</TableHeadCell>
+              <TableHeadCell>Товары</TableHeadCell>
+              <TableHeadCell className="w-[104px]">Покупатель</TableHeadCell>
+              <TableHeadCell align="right" className="w-[104px]">Сумма</TableHeadCell>
+              {list?.costVisible && (
+                <TableHeadCell align="right" className="w-[96px]">Себест.</TableHeadCell>
+              )}
+              <TableHeadCell className="w-[100px]">Статус</TableHeadCell>
             </>
           }
         >
           {loading ? (
-            <TableEmptyRow colSpan={list?.costVisible ? 9 : 8}>Загрузка продаж...</TableEmptyRow>
+            <TableEmptyRow colSpan={list?.costVisible ? 7 : 6}>Загрузка продаж...</TableEmptyRow>
           ) : !list || list.items.length === 0 ? (
-            <TableEmptyRow colSpan={list?.costVisible ? 9 : 8}>
+            <TableEmptyRow colSpan={list?.costVisible ? 7 : 6}>
               Продажи по заданным фильтрам не найдены.
             </TableEmptyRow>
           ) : (
-            list.items.map((item) => {
+            list.items.map((item, index) => {
               const st = statusInfo(item.status);
+              const preview = item.itemsPreview ?? [];
+              const fmtQty = (raw: string) => {
+                const n = Number.parseFloat(raw);
+                if (!Number.isFinite(n)) return raw;
+                return Number.isInteger(n) ? String(n) : n.toFixed(3).replace(/\.?0+$/, '');
+              };
+              const shortSaleNumber =
+                item.saleNumber.startsWith('CS-SALE-') && item.saleNumber.length > 14
+                  ? `CS-…${item.saleNumber.slice(-6)}`
+                  : item.saleNumber;
+              const dateObj = new Date(item.soldAt);
+              const dayKey = Number.isNaN(dateObj.getTime())
+                ? String(item.soldAt).slice(0, 10)
+                : `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+              const prevItem = index > 0 ? list.items[index - 1] : null;
+              const prevDateObj = prevItem ? new Date(prevItem.soldAt) : null;
+              const prevDayKey = !prevItem
+                ? dayKey
+                : !prevDateObj || Number.isNaN(prevDateObj.getTime())
+                  ? String(prevItem.soldAt).slice(0, 10)
+                  : `${prevDateObj.getFullYear()}-${String(prevDateObj.getMonth() + 1).padStart(2, '0')}-${String(prevDateObj.getDate()).padStart(2, '0')}`;
+              const isNewDay = sortBy === 'sold_at' && index > 0 && dayKey !== prevDayKey;
+              const shortDate = Number.isNaN(dateObj.getTime())
+                ? formatDateTime(item.soldAt)
+                : dateObj.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' });
+              const shortTime = Number.isNaN(dateObj.getTime())
+                ? ''
+                : dateObj.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+              const colCount = list.costVisible ? 7 : 6;
               return (
-                <TableRow
-                  key={item.id}
-                  className="cursor-pointer"
-                >
-                  <TableCell emphasis>
-                    <button
-                      type="button"
-                      onClick={() => openSale(item.id)}
-                      className="text-left hover:text-[var(--accent-blue-text)] hover:underline cursor-pointer tabular-nums"
-                    >
-                      {item.saleNumber}
-                    </button>
-                    {item.isPreCutoverTest && (
-                      <span className="ml-1.5 text-[10.5px] text-[var(--status-warn)]">тест</span>
-                    )}
-                  </TableCell>
-                  <TableCell tabular tone="secondary">
-                    {formatDateTime(item.soldAt)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusText tone={item.source === 'erp' ? 'info' : 'neutral'}>
-                      {sourceLabel(item.source)}
-                    </StatusText>
-                  </TableCell>
-                  <TableCell className="max-w-[200px] truncate">
-                    {item.customerName || 'Розничный покупатель'}
-                  </TableCell>
-                  <TableCell tone="secondary">{item.warehouseName}</TableCell>
-                  <TableCell align="right" tabular tone="secondary">
-                    {item.itemsCount}
-                  </TableCell>
-                  <TableCell align="right" tabular emphasis>
-                    {formatMoney(item.totalAmount)}
-                  </TableCell>
-                  {list.costVisible && (
-                    <TableCell align="right" tabular tone="secondary">
-                      {item.totalCost !== null ? formatMoney(item.totalCost) : '—'}
-                    </TableCell>
+                <React.Fragment key={item.id}>
+                  {isNewDay && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={colCount}
+                        className="h-2 bg-[#f1f3f5] dark:bg-[#14171c] p-0"
+                      />
+                    </tr>
                   )}
-                  <TableCell>
-                    <StatusText tone={st.tone}>{st.label}</StatusText>
-                  </TableCell>
-                </TableRow>
+                  <TableRow
+                    onClick={() => openSale(item.id)}
+                    className="cursor-pointer"
+                  >
+                    <TableCell emphasis className="whitespace-nowrap">
+                      <span
+                        title={item.saleNumber}
+                        className="text-[11.5px] tabular-nums font-medium text-[var(--text-primary)]"
+                      >
+                        {shortSaleNumber}
+                      </span>
+                    </TableCell>
+                    <TableCell tabular tone="secondary" className="whitespace-nowrap">
+                      <div className="text-[11px] leading-[1.25]">{shortDate}</div>
+                      {shortTime && (
+                        <div className="text-[10.5px] leading-[1.2] text-[var(--text-muted)]">
+                          {shortTime}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-0 max-w-[340px]">
+                      {preview.length > 0 ? (
+                        <div className="space-y-0.5 text-[12.5px] leading-[1.35] min-w-0">
+                          {preview.slice(0, 2).map((it, idx) => (
+                            <div key={idx} className="truncate text-[var(--text-primary)]" title={it.productName}>
+                              {it.productName}{' '}
+                              <span className="text-[var(--text-muted)] tabular-nums">
+                                × {fmtQty(it.qty)}
+                              </span>
+                            </div>
+                          ))}
+                          {item.itemsCount > 2 && (
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              + ещё {item.itemsCount - 2} поз.
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[12px] text-[var(--text-muted)] tabular-nums">
+                          {item.itemsCount > 0 ? `${item.itemsCount} поз.` : '—'}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[110px] truncate text-[12.5px]" tone="secondary">
+                      {item.customerName || 'Розница'}
+                    </TableCell>
+                    <TableCell align="right" tabular emphasis className="whitespace-nowrap text-[12.5px]">
+                      {formatMoney(item.totalAmount)}
+                    </TableCell>
+                    {list.costVisible && (
+                      <TableCell align="right" tabular tone="secondary" className="whitespace-nowrap text-[12px]">
+                        {item.totalCost !== null ? formatMoney(item.totalCost) : '—'}
+                      </TableCell>
+                    )}
+                    <TableCell className="whitespace-nowrap">
+                      <StatusText tone={st.tone}>{st.label}</StatusText>
+                    </TableCell>
+                  </TableRow>
+                </React.Fragment>
               );
             })
           )}

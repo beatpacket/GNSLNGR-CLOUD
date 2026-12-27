@@ -201,6 +201,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
 
 export type NavSectionId =
   | 'home'
+  | 'dashboard'
+  | 'events'
+  | 'notifications'
   | 'pos'
   | 'products'
   | 'inventory'
@@ -216,6 +219,7 @@ export type NavSectionId =
   | 'documents'
   | 'employees'
   | 'integrations'
+  | 'pos-settings'
   | 'settings';
 
 export type NavGroupId = 'primary' | 'operations' | 'management' | 'system';
@@ -238,8 +242,38 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     label: 'Главная',
     group: 'primary',
     permission: 'dashboard.read',
-    stageLabel: 'Каркас',
-    summary: 'Оперативное состояние системы, подключений, фонового воркера и ключевых контуров.',
+    stageLabel: 'Этап 4C.2',
+    summary: 'Оперативный обзор бизнеса: продажи, касса, ключевые показатели, быстрые действия и лента событий.',
+    plannedCapabilities: [],
+  },
+  {
+    id: 'dashboard',
+    path: '/dashboard',
+    label: 'Дашборд',
+    group: 'primary',
+    permission: 'dashboard.read',
+    stageLabel: 'Этап 4C.2',
+    summary: 'Центр управления видимостью виджетов главной страницы и организационными настройками по умолчанию.',
+    plannedCapabilities: [],
+  },
+  {
+    id: 'events',
+    path: '/events',
+    label: 'Журнал событий',
+    group: 'primary',
+    permission: 'dashboard.read',
+    stageLabel: 'Этап 4C.2',
+    summary: 'Единый журнал активных, просроченных и завершённых событий из всех разделов ERP.',
+    plannedCapabilities: [],
+  },
+  {
+    id: 'notifications',
+    path: '/notifications',
+    label: 'Уведомления',
+    group: 'primary',
+    permission: 'dashboard.read',
+    stageLabel: 'Этап 4C.2',
+    summary: 'Персональная история уведомлений, критичные сигналы и переходы к документам-источникам.',
     plannedCapabilities: [],
   },
   {
@@ -447,6 +481,16 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
       'Мониторинг очереди фоновых задач обмена и повторный запуск',
       'Обмен каталогом, остатками и онлайн-заказами с сайтом на Этапе 3',
     ],
+  },
+  {
+    id: 'pos-settings',
+    path: '/pos/settings',
+    label: 'Касса',
+    group: 'system',
+    permission: 'pos.operate',
+    stageLabel: 'Этап 4B',
+    summary: 'Настройка кассовых мест и ККТ, список смен и журнал операций кассы.',
+    plannedCapabilities: [],
   },
   {
     id: 'settings',

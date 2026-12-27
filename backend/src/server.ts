@@ -26,6 +26,9 @@ import { suppliersRouter } from './api/routes/suppliers.routes.ts';
 import { systemRouter } from './api/routes/system.routes.ts';
 import { taxesRouter } from './api/routes/taxes.routes.ts';
 import { warehouseRouter } from './api/routes/warehouse.routes.ts';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes.ts';
+import { eventsRouter } from './modules/events/events.routes.ts';
+import { notificationsRouter } from './modules/notifications/notifications.routes.ts';
 import { startWorkerLoop, type WorkerRuntimeHandle } from './worker.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -44,6 +47,7 @@ export async function createApp() {
   });
 
   app.use(requestContextMiddleware);
+  app.use('/api/purchases/receipts/recognize', express.json({ limit: '16mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -69,6 +73,9 @@ export async function createApp() {
   app.use('/api/taxes', taxesRouter);
   app.use('/api/v1/pos', posRouter);
   app.use('/api/finance', financeRouter);
+  app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/events', eventsRouter);
+  app.use('/api/notifications', notificationsRouter);
 
   // Explicit JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {

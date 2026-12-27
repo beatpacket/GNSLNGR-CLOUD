@@ -98,6 +98,8 @@ import type {
   RecommendationFeedbackBody,
   RecommendationFeedbackDto,
   RecommendationType,
+  RecognizePurchaseReceiptInput,
+  RecognizePurchaseReceiptResponseDto,
   RfmSegment,
   SalesTimeBucket,
   SortDirection,
@@ -135,6 +137,15 @@ import type {
   TaxActivityTypeDto,
   TaxClassificationStatus,
   TaxOverviewResponse,
+  TaxCalculationRunDto,
+  TaxEventDto,
+  TaxPeriodDto,
+  TaxPeriodType,
+  TaxReconciliationDto,
+  TaxRegisterDto,
+  TaxRegisterEntryDto,
+  NpdCounterpartyType,
+  NpdIncomeReceiptDto,
   TaxPatentDto,
   TaxpayerProfileDto,
   TaxRegimeAssignmentDto,
@@ -175,6 +186,7 @@ import type {
   PosCheckoutSaleInput,
   PosOperationFiscalFilter,
   PosOperationListItemDto,
+  PosRelatedProductItemDto,
   PosWorkspaceContextResponse,
   ReconcileFiscalAttemptInput,
   RetryFiscalReceiptInput,
@@ -295,6 +307,39 @@ export class ApiClientError extends Error {
   }
 }
 
+async function requestText(
+  path: string,
+): Promise<{ text: string; contentType: string; filename: string | null }> {
+  const headers = new Headers();
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+  if (inMemoryAccessToken) {
+    headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+  }
+  const response = await fetch(path, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    let message = `Ошибка запроса (${response.status})`;
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
+      message = parsed.error?.message ?? parsed.message ?? message;
+    } catch {
+      // keep default message
+    }
+    throw new ApiClientError(response.status, 'REQUEST_FAILED', message);
+  }
+  const disp = response.headers.get('Content-Disposition') ?? '';
+  const match = disp.match(/filename="([^"]+)"/i);
+  return {
+    text,
+    contentType: response.headers.get('Content-Type') ?? 'text/plain; charset=utf-8',
+    filename: match?.[1] ?? null,
+  };
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const isIdempotentGet = method === 'GET' || method === 'HEAD';
@@ -357,6 +402,7 @@ export interface CatalogProductsRequestParams {
   status?: CatalogStatusFilter;
   categoryId?: string;
   tagId?: string;
+  photo?: import('../../../shared/types.ts').CatalogPhotoFilter;
   sortBy?: CatalogSortBy;
   sortDir?: SortDirection;
   page?: number;
@@ -456,6 +502,49 @@ export const apiClient = {
       body: JSON.stringify({ note }),
     }),
 
+  exportAnalyticsSummary: () =>
+    request<Record<string, unknown>>('/api/system/analytics-summary-export'),
+
+  downloadSystemReport: async (
+    reportId: 'nir-3-semestr' | 'ptp-3-semestr',
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const headers = new Headers();
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+    if (inMemoryAccessToken) {
+      headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+    }
+
+    const response = await fetch(
+      `/api/system/reports/${encodeURIComponent(reportId)}`,
+      {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+      },
+    );
+
+    if (!response.ok) {
+      let message = `Ошибка скачивания отчёта (${response.status})`;
+      let code = 'REQUEST_FAILED';
+      try {
+        const parsed = (await response.json()) as ApiErrorEnvelope;
+        if (parsed?.error?.message) message = parsed.error.message;
+        if (parsed?.error?.code) code = parsed.error.code;
+      } catch {
+        // keep default message
+      }
+      throw new ApiClientError(response.status, code, message);
+    }
+
+    const disp = response.headers.get('Content-Disposition') ?? '';
+    const match = disp.match(/filename="([^"]+)"/i);
+    const blob = await response.blob();
+    return {
+      blob,
+      filename: match?.[1] ?? `${reportId}.docx`,
+    };
+  },
+
   getCatalogFilters: () => request<CatalogFiltersResponse>('/api/products/filters'),
 
   getCatalogProducts: (params: CatalogProductsRequestParams = {}) => {
@@ -464,6 +553,7 @@ export const apiClient = {
     if (params.status) search.set('status', params.status);
     if (params.categoryId) search.set('categoryId', params.categoryId);
     if (params.tagId) search.set('tagId', params.tagId);
+    if (params.photo && params.photo !== 'all') search.set('photo', params.photo);
     if (params.sortBy) search.set('sortBy', params.sortBy);
     if (params.sortDir) search.set('sortDir', params.sortDir);
     if (params.page) search.set('page', String(params.page));
@@ -1759,6 +1849,8 @@ export const apiClient = {
     supplierId?: string;
     warehouseId?: string;
     status?: PurchaseOrderStatus | 'all';
+    dateFrom?: string;
+    dateTo?: string;
     page?: number;
     limit?: number;
   } = {}) => {
@@ -1767,6 +1859,8 @@ export const apiClient = {
     if (params.supplierId) search.set('supplierId', params.supplierId);
     if (params.warehouseId) search.set('warehouseId', params.warehouseId);
     if (params.status) search.set('status', params.status);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
     if (params.page) search.set('page', String(params.page));
     if (params.limit) search.set('limit', String(params.limit));
     const qs = search.toString();
@@ -1776,6 +1870,7 @@ export const apiClient = {
       page: number;
       limit: number;
       costVisible: boolean;
+      totalAmountSum: string | null;
     }>(`/api/purchases/orders${qs ? `?${qs}` : ''}`);
   },
 
@@ -1826,6 +1921,8 @@ export const apiClient = {
     warehouseId?: string;
     status?: 'all' | 'draft' | 'pending_review' | 'posted' | 'cancelled';
     source?: 'all' | 'erp' | 'cloudshop';
+    dateFrom?: string;
+    dateTo?: string;
     page?: number;
     limit?: number;
   } = {}) => {
@@ -1836,6 +1933,8 @@ export const apiClient = {
     if (params.warehouseId) search.set('warehouseId', params.warehouseId);
     if (params.status) search.set('status', params.status);
     if (params.source) search.set('source', params.source);
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
     if (params.page) search.set('page', String(params.page));
     if (params.limit) search.set('limit', String(params.limit));
     const qs = search.toString();
@@ -1845,6 +1944,7 @@ export const apiClient = {
       page: number;
       limit: number;
       costVisible: boolean;
+      totalAmountSum: string | null;
     }>(`/api/purchases/receipts${qs ? `?${qs}` : ''}`);
   },
 
@@ -1853,6 +1953,12 @@ export const apiClient = {
 
   createPurchaseReceipt: (body: CreatePurchaseReceiptInput) =>
     request<PurchaseReceiptDetailDto>('/api/purchases/receipts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  recognizePurchaseReceipt: (body: RecognizePurchaseReceiptInput) =>
+    request<RecognizePurchaseReceiptResponseDto>('/api/purchases/receipts/recognize', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -1888,7 +1994,14 @@ export const apiClient = {
 
   // --- Stage 4A.3: Operational Sales Contour (/api/sales/*) ---
 
-  getSalesSummary: () => request<SalesSummaryResponse>('/api/sales/summary'),
+  getSalesSummary: (params: { dateFrom?: string; dateTo?: string; warehouseId?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params.dateTo) search.set('dateTo', params.dateTo);
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    const qs = search.toString();
+    return request<SalesSummaryResponse>(`/api/sales/summary${qs ? `?${qs}` : ''}`);
+  },
 
   getSalesWarehouses: () =>
     request<{ items: WarehouseRecordDto[] }>('/api/sales/warehouses'),
@@ -2231,6 +2344,132 @@ export const apiClient = {
       },
     ),
 
+  // --- Stage 4D.1: Tax Periods, Events, Registers, Reconciliations & NPD ---
+  listTaxPeriods: () => request<{ items: TaxPeriodDto[] }>('/api/taxes/periods'),
+
+  createTaxPeriod: (body: {
+    periodType: TaxPeriodType;
+    periodCode: string;
+    dateFrom: string;
+    dateTo: string;
+  }) =>
+    request<{ item: TaxPeriodDto }>('/api/taxes/periods', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  transitionTaxPeriod: (
+    periodId: string,
+    body: { action: 'close' | 'lock' | 'reopen'; reason?: string },
+  ) =>
+    request<{ item: TaxPeriodDto }>(
+      `/api/taxes/periods/${encodeURIComponent(periodId)}/transition`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  listTaxEvents: (params: { dateFrom?: string; dateTo?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.dateFrom) q.set('dateFrom', params.dateFrom);
+    if (params.dateTo) q.set('dateTo', params.dateTo);
+    if (params.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<{ items: TaxEventDto[] }>(`/api/taxes/events${qs ? `?${qs}` : ''}`);
+  },
+
+  ingestTaxEvents: (body: { taxPeriodId: string; dateFrom?: string; dateTo?: string }) =>
+    request<{ inserted: number; skipped: number }>('/api/taxes/events/ingest', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  runTaxCalculation: (body: {
+    taxPeriodId: string;
+    runKind?: 'regular' | 'recalculation' | 'correction' | 'patent_loss_recalc';
+    reason?: string;
+  }) =>
+    request<{ run: TaxCalculationRunDto; registers: TaxRegisterDto[] }>(
+      '/api/taxes/calculations/run',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  listTaxRegisters: (periodId: string) =>
+    request<{ items: TaxRegisterDto[] }>(
+      `/api/taxes/periods/${encodeURIComponent(periodId)}/registers`,
+    ),
+
+  getTaxRegisterEntries: (registerId: string) =>
+    request<{ register: TaxRegisterDto; entries: TaxRegisterEntryDto[] }>(
+      `/api/taxes/registers/${encodeURIComponent(registerId)}/entries`,
+    ),
+
+  exportTaxRegister: (registerId: string, format: 'csv' | 'json') =>
+    requestText(
+      `/api/taxes/registers/${encodeURIComponent(registerId)}/export?format=${format}`,
+    ),
+
+  listTaxReconciliations: (periodId: string) =>
+    request<{ items: TaxReconciliationDto[] }>(
+      `/api/taxes/periods/${encodeURIComponent(periodId)}/reconciliations`,
+    ),
+
+  runTaxReconciliations: (periodId: string) =>
+    request<{ items: TaxReconciliationDto[] }>(
+      `/api/taxes/periods/${encodeURIComponent(periodId)}/reconciliations/run`,
+      { method: 'POST' },
+    ),
+
+  resolveTaxReconciliation: (id: string, resolutionNote: string) =>
+    request<{ item: TaxReconciliationDto }>(
+      `/api/taxes/reconciliations/${encodeURIComponent(id)}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ resolutionNote }),
+      },
+    ),
+
+  listNpdReceipts: () => request<{ items: NpdIncomeReceiptDto[] }>('/api/taxes/npd-receipts'),
+
+  createNpdReceipt: (body: {
+    sourceDocumentType: 'sale' | 'return';
+    sourceDocumentId: string;
+    counterpartyType: NpdCounterpartyType;
+    operationAmount: string;
+    paymentDate: string;
+    isResaleGoods: boolean;
+    note?: string | null;
+  }) =>
+    request<{ item: NpdIncomeReceiptDto }>('/api/taxes/npd-receipts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  registerNpdReceiptExternal: (
+    id: string,
+    body: { externalReceiptUuid: string; note?: string | null },
+  ) =>
+    request<{ item: NpdIncomeReceiptDto }>(
+      `/api/taxes/npd-receipts/${encodeURIComponent(id)}/register`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  cancelNpdReceiptExternal: (id: string, cancelledReason: string) =>
+    request<{ item: NpdIncomeReceiptDto }>(
+      `/api/taxes/npd-receipts/${encodeURIComponent(id)}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ cancelledReason }),
+      },
+    ),
+
   // --- Stage 4B: POS + KKT / Fiscalization Contour (/api/v1/pos/*) ---
 
   getPosContext: (cashRegisterId?: string) => {
@@ -2245,6 +2484,22 @@ export const apiClient = {
     if (params.limit) search.set('limit', String(params.limit));
     return request<{ items: SalesProductSearchItemDto[] }>(
       `/api/v1/pos/products/search?${search.toString()}`,
+    );
+  },
+
+  getPosRelatedProducts: (params: {
+    warehouseId?: string;
+    productIds?: string[];
+    limit?: number;
+  }) => {
+    const search = new URLSearchParams();
+    if (params.warehouseId) search.set('warehouseId', params.warehouseId);
+    if (params.productIds && params.productIds.length > 0) {
+      search.set('productIds', params.productIds.join(','));
+    }
+    if (params.limit) search.set('limit', String(params.limit));
+    return request<{ items: PosRelatedProductItemDto[] }>(
+      `/api/v1/pos/products/related?${search.toString()}`,
     );
   },
 
@@ -2818,4 +3073,136 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  // --- Stage 4C.2: Executive Dashboard, Events & Notifications ---
+  getDashboardSummary: () =>
+    request<import('../../../shared/dashboard.ts').DashboardSummaryResponse>('/api/dashboard/summary'),
+
+  getDashboardSales: (params: {
+    period: import('../../../shared/dashboard.ts').DashboardPeriodKey;
+    from?: string;
+    to?: string;
+    includePreCutoverTests?: boolean;
+  }) => {
+    const search = new URLSearchParams();
+    search.set('period', params.period);
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.includePreCutoverTests !== undefined) {
+      search.set('includePreCutoverTests', String(params.includePreCutoverTests));
+    }
+    return request<import('../../../shared/dashboard.ts').DashboardSalesResponse>(
+      `/api/dashboard/sales?${search.toString()}`,
+    );
+  },
+
+  getDashboardPosSummary: () =>
+    request<import('../../../shared/dashboard.ts').DashboardPosSummaryResponse>(
+      '/api/dashboard/pos-summary',
+    ),
+
+  getDashboardSettings: () =>
+    request<import('../../../shared/dashboard.ts').DashboardSettingsResponse>(
+      '/api/dashboard/settings',
+    ),
+
+  patchDashboardSettings: (body: {
+    widgetVisibility?: Record<string, boolean>;
+    widgetOrder?: import('../../../shared/dashboard.ts').DashboardWidgetId[];
+    preferences?: import('../../../shared/dashboard.ts').DashboardPreferences;
+    expectedVersion?: number;
+  }) =>
+    request<import('../../../shared/dashboard.ts').DashboardSettingsResponse>(
+      '/api/dashboard/settings',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  patchOrgDashboardSettings: (widgetVisibility: Record<string, boolean>) =>
+    request<import('../../../shared/dashboard.ts').DashboardSettingsResponse>(
+      '/api/dashboard/org-settings',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ widgetVisibility }),
+      },
+    ),
+
+  getDashboardEvents: (params: {
+    bucket?: import('../../../shared/dashboard.ts').DashboardEventBucket;
+    category?: import('../../../shared/dashboard.ts').DashboardEventCategoryId;
+    source?: import('../../../shared/dashboard.ts').DashboardEventSource;
+    severity?: import('../../../shared/dashboard.ts').DashboardEventSeverity;
+    search?: string;
+    from?: string;
+    to?: string;
+    includeAudit?: boolean;
+    grouped?: boolean;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    if (params.bucket) search.set('bucket', params.bucket);
+    if (params.category) search.set('category', params.category);
+    if (params.source) search.set('source', params.source);
+    if (params.severity) search.set('severity', params.severity);
+    if (params.search) search.set('search', params.search);
+    if (params.from) search.set('from', params.from);
+    if (params.to) search.set('to', params.to);
+    if (params.includeAudit !== undefined) search.set('includeAudit', String(params.includeAudit));
+    if (params.grouped !== undefined) search.set('grouped', String(params.grouped));
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    if (params.offset !== undefined) search.set('offset', String(params.offset));
+    const qs = search.toString();
+    return request<import('../../../shared/dashboard.ts').DashboardEventsResponse>(
+      `/api/events${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  deferDashboardEventTomorrow: (eventKey: string, reason?: string) =>
+    request<{ eventKey: string; deferredUntilDate: string }>(
+      `/api/events/${encodeURIComponent(eventKey)}/defer-tomorrow`,
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
+    ),
+
+  clearDashboardEventDefer: (eventKey: string) =>
+    request<{ eventKey: string; cleared: true }>(
+      `/api/events/${encodeURIComponent(eventKey)}/defer`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  getNotifications: (params: { filter?: 'all' | 'unread' | 'critical'; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.filter) search.set('filter', params.filter);
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<import('../../../shared/dashboard.ts').NotificationsListResponse>(
+      `/api/notifications${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getUnreadNotificationsCount: () =>
+    request<{ unreadCount: number; criticalCount: number }>('/api/notifications/unread-count'),
+
+  markNotificationRead: (notificationKey: string) =>
+    request<{ notificationKey: string; state: string }>(
+      `/api/notifications/${encodeURIComponent(notificationKey)}/read`,
+      { method: 'POST' },
+    ),
+
+  dismissNotification: (notificationKey: string) =>
+    request<{ notificationKey: string; state: string }>(
+      `/api/notifications/${encodeURIComponent(notificationKey)}/dismiss`,
+      { method: 'POST' },
+    ),
+
+  markAllNotificationsRead: () =>
+    request<{ updatedCount: number }>('/api/notifications/read-all', { method: 'POST' }),
 };
+

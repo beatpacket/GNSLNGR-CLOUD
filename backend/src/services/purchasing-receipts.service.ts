@@ -233,6 +233,7 @@ export async function listPurchaseReceiptsService(
   page: number;
   limit: number;
   costVisible: boolean;
+  totalAmountSum: string | null;
 }> {
   assertPurchasingPermission(actor, 'purchases.read');
   const costVisible = canViewCostPrices(actor.permissions);
@@ -243,6 +244,12 @@ export async function listPurchaseReceiptsService(
   if (query.supplierId) conditions.push(sql`pr.supplier_id = ${query.supplierId}::uuid`);
   if (query.purchaseOrderId) conditions.push(sql`pr.purchase_order_id = ${query.purchaseOrderId}::uuid`);
   if (query.warehouseId) conditions.push(sql`pr.warehouse_id = ${query.warehouseId}::uuid`);
+  if (query.dateFrom) {
+    conditions.push(sql`pr.received_at >= (${query.dateFrom}::date)::timestamptz`);
+  }
+  if (query.dateTo) {
+    conditions.push(sql`pr.received_at < ((${query.dateTo}::date) + interval '1 day')::timestamptz`);
+  }
   if (query.q && query.q.trim().length > 0) {
     const pattern = `%${escapeLikePattern(query.q.trim())}%`;
     conditions.push(sql`(
@@ -258,7 +265,9 @@ export async function listPurchaseReceiptsService(
 
   const [countRes, rowsRes] = await Promise.all([
     db.execute(sql`
-      SELECT count(*)::int AS total
+      SELECT
+        count(*)::int AS total,
+        COALESCE(SUM(pr.total_amount) FILTER (WHERE pr.status <> 'cancelled'), 0)::numeric(14,2)::text AS total_amount_sum
       FROM purchase_receipts pr
       LEFT JOIN suppliers s ON s.id = pr.supplier_id
       LEFT JOIN purchase_orders po ON po.id = pr.purchase_order_id
@@ -298,7 +307,9 @@ export async function listPurchaseReceiptsService(
     `),
   ]);
 
-  const total = Number(normalizeRows<{ total: number }>(countRes)[0]?.total ?? 0);
+  const aggRow = normalizeRows<{ total: number; total_amount_sum: string | null }>(countRes)[0];
+  const total = Number(aggRow?.total ?? 0);
+  const totalAmountSum = costVisible ? String(aggRow?.total_amount_sum ?? '0.00') : null;
   const items: PurchaseReceiptListItemDto[] = normalizeRows<Record<string, unknown>>(rowsRes).map(
     (r) => ({
       id: String(r['id']),
@@ -325,7 +336,7 @@ export async function listPurchaseReceiptsService(
     }),
   );
 
-  return { items, total, page: query.page, limit: query.limit, costVisible };
+  return { items, total, page: query.page, limit: query.limit, costVisible, totalAmountSum };
 }
 
 export async function getPurchaseReceiptDetailService(

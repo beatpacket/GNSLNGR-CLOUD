@@ -706,8 +706,42 @@ export async function listPosOperationsRepo(
           WHERE fa2.fiscal_receipt_id = fr.id
           ORDER BY fa2.attempt_no DESC
           LIMIT 1
-        ) AS latest_error_message
+        ) AS latest_error_message,
+        COALESCE(li.items_count, 0)::int AS items_count,
+        COALESCE(li.items_json, '[]'::jsonb) AS items_json
       FROM combined cb
+      LEFT JOIN LATERAL (
+        SELECT
+          COUNT(*)::int AS items_count,
+          jsonb_agg(
+            jsonb_build_object(
+              'productName', sub.product_name,
+              'qty', sub.qty,
+              'lineTotal', sub.line_total
+            )
+            ORDER BY sub.sort_id
+          ) AS items_json
+        FROM (
+          SELECT
+            si.id AS sort_id,
+            COALESCE(si.product_name_snapshot, p.name, 'Товар') AS product_name,
+            si.qty::text AS qty,
+            si.line_total::text AS line_total
+          FROM sale_items si
+          LEFT JOIN products p ON p.id = si.product_id
+          WHERE cb.document_type = 'sale' AND si.sale_id = cb.document_id
+          UNION ALL
+          SELECT
+            ri.id AS sort_id,
+            COALESCE(ri.product_name_snapshot, p.name, 'Товар') AS product_name,
+            ri.qty::text AS qty,
+            ri.line_total::text AS line_total
+          FROM return_items ri
+          LEFT JOIN products p ON p.id = ri.product_id
+          WHERE cb.document_type = 'return' AND ri.return_id = cb.document_id
+          LIMIT 20
+        ) sub
+      ) li ON TRUE
       LEFT JOIN LATERAL (
         SELECT *
         FROM fiscal_receipts fr0
@@ -732,31 +766,47 @@ export async function listPosOperationsRepo(
         OR lower(COALESCE(customer_name, '')) LIKE ${searchPattern}
         OR lower(COALESCE(fn_number, '')) LIKE ${searchPattern}
         OR lower(COALESCE(fd_number, '')) LIKE ${searchPattern}
+        OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements(items_json) elem
+          WHERE lower(COALESCE(elem->>'productName', '')) LIKE ${searchPattern}
+        )
       )
     ORDER BY document_date DESC
     LIMIT ${limit}
   `);
 
-  return normalizeRows<Record<string, unknown>>(res).map((r) => ({
-    documentType: String(r['document_type']) as 'sale' | 'return',
-    documentId: String(r['document_id']),
-    documentNumber: String(r['document_number']),
-    documentDate: new Date(String(r['document_date'])).toISOString(),
-    operationalStatus: String(r['operational_status']),
-    totalAmount: String(r['total_amount']),
-    paymentMethodSummary: (r['payment_method_summary'] as string) ?? null,
-    customerName: (r['customer_name'] as string) ?? null,
-    warehouseId: String(r['warehouse_id']),
-    warehouseName: (r['warehouse_name'] as string) ?? null,
-    cashShiftId: (r['cash_shift_id'] as string) ?? null,
-    fiscalStatus: String(r['fiscal_status']) as FiscalReceiptStatus | 'not_started',
-    fiscalReceiptId: (r['fiscal_receipt_id'] as string) ?? null,
-    fnNumber: (r['fn_number'] as string) ?? null,
-    fdNumber: (r['fd_number'] as string) ?? null,
-    fpdCode: (r['fpd_code'] as string) ?? null,
-    hasUnresolvedAttempt: Boolean(r['has_unresolved_attempt']),
-    latestErrorMessage: (r['latest_error_message'] as string) ?? null,
-  }));
+  return normalizeRows<Record<string, unknown>>(res).map((r) => {
+    const rawItems = Array.isArray(r['items_json']) ? (r['items_json'] as unknown[]) : [];
+    const itemsPreview = rawItems
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .map((x) => ({
+        productName: String(x['productName'] ?? 'Товар'),
+        qty: String(x['qty'] ?? '0'),
+        lineTotal: String(x['lineTotal'] ?? '0'),
+      }));
+    return {
+      documentType: String(r['document_type']) as 'sale' | 'return',
+      documentId: String(r['document_id']),
+      documentNumber: String(r['document_number']),
+      documentDate: new Date(String(r['document_date'])).toISOString(),
+      operationalStatus: String(r['operational_status']),
+      totalAmount: String(r['total_amount']),
+      paymentMethodSummary: (r['payment_method_summary'] as string) ?? null,
+      customerName: (r['customer_name'] as string) ?? null,
+      warehouseId: String(r['warehouse_id']),
+      warehouseName: (r['warehouse_name'] as string) ?? null,
+      cashShiftId: (r['cash_shift_id'] as string) ?? null,
+      fiscalStatus: String(r['fiscal_status']) as FiscalReceiptStatus | 'not_started',
+      fiscalReceiptId: (r['fiscal_receipt_id'] as string) ?? null,
+      fnNumber: (r['fn_number'] as string) ?? null,
+      fdNumber: (r['fd_number'] as string) ?? null,
+      fpdCode: (r['fpd_code'] as string) ?? null,
+      hasUnresolvedAttempt: Boolean(r['has_unresolved_attempt']),
+      latestErrorMessage: (r['latest_error_message'] as string) ?? null,
+      itemsCount: Number(r['items_count'] ?? itemsPreview.length),
+      itemsPreview,
+    };
+  });
 }
 
 export async function getPosPaymentsForDocumentRepo(

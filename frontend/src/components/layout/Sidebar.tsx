@@ -47,6 +47,7 @@ interface SidebarProps {
   onNavigate: (path: string) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  collapsed?: boolean;
 }
 
 export function Sidebar({
@@ -54,6 +55,7 @@ export function Sidebar({
   onNavigate,
   mobileOpen,
   onCloseMobile,
+  collapsed = false,
 }: SidebarProps) {
   const { user, hasPermission, logout } = useAuth();
   const [collapsedGroups, setCollapsedGroups] = useState<CollapsedGroupsMap>(
@@ -75,15 +77,19 @@ export function Sidebar({
     });
   }, []);
 
-  const canAccessPos =
-    hasPermission('pos.operate') ||
-    hasPermission('pos.fiscal.read') ||
+  const canOperateTerminal = hasPermission('pos.operate');
+  const canAccessPosSettings =
     hasPermission('pos.kkt.manage') ||
-    hasPermission('pos.fiscal.reconcile');
+    hasPermission('pos.fiscal.read') ||
+    hasPermission('pos.fiscal.reconcile') ||
+    hasPermission('pos.shift.manage') ||
+    hasPermission('pos.operate');
 
-  const visibleSections = NAV_SECTIONS.filter(
-    (section) => section.id !== 'pos' && hasPermission(section.permission),
-  );
+  const visibleSections = NAV_SECTIONS.filter((section) => {
+    if (section.id === 'pos') return false;
+    if (section.id === 'pos-settings') return canAccessPosSettings;
+    return hasPermission(section.permission);
+  });
 
   const grouped = GROUP_ORDER.map((groupId) => ({
     groupId,
@@ -96,8 +102,99 @@ export function Sidebar({
     onCloseMobile();
   };
 
-  const isPosActive = activePath === '/pos' || activePath.startsWith('/pos/');
+  const isTerminalActive = activePath === '/pos';
   const primaryRole = user?.roles[0]?.name ?? 'Сотрудник';
+
+  const renderCollapsedRail = () => (
+    <aside
+      aria-label="Компактная навигация ERP"
+      className="w-[60px] h-full flex flex-col items-center bg-[#F7F8FA] border-r border-[#EAECEF] select-none shrink-0 py-2.5"
+    >
+      <button
+        type="button"
+        onClick={() => onNavigate('/')}
+        title="GUNSLINGER — Главная"
+        aria-label="GUNSLINGER — Главная"
+        className="w-9 h-9 rounded-lg flex items-center justify-center text-[13px] font-bold tracking-tight text-[#111315] hover:bg-[#ECEEF2] transition-colors duration-100 cursor-pointer shrink-0"
+      >
+        G
+      </button>
+
+      <nav className="flex-1 w-full overflow-y-auto flex flex-col items-center py-2.5 gap-1">
+        {grouped.map((group, groupIndex) => (
+          <React.Fragment key={group.groupId}>
+            {groupIndex > 0 && <div className="w-6 h-px bg-[#E5E7EB] my-1.5 shrink-0" />}
+            {group.items.map((section) => {
+              const Icon = SECTION_ICONS[section.id];
+              const isActive =
+                section.path === '/'
+                  ? activePath === '/'
+                  : section.id === 'pos-settings'
+                    ? activePath === '/pos/settings' || activePath === '/pos/admin'
+                    : activePath === section.path || activePath.startsWith(`${section.path}/`);
+
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => handleClick(section)}
+                  title={section.label}
+                  aria-label={section.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors duration-100 cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-[#E5E7EB] text-[#111315]'
+                      : 'text-[#6B7280] hover:bg-[#ECEEF2] hover:text-[#111315]'
+                  }`}
+                >
+                  <Icon className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                </button>
+              );
+            })}
+          </React.Fragment>
+        ))}
+      </nav>
+
+      {canOperateTerminal && (
+        <div className="pt-2 pb-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('/pos')}
+            title="Кассовый терминал"
+            aria-label="Кассовый терминал"
+            aria-current={isTerminalActive ? 'page' : undefined}
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors duration-100 cursor-pointer ${
+              isTerminalActive
+                ? 'bg-[#111315] text-white shadow-sm'
+                : 'bg-white text-[#111315] border border-[#E3E6EA] hover:border-[#111315]'
+            }`}
+          >
+            <Store className="w-[18px] h-[18px]" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
+      {user && (
+        <div className="pt-1.5 border-t border-[#EAECEF] flex flex-col items-center gap-1.5 w-full shrink-0">
+          <div
+            title={`${user.fullName} · ${primaryRole}`}
+            className="w-7 h-7 rounded-md bg-[#E5E7EB] flex items-center justify-center text-[10px] font-semibold text-[#111315]"
+          >
+            {getInitials(user.fullName)}
+          </div>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            title="Выйти из системы"
+            aria-label="Выйти из системы"
+            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[#6B7280] hover:bg-[#ECEEF2] hover:text-[#111315] transition-colors duration-100 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+          </button>
+        </div>
+      )}
+    </aside>
+  );
 
   const renderSidebarContent = (isMobileDrawer: boolean) => (
     <aside
@@ -158,8 +255,10 @@ export function Sidebar({
                     const isActive =
                       section.path === '/'
                         ? activePath === '/'
-                        : activePath === section.path ||
-                          activePath.startsWith(`${section.path}/`);
+                        : section.id === 'pos-settings'
+                          ? activePath === '/pos/settings' || activePath === '/pos/admin'
+                          : activePath === section.path ||
+                            activePath.startsWith(`${section.path}/`);
 
                     return (
                       <li key={section.id}>
@@ -193,7 +292,7 @@ export function Sidebar({
         })}
       </nav>
 
-      {canAccessPos && (
+      {canOperateTerminal && (
         <div className="px-2.5 pt-2 pb-1.5 shrink-0">
           <button
             type="button"
@@ -201,20 +300,20 @@ export function Sidebar({
               onNavigate('/pos');
               onCloseMobile();
             }}
-            aria-current={isPosActive ? 'page' : undefined}
+            aria-current={isTerminalActive ? 'page' : undefined}
             className={`w-full h-10 px-3 rounded-[var(--radius-md)] border flex items-center justify-center gap-2 text-[13px] font-medium whitespace-nowrap transition-colors duration-100 cursor-pointer ${
-              isPosActive
+              isTerminalActive
                 ? 'bg-[var(--button-primary-bg)] text-[var(--button-primary-text)] border-transparent'
                 : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)] shadow-[var(--shadow-control)]'
             }`}
           >
             <Store
               className={`w-4 h-4 shrink-0 ${
-                isPosActive ? '' : 'text-emerald-600 dark:text-emerald-400'
+                isTerminalActive ? '' : 'text-emerald-600 dark:text-emerald-400'
               }`}
               strokeWidth={ICON_STROKE}
             />
-            <span>Касса</span>
+            <span>Кассовый терминал</span>
           </button>
         </div>
       )}
@@ -255,7 +354,9 @@ export function Sidebar({
 
   return (
     <>
-      <div className="hidden md:flex h-full">{renderSidebarContent(false)}</div>
+      <div className="hidden md:flex h-full">
+        {collapsed ? renderCollapsedRail() : renderSidebarContent(false)}
+      </div>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div

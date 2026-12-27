@@ -296,7 +296,7 @@ export const transitionWarehouseDocumentSchema = z.object({
 
 export const reviewDiscrepancySchema = z.object({
   status: z.enum(['open', 'in_review', 'resolved', 'ignored']),
-  resolutionNote: z.string().trim().min(2, 'Укажите комментарий проверки').max(1000),
+  resolutionNote: z.string().trim().max(1000).optional(),
 });
 
 export type PostWarehouseDocumentInput = z.infer<typeof postWarehouseDocumentSchema>;

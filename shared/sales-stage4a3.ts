@@ -313,6 +313,14 @@ export const salesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+export const salesSummaryQuerySchema = z.object({
+  warehouseId: uuidSchema.optional(),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+export type SalesSummaryQueryInput = z.infer<typeof salesSummaryQuerySchema>;
+
 export const salesProductSearchQuerySchema = z.object({
   q: z.string().trim().max(200).default(''),
   warehouseId: uuidSchema.optional(),
@@ -431,6 +439,7 @@ export interface SaleListItemDto {
   costCompleteness: 'full' | 'partial' | 'missing' | null;
   paymentMethodSummary: SalePaymentMethodSummary | null;
   itemsCount: number;
+  itemsPreview?: Array<{ productName: string; qty: string }>;
   hasReturns: boolean;
   version: number;
   isPreCutoverTest: boolean;
@@ -587,6 +596,13 @@ export interface SalesProductSearchItemDto {
   ledgerQty: string | null;
   externalSyncStatus: string;
   isStockUnknown: boolean;
+  primaryImageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: string | null;
+}
+
+export interface PosRelatedProductItemDto extends SalesProductSearchItemDto {
+  relationSource: 'bought_together' | 'complementary' | 'same_category' | 'popular';
 }
 
 export interface SalesCustomerSearchItemDto {

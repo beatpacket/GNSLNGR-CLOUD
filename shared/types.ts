@@ -229,12 +229,15 @@ export interface ApiErrorEnvelope {
 
 export type CatalogStatusFilter = 'active' | 'archived' | 'all';
 
+export type CatalogPhotoFilter = 'all' | 'missing' | 'with_photo';
+
 export type CatalogSortBy =
   | 'name'
   | 'retail_price'
   | 'sku'
   | 'external_code'
-  | 'updated_at';
+  | 'updated_at'
+  | 'photo_priority';
 
 export type SortDirection = 'asc' | 'desc';
 

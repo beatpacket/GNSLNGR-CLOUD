@@ -3266,12 +3266,13 @@ export async function reviewInventoryDiscrepancyService(
       throw new AppError(404, 'DISCREPANCY_NOT_FOUND', 'Расхождение не найдено.');
     }
 
+    const normalizedNote = input.resolutionNote?.trim() ? input.resolutionNote.trim() : null;
     const isTerminal = input.status === 'resolved' || input.status === 'ignored';
     const updRes = await tx.execute(sql`
       UPDATE inventory_discrepancies
       SET
         status = ${input.status},
-        resolution_note = ${input.resolutionNote},
+        resolution_note = ${normalizedNote},
         assigned_user_id = ${actor.userId}::uuid,
         resolved_at = ${isTerminal ? sql`now()` : sql`NULL`}
       WHERE id = ${discrepancyId}::uuid
@@ -3280,7 +3281,7 @@ export async function reviewInventoryDiscrepancyService(
     const updated = normalizeSqlRows<{
       id: string;
       status: string;
-      resolution_note: string;
+      resolution_note: string | null;
       resolved_at: Date | string | null;
     }>(updRes)[0]!;
 
@@ -3302,7 +3303,7 @@ export async function reviewInventoryDiscrepancyService(
     return {
       id: updated.id,
       status: updated.status,
-      resolutionNote: updated.resolution_note,
+      resolutionNote: updated.resolution_note ?? '',
       resolvedAt: updated.resolved_at
         ? updated.resolved_at instanceof Date
           ? updated.resolved_at.toISOString()

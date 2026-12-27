@@ -592,7 +592,7 @@ export interface PosCheckoutResultDto {
   totalAmount: string;
   payments: PosPaymentTransactionDto[];
   fiscalized: boolean;
-  fiscalStatus: FiscalReceiptStatus;
+  fiscalStatus: FiscalReceiptStatus | 'not_started';
   fiscalReceipt: FiscalReceiptDto | null;
   latestAttempt: FiscalAttemptDto | null;
   preFiscalValidation: PreFiscalValidationResultDto | null;
@@ -620,11 +620,14 @@ export interface PosOperationListItemDto {
   fpdCode: string | null;
   hasUnresolvedAttempt: boolean;
   latestErrorMessage: string | null;
+  itemsCount?: number;
+  itemsPreview?: Array<{ productName: string; qty: string; lineTotal: string }>;
 }
 
 export interface PosWorkspaceContextResponse {
   registers: CashRegisterDto[];
   activeShift: CashShiftDto | null;
+  lastClosedShift?: CashShiftDto | null;
   fiscalMode: string;
   posWebEnabled: boolean;
   reconciliationQueueCount: number;

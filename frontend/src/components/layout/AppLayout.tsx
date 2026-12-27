@@ -8,6 +8,8 @@ interface AppLayoutProps {
   activePath: string;
   pageTitle: string;
   onNavigate: (path: string) => void;
+  terminalMode?: boolean;
+  standalone?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,10 +18,37 @@ export function AppLayout({
   activePath,
   pageTitle,
   onNavigate,
+  terminalMode = false,
+  standalone = false,
   children,
 }: AppLayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const isHomeDashboard = activeSectionId === 'home' && activePath === '/';
+
+  if (standalone) {
+    return (
+      <div className="h-full w-full overflow-hidden bg-white text-[#111315]">
+        {children}
+      </div>
+    );
+  }
+
+  if (terminalMode) {
+    return (
+      <div className="h-full w-full flex overflow-hidden bg-white text-[#111315]">
+        <Sidebar
+          activePath={activePath}
+          onNavigate={onNavigate}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+          collapsed
+        />
+        <main className="flex-1 min-w-0 h-full overflow-hidden bg-white text-[#111315]">
+          {children}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full w-full flex overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">

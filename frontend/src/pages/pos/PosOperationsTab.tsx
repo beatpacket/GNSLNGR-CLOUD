@@ -31,12 +31,14 @@ import {
   formatDateTimeRu,
   formatMoneyRu,
   makeIdempotencyKey,
+  OPERATIONAL_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   RECEIPT_KIND_LABELS,
 } from './posFormatters.ts';
 
 interface PosOperationsTabProps {
   activeShift: CashShiftDto | null;
+  hasActiveKkt: boolean;
   canOperatePos: boolean;
   canReadFiscal: boolean;
   onDataChanged: () => Promise<void>;
@@ -45,9 +47,9 @@ interface PosOperationsTabProps {
 const FISCAL_FILTER_OPTIONS: Array<{ value: PosOperationFiscalFilter; label: string }> = [
   { value: 'all', label: 'Все фискальные статусы' },
   { value: 'fiscalized', label: 'Фискализированы' },
-  { value: 'not_started', label: 'Без фискализации' },
+  { value: 'not_started', label: 'Без ККТ' },
   { value: 'failed', label: 'Ошибки фискализации' },
-  { value: 'unknown_outcome', label: 'unknown_outcome' },
+  { value: 'unknown_outcome', label: 'Неизвестный исход' },
   { value: 'requires_reconciliation', label: 'Требуют сверки' },
   { value: 'blocked_validation', label: 'Заблокированы проверкой' },
   { value: 'not_required', label: 'Не требуется (НПД)' },
@@ -55,13 +57,15 @@ const FISCAL_FILTER_OPTIONS: Array<{ value: PosOperationFiscalFilter; label: str
 
 export function PosOperationsTab({
   activeShift,
+  hasActiveKkt,
   canOperatePos,
   canReadFiscal,
   onDataChanged,
 }: PosOperationsTabProps) {
   const [fiscalFilter, setFiscalFilter] = useState<PosOperationFiscalFilter>('all');
   const [docTypeFilter, setDocTypeFilter] = useState<'all' | 'sale' | 'return'>('all');
-  const [onlyCurrentShift, setOnlyCurrentShift] = useState(false);
+  const [onlyCurrentShift, setOnlyCurrentShift] = useState<boolean>(() => Boolean(activeShift));
+  const [expandedDocKey, setExpandedDocKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<PosOperationListItemDto[]>([]);
   const [loading, setLoading] = useState(false);
@@ -259,10 +263,10 @@ export function PosOperationsTab({
             <div className="space-y-1 text-[13px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-[var(--text-primary)]">
-                  Возврат {returnResult.documentNumber} проведён в ERP ({formatMoneyRu(returnResult.totalAmount)})
+                  Возврат {returnResult.documentNumber} проведён ({formatMoneyRu(returnResult.totalAmount)})
                 </span>
                 <StatusText tone={FISCAL_STATUS_META[returnResult.fiscalStatus].tone}>
-                  ККТ: {FISCAL_STATUS_META[returnResult.fiscalStatus].label}
+                  {FISCAL_STATUS_META[returnResult.fiscalStatus].label}
                 </StatusText>
               </div>
               {returnResult.fiscalNotice && (
@@ -296,133 +300,215 @@ export function PosOperationsTab({
       )}
 
       {/* Filters */}
-      <SurfaceCard variant="elevated" padding="sm">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-          <div className="md:col-span-4 relative">
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex-1 min-w-[200px] relative">
             <Search
-              className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={ICON_STROKE}
             />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Номер документа, покупатель..."
-              className="w-full h-[var(--control-height-sm)] pl-8 pr-2.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--input-bg)] text-[12px] text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+              placeholder="Товар, номер чека или покупатель..."
+              className="w-full h-9 pl-8 pr-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--input-bg)] text-[13px] text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
             />
           </div>
-          <div className="md:col-span-3">
-            <FieldSelect
-              size="sm"
-              value={fiscalFilter}
-              onChange={(e) => setFiscalFilter(e.target.value as PosOperationFiscalFilter)}
-            >
-              {FISCAL_FILTER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </FieldSelect>
-          </div>
-          <div className="md:col-span-2">
+          {activeShift && (
+            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[#F5F6F8] p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setOnlyCurrentShift(true)}
+                className={`h-8 px-3 rounded-md text-[12.5px] font-medium transition-colors cursor-pointer ${
+                  onlyCurrentShift
+                    ? 'bg-white text-[#111315] shadow-sm'
+                    : 'text-[#6B7280] hover:text-[#111315]'
+                }`}
+              >
+                Смена №{activeShift.shiftNumber}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyCurrentShift(false)}
+                className={`h-8 px-3 rounded-md text-[12.5px] font-medium transition-colors cursor-pointer ${
+                  !onlyCurrentShift
+                    ? 'bg-white text-[#111315] shadow-sm'
+                    : 'text-[#6B7280] hover:text-[#111315]'
+                }`}
+              >
+                Все
+              </button>
+            </div>
+          )}
+          <div className="w-[152px] shrink-0">
             <FieldSelect
               size="sm"
               value={docTypeFilter}
               onChange={(e) => setDocTypeFilter(e.target.value as 'all' | 'sale' | 'return')}
             >
-              <option value="all">Продажи и возвраты</option>
-              <option value="sale">Только продажи</option>
-              <option value="return">Только возвраты</option>
+              <option value="all">Все операции</option>
+              <option value="sale">Продажи</option>
+              <option value="return">Возвраты</option>
             </FieldSelect>
           </div>
-          <div className="md:col-span-3 flex items-center justify-between gap-2">
-            <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlyCurrentShift}
-                disabled={!activeShift}
-                onChange={(e) => setOnlyCurrentShift(e.target.checked)}
-              />
-              Только текущая смена
-            </label>
-            <Button variant="secondary" size="sm" onClick={() => void loadOperations()}>
-              Обновить
-            </Button>
-          </div>
+          {(hasActiveKkt || fiscalFilter !== 'all') && (
+            <div className="w-[176px] shrink-0">
+              <FieldSelect
+                size="sm"
+                value={fiscalFilter}
+                onChange={(e) => setFiscalFilter(e.target.value as PosOperationFiscalFilter)}
+              >
+                {FISCAL_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </FieldSelect>
+            </div>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => void loadOperations()}>
+            Обновить
+          </Button>
         </div>
-      </SurfaceCard>
 
-      {/* Operations Table */}
-      <SurfaceCard variant="elevated" padding="sm">
-        <DataTable
-          headers={
-            <>
-              <TableHeadCell>Документ</TableHeadCell>
-              <TableHeadCell>Дата</TableHeadCell>
-              <TableHeadCell>Покупатель / Склад</TableHeadCell>
-              <TableHeadCell align="right">Сумма</TableHeadCell>
-              <TableHeadCell>ERP статус</TableHeadCell>
-              <TableHeadCell>Фискализация</TableHeadCell>
-              <TableHeadCell>ФН / ФД / ФПД</TableHeadCell>
-              <TableHeadCell align="right">Действия</TableHeadCell>
-            </>
-          }
-        >
-          {loading && items.length === 0 ? (
-            <TableEmptyRow colSpan={8}>Загрузка операций...</TableEmptyRow>
-          ) : items.length === 0 ? (
-            <TableEmptyRow colSpan={8}>
-              Операции по выбранному фильтру не найдены.
-            </TableEmptyRow>
-          ) : (
-            items.map((row) => {
-              const fMeta = FISCAL_STATUS_META[row.fiscalStatus];
-              return (
-                <TableRow key={`${row.documentType}-${row.documentId}`}>
-                  <TableCell emphasis>
-                    <div className="flex items-center gap-1.5">
-                      <StatusText tone={row.documentType === 'sale' ? 'neutral' : 'info'}>
+        {/* Summary strip */}
+        {!loading && items.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] text-[var(--text-muted)] tabular-nums">
+            <span>
+              {onlyCurrentShift && activeShift ? `За смену №${activeShift.shiftNumber}` : 'Найдено'}:{' '}
+              <strong className="text-[var(--text-primary)] font-semibold">{items.length}</strong> опер.
+            </span>
+            <span>
+              Продажи:{' '}
+              <strong className="text-[var(--text-primary)] font-semibold">
+                {formatMoneyRu(
+                  items
+                    .filter((x) => x.documentType === 'sale')
+                    .reduce((acc, x) => acc + (Number.parseFloat(x.totalAmount) || 0), 0),
+                )}
+              </strong>
+              {items.some((x) => x.documentType === 'return') && (
+                <>
+                  {' · '}Возвраты:{' '}
+                  <strong className="text-rose-600 font-semibold">
+                    −
+                    {formatMoneyRu(
+                      items
+                        .filter((x) => x.documentType === 'return')
+                        .reduce((acc, x) => acc + (Number.parseFloat(x.totalAmount) || 0), 0),
+                    )}
+                  </strong>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Clean full-width operations list (zero horizontal scroll, shows sold products) */}
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-white divide-y divide-[#F1F2F4] overflow-hidden">
+        {loading && items.length === 0 ? (
+          <div className="py-10 text-center text-[13px] text-[var(--text-muted)]">
+            Загрузка операций...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="py-10 text-center text-[13px] text-[var(--text-muted)] space-y-2">
+            <div>
+              {onlyCurrentShift && activeShift
+                ? `В смене №${activeShift.shiftNumber} продаж и возвратов пока нет.`
+                : 'Операции по выбранному фильтру не найдены.'}
+            </div>
+            {onlyCurrentShift && activeShift && (
+              <button
+                type="button"
+                onClick={() => setOnlyCurrentShift(false)}
+                className="text-[12.5px] font-medium text-sky-600 hover:underline cursor-pointer"
+              >
+                Показать все операции
+              </button>
+            )}
+          </div>
+        ) : (
+          items.map((row) => {
+            const docKey = `${row.documentType}-${row.documentId}`;
+            const isExpanded = expandedDocKey === docKey;
+            const fMeta = FISCAL_STATUS_META[row.fiscalStatus];
+            const rowItems = row.itemsPreview ?? [];
+            const totalItemsCount = row.itemsCount ?? rowItems.length;
+            const payLabel =
+              row.paymentMethodSummary && row.paymentMethodSummary in PAYMENT_METHOD_LABELS
+                ? PAYMENT_METHOD_LABELS[row.paymentMethodSummary as PosPaymentMethod]
+                : row.paymentMethodSummary === 'mixed'
+                  ? 'Раздельная'
+                  : null;
+            const showFiscalBadge =
+              hasActiveKkt ||
+              row.fiscalStatus === 'failed' ||
+              row.fiscalStatus === 'failed_before_dispatch' ||
+              row.fiscalStatus === 'unknown_outcome' ||
+              row.fiscalStatus === 'fiscalized';
+            const showCustomer = Boolean(row.customerName && row.customerName.trim().length > 0);
+            const fmtQty = (raw: string) => {
+              const n = Number.parseFloat(raw);
+              if (!Number.isFinite(n)) return raw;
+              return Number.isInteger(n) ? String(n) : n.toFixed(3).replace(/\.?0+$/, '');
+            };
+
+            return (
+              <div key={docKey} className="hover:bg-[#FAFBFD] transition-colors">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setExpandedDocKey((prev) => (prev === docKey ? null : docKey))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setExpandedDocKey((prev) => (prev === docKey ? null : docKey));
+                    }
+                  }}
+                  className="px-4 py-3 space-y-2 cursor-pointer"
+                >
+                  {/* Top row: metadata left | total + actions right */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] min-w-0">
+                      <StatusText tone={row.documentType === 'sale' ? 'ok' : 'info'}>
                         {row.documentType === 'sale' ? 'Продажа' : 'Возврат'}
                       </StatusText>
-                      <span className="tabular-nums">{row.documentNumber}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell tone="secondary" tabular>
-                    {formatDateTimeRu(row.documentDate)}
-                  </TableCell>
-                  <TableCell tone="secondary">
-                    <div className="truncate max-w-[200px]">
-                      {row.customerName ?? 'Розничный покупатель'}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      {row.warehouseName ?? '—'}
-                    </div>
-                  </TableCell>
-                  <TableCell align="right" emphasis tabular>
-                    {formatMoneyRu(row.totalAmount)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusText tone={row.operationalStatus === 'posted' ? 'ok' : 'neutral'}>
-                      {row.operationalStatus}
-                    </StatusText>
-                  </TableCell>
-                  <TableCell>
-                    <div className="space-y-0.5">
-                      <StatusText tone={fMeta.tone}>{fMeta.label}</StatusText>
-                      {row.latestErrorMessage && (
-                        <div className="text-[11px] text-[var(--status-error)] max-w-[220px] truncate" title={row.latestErrorMessage}>
-                          {row.latestErrorMessage}
-                        </div>
+                      <span className="font-semibold text-[#111315] tabular-nums">
+                        {row.documentNumber}
+                      </span>
+                      <span className="text-[var(--text-muted)] tabular-nums">
+                        {formatDateTimeRu(row.documentDate)}
+                      </span>
+                      {payLabel && (
+                        <span className="text-[#4B5563]">· {payLabel}</span>
+                      )}
+                      {showCustomer && (
+                        <span
+                          className="text-[#4B5563] truncate max-w-[180px]"
+                          title={row.customerName ?? undefined}
+                        >
+                          · {row.customerName}
+                        </span>
+                      )}
+                      {showFiscalBadge && (
+                        <StatusText tone={fMeta.tone}>{fMeta.label}</StatusText>
                       )}
                     </div>
-                  </TableCell>
-                  <TableCell tone="muted" tabular>
-                    {row.fnNumber && row.fdNumber
-                      ? `ФД ${row.fdNumber} · ФПД ${row.fpdCode ?? '—'}`
-                      : '—'}
-                  </TableCell>
-                  <TableCell align="right">
-                    <div className="inline-flex items-center gap-1.5">
+
+                    <div
+                      className="flex items-center gap-2 shrink-0 ml-auto"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div
+                        className={`text-[15px] font-bold tabular-nums whitespace-nowrap ${
+                          row.documentType === 'return' ? 'text-rose-600' : 'text-[#111315]'
+                        }`}
+                      >
+                        {row.documentType === 'return' ? '−' : ''}
+                        {formatMoneyRu(row.totalAmount)}
+                      </div>
                       {row.documentType === 'sale' &&
                         row.operationalStatus === 'posted' &&
                         canOperatePos && (
@@ -446,7 +532,8 @@ export function PosOperationsTab({
                           Чек
                         </Button>
                       )}
-                      {row.fiscalStatus === 'not_started' &&
+                      {hasActiveKkt &&
+                        row.fiscalStatus === 'not_started' &&
                         row.operationalStatus === 'posted' &&
                         activeShift && (
                           <Button
@@ -459,13 +546,52 @@ export function PosOperationsTab({
                           </Button>
                         )}
                     </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })
-          )}
-        </DataTable>
-      </SurfaceCard>
+                  </div>
+
+                  {/* Bottom row: full-width sold products list aligned right under the total */}
+                  {rowItems.length > 0 ? (
+                    <div className="pt-1 border-t border-[#F3F4F6] text-[13px] leading-[1.45] text-[#1F2937] space-y-0.5">
+                      {(isExpanded ? rowItems : rowItems.slice(0, 2)).map((it, idx) => (
+                        <div key={idx} className="flex items-baseline justify-between gap-4">
+                          <span className={isExpanded ? 'min-w-0' : 'min-w-0 truncate'}>
+                            {it.productName}{' '}
+                            <span className="text-[#6B7280] tabular-nums whitespace-nowrap">
+                              × {fmtQty(it.qty)}
+                            </span>
+                          </span>
+                          <span className="text-[12.5px] text-[#6B7280] tabular-nums shrink-0 whitespace-nowrap">
+                            {formatMoneyRu(it.lineTotal)}
+                          </span>
+                        </div>
+                      ))}
+                      {!isExpanded && totalItemsCount > 2 && (
+                        <div className="text-[11.5px] text-sky-600 font-medium pt-0.5">
+                          + ещё {totalItemsCount - 2} поз. (нажмите, чтобы раскрыть)
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      Позиции не указаны
+                    </div>
+                  )}
+
+                  {row.latestErrorMessage && (
+                    <div className="text-[11.5px] text-[var(--status-error)]">
+                      {row.latestErrorMessage}
+                    </div>
+                  )}
+                  {isExpanded && row.fnNumber && row.fdNumber && (
+                    <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                      ФН {row.fnNumber} · ФД {row.fdNumber} · ФПД {row.fpdCode ?? '—'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
 
       {/* Return Checkout Drawer */}
       {returnableSale && (
@@ -480,8 +606,9 @@ export function PosOperationsTab({
             }
           />
           <p className="text-[12px] text-[var(--text-secondary)]">
-            Возврат использует неизменяемый налоговый снимок (tax_snapshot_json) исходной продажи.
-            Допускается полный и частичный возврат в пределах оставшегося количества и суммы.
+            {hasActiveKkt
+              ? 'Возврат использует зафиксированные налоговые параметры исходной продажи. Допускается полный и частичный возврат в пределах оставшегося количества и суммы.'
+              : 'Возврат вернёт товар на склад и зафиксирует возврат средств по текущей смене в режиме без ККТ. Допускается полный и частичный возврат.'}
           </p>
 
           <DataTable
@@ -615,7 +742,11 @@ export function PosOperationsTab({
                 disabled={returnSubmitting || selectedReturnTotal <= 0 || !activeShift}
                 onClick={submitReturn}
               >
-                {returnSubmitting ? 'Проведение возврата...' : 'Провести возврат и фискализировать'}
+                {returnSubmitting
+                  ? 'Проведение возврата...'
+                  : hasActiveKkt
+                    ? 'Провести возврат и фискализировать'
+                    : 'Провести возврат'}
               </Button>
             </div>
           </div>

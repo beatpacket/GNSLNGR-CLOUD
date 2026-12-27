@@ -46,6 +46,11 @@ import {
   TableHeadCell,
   TableRow,
 } from '../components/ui/Primitives.tsx';
+import {
+  PeriodSwitcher,
+  getPeriodDateRange,
+  type PeriodKey,
+} from '../components/ui/PeriodSwitcher.tsx';
 import { ApiClientError, apiClient } from '../services/api.ts';
 import { PurchaseOrderFormModal } from './purchases/PurchaseOrderFormModal.tsx';
 import { PurchaseReceiptFormModal } from './purchases/PurchaseReceiptFormModal.tsx';
@@ -150,15 +155,17 @@ function readInitialUrlState(): {
   orderId: string | null;
   receiptId: string | null;
   newOrderSupplierId: string | null;
+  openNewReceipt: boolean;
 } {
   const params = new URLSearchParams(window.location.search);
   const rawTab = params.get('tab');
   const orderId = params.get('order');
   const receiptId = params.get('receipt') || (params.get('type') === 'purchase_receipt' ? params.get('id') : null);
   const newOrderSupplierId = params.get('newOrderSupplier');
+  const openNewReceipt = params.get('action') === 'new-receipt';
 
   let tab: PurchasesTab = 'orders';
-  if (rawTab === 'receipts' || receiptId) tab = 'receipts';
+  if (rawTab === 'receipts' || receiptId || openNewReceipt) tab = 'receipts';
   else if (rawTab === 'analytics') tab = 'analytics';
   else if (rawTab === 'orders' || orderId) tab = 'orders';
 
@@ -167,7 +174,16 @@ function readInitialUrlState(): {
     orderId: orderId?.trim() || null,
     receiptId: receiptId?.trim() || null,
     newOrderSupplierId: newOrderSupplierId?.trim() || null,
+    openNewReceipt,
   };
+}
+
+function clearActionQueryParam(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('action')) return;
+  url.searchParams.delete('action');
+  const search = url.searchParams.toString();
+  window.history.replaceState({}, '', `${url.pathname}${search ? `?${search}` : ''}${url.hash}`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -267,6 +283,12 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [warehouses, setWarehouses] = useState<WarehouseRecordDto[]>([]);
   const [suppliers, setSuppliers] = useState<WarehouseSupplierOptionDto[]>([]);
 
+  // Period filter state (defaults to week)
+  const initialPeriodRange = React.useMemo(() => getPeriodDateRange('week'), []);
+  const [period, setPeriod] = useState<PeriodKey>('week');
+  const [dateFrom, setDateFrom] = useState(initialPeriodRange.dateFrom);
+  const [dateTo, setDateTo] = useState(initialPeriodRange.dateTo);
+
   // Orders list state
   const [ordersData, setOrdersData] = useState<{
     items: PurchaseOrderListItemDto[];
@@ -274,6 +296,7 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
     page: number;
     limit: number;
     costVisible: boolean;
+    totalAmountSum: string | null;
   } | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersQ, setOrdersQ] = useState('');
@@ -291,6 +314,7 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
     page: number;
     limit: number;
     costVisible: boolean;
+    totalAmountSum: string | null;
   } | null>(null);
   const [receiptsLoading, setReceiptsLoading] = useState(false);
   const [receiptsQ, setReceiptsQ] = useState('');
@@ -324,7 +348,14 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
     mode: 'create' | 'edit';
     initial?: PurchaseReceiptDetailDto | null;
     fromOrder?: PurchaseOrderDetailDto | null;
-  } | null>(null);
+  } | null>(() => (initialUrl.openNewReceipt && canWrite ? { mode: 'create' } : null));
+
+  useEffect(() => {
+    if (initialUrl.openNewReceipt) {
+      clearActionQueryParam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [closeShortOrderId, setCloseShortOrderId] = useState<string | null>(null);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -356,6 +387,8 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
       const data = await apiClient.listPurchaseOrders({
         q: ordersQ.trim() || undefined,
         status: ordersStatus,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
         page: ordersPage,
         limit: 25,
       });
@@ -365,7 +398,7 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
     } finally {
       setOrdersLoading(false);
     }
-  }, [ordersQ, ordersStatus, ordersPage]);
+  }, [ordersQ, ordersStatus, dateFrom, dateTo, ordersPage]);
 
   const loadOrderDetail = useCallback(async (id: string) => {
     setOrderDetailLoading(true);
@@ -389,6 +422,8 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
         q: receiptsQ.trim() || undefined,
         status: receiptsStatus,
         source: receiptsSource,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
         page: receiptsPage,
         limit: 25,
       });
@@ -398,7 +433,7 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
     } finally {
       setReceiptsLoading(false);
     }
-  }, [receiptsQ, receiptsStatus, receiptsSource, receiptsPage]);
+  }, [receiptsQ, receiptsStatus, receiptsSource, dateFrom, dateTo, receiptsPage]);
 
   const loadReceiptDetail = useCallback(async (id: string) => {
     setReceiptDetailLoading(true);
@@ -1349,42 +1384,95 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
   /* -------------------------------------------------------------------------- */
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Закупки"
-        description="Операционный контур закупок: заказы поставщикам, поступления товара с распределением доп. расходов в FIFO (BR-029) и аналитика надёжности."
         action={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PeriodSwitcher
+              value={period}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              ariaLabel="Период закупок"
+              onChange={(nextPeriod, range) => {
+                setPeriod(nextPeriod);
+                setDateFrom(range.dateFrom);
+                setDateTo(range.dateTo);
+                setOrdersPage(1);
+                setReceiptsPage(1);
+              }}
+              onCustomRangeChange={(range) => {
+                setPeriod('custom');
+                setDateFrom(range.dateFrom);
+                setDateTo(range.dateTo);
+                setOrdersPage(1);
+                setReceiptsPage(1);
+              }}
+            />
             {canWrite && (
-              <>
+              <div className="flex items-center gap-2">
                 <Button
-                  size="sm"
+                  size="md"
                   variant="secondary"
                   onClick={() => setReceiptModal({ mode: 'create' })}
                 >
-                  <PackagePlus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                  Прямое поступление
+                  <PackagePlus className="w-4 h-4" strokeWidth={ICON_STROKE} />
+                  Поступление
                 </Button>
                 <Button
-                  size="sm"
+                  size="md"
                   variant="primary"
                   onClick={() => setOrderModal({ mode: 'create' })}
                 >
-                  <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                  Новый заказ поставщику
+                  <Plus className="w-4 h-4" strokeWidth={2} />
+                  Новый заказ
                 </Button>
-              </>
+              </div>
             )}
           </div>
         }
       />
+
+      {activeTab === 'orders' && ordersData && (
+        <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] grid grid-cols-2 divide-x divide-[var(--divider)]">
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Сумма заказов</div>
+            <div className="text-[24px] leading-tight font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
+              {ordersData.costVisible ? formatMoney(ordersData.totalAmountSum) : '—'}
+            </div>
+          </div>
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Всего заказов</div>
+            <div className="text-[18px] leading-tight font-medium tabular-nums text-[var(--text-secondary)] mt-0.5">
+              {formatInt(ordersData.total)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'receipts' && receiptsData && (
+        <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] grid grid-cols-2 divide-x divide-[var(--divider)]">
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Сумма поступлений</div>
+            <div className="text-[24px] leading-tight font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
+              {receiptsData.costVisible ? formatMoney(receiptsData.totalAmountSum) : '—'}
+            </div>
+          </div>
+          <div className="px-4 py-3 flex flex-col justify-center">
+            <div className="text-[11px] text-[var(--text-muted)]">Всего поступлений</div>
+            <div className="text-[18px] leading-tight font-medium tabular-nums text-[var(--text-secondary)] mt-0.5">
+              {formatInt(receiptsData.total)}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedTabs<PurchasesTab>
           value={activeTab}
           onChange={switchTab}
           options={[
-            { id: 'orders', label: 'Заказы поставщикам' },
+            { id: 'orders', label: 'Заказы' },
             { id: 'receipts', label: 'Поступления' },
             { id: 'analytics', label: 'Аналитика и цены' },
           ]}
@@ -1392,6 +1480,8 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
         <Button
           size="sm"
           variant="secondary"
+          title="Обновить"
+          aria-label="Обновить"
           onClick={() => {
             if (activeTab === 'orders') void loadOrders();
             else if (activeTab === 'receipts') void loadReceipts();
@@ -1399,7 +1489,6 @@ export function PurchasesPage({ onNavigate }: { onNavigate: (path: string) => vo
           }}
         >
           <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-          Обновить
         </Button>
       </div>
 

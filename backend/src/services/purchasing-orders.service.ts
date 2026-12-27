@@ -253,6 +253,7 @@ export async function listPurchaseOrdersService(
   page: number;
   limit: number;
   costVisible: boolean;
+  totalAmountSum: string | null;
 }> {
   assertPurchasingPermission(actor, 'purchases.read');
   const costVisible = canViewCostPrices(actor.permissions);
@@ -266,6 +267,12 @@ export async function listPurchaseOrdersService(
   }
   if (query.warehouseId) {
     conditions.push(sql`po.warehouse_id = ${query.warehouseId}::uuid`);
+  }
+  if (query.dateFrom) {
+    conditions.push(sql`po.order_date >= (${query.dateFrom}::date)::timestamptz`);
+  }
+  if (query.dateTo) {
+    conditions.push(sql`po.order_date < ((${query.dateTo}::date) + interval '1 day')::timestamptz`);
   }
   if (query.q && query.q.trim().length > 0) {
     const pattern = `%${escapeLikePattern(query.q.trim())}%`;
@@ -281,7 +288,9 @@ export async function listPurchaseOrdersService(
 
   const [countRes, rowsRes] = await Promise.all([
     db.execute(sql`
-      SELECT count(*)::int AS total
+      SELECT
+        count(*)::int AS total,
+        COALESCE(SUM(po.total_amount) FILTER (WHERE po.status <> 'cancelled'), 0)::numeric(14,2)::text AS total_amount_sum
       FROM purchase_orders po
       INNER JOIN suppliers s ON s.id = po.supplier_id
       WHERE ${whereClause}
@@ -321,7 +330,9 @@ export async function listPurchaseOrdersService(
     `),
   ]);
 
-  const total = Number(normalizeRows<{ total: number }>(countRes)[0]?.total ?? 0);
+  const aggRow = normalizeRows<{ total: number; total_amount_sum: string | null }>(countRes)[0];
+  const total = Number(aggRow?.total ?? 0);
+  const totalAmountSum = costVisible ? String(aggRow?.total_amount_sum ?? '0.00') : null;
   const items: PurchaseOrderListItemDto[] = normalizeRows<Record<string, unknown>>(rowsRes).map(
     (r) => ({
       id: String(r['id']),
@@ -344,7 +355,7 @@ export async function listPurchaseOrdersService(
     }),
   );
 
-  return { items, total, page: query.page, limit: query.limit, costVisible };
+  return { items, total, page: query.page, limit: query.limit, costVisible, totalAmountSum };
 }
 
 export async function getPurchaseOrderDetailService(

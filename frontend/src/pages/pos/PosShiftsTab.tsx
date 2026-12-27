@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDownCircle, ArrowUpCircle, Clock, Lock, Unlock } from 'lucide-react';
+import { Clock, RefreshCw, Store } from 'lucide-react';
 import type { CashRegisterDto, CashShiftDto } from '../../../../shared/index.ts';
 import {
   Button,
   DataTable,
-  Divider,
-  FieldInput,
   FieldSelect,
   ICON_STROKE,
   SectionTitle,
@@ -16,12 +14,11 @@ import {
   TableHeadCell,
   TableRow,
 } from '../../components/ui/Primitives.tsx';
-import { apiClient, ApiClientError } from '../../services/api.ts';
+import { apiClient } from '../../services/api.ts';
 import {
   formatDateTimeRu,
   formatDurationMinutes,
   formatMoneyRu,
-  makeIdempotencyKey,
   SHIFT_KKT_STATE_META,
   SHIFT_RECONCILIATION_META,
 } from './posFormatters.ts';
@@ -30,387 +27,161 @@ interface PosShiftsTabProps {
   registers: CashRegisterDto[];
   selectedRegister: CashRegisterDto | null;
   activeShift: CashShiftDto | null;
-  canManageShift: boolean;
-  onShiftChanged: () => Promise<void>;
+  onOpenTerminal?: () => void;
 }
 
 export function PosShiftsTab({
   registers,
   selectedRegister,
   activeShift,
-  canManageShift,
-  onShiftChanged,
+  onOpenTerminal,
 }: PosShiftsTabProps) {
   const [shifts, setShifts] = useState<CashShiftDto[]>([]);
+  const [registerFilter, setRegisterFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  // Open shift form
-  const [openRegisterId, setOpenRegisterId] = useState(selectedRegister?.id ?? '');
-  const [openingCash, setOpeningCash] = useState('0.00');
-  const [openingShift, setOpeningShift] = useState(false);
-
-  // Cash in / cash out form
-  const [opType, setOpType] = useState<'cash_in' | 'cash_out'>('cash_in');
-  const [opAmount, setOpAmount] = useState('');
-  const [opReason, setOpReason] = useState('');
-  const [submittingOp, setSubmittingOp] = useState(false);
-
-  // Close shift form
-  const [actualCash, setActualCash] = useState('');
-  const [closingNote, setClosingNote] = useState('');
-  const [closingShift, setClosingShift] = useState(false);
-
-  useEffect(() => {
-    if (selectedRegister && !openRegisterId) {
-      setOpenRegisterId(selectedRegister.id);
-    }
-  }, [selectedRegister, openRegisterId]);
 
   const loadShifts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const res = await apiClient.listPosShifts({ limit: 40 });
+      const res = await apiClient.listPosShifts({
+        cashRegisterId: registerFilter || undefined,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        limit: 80,
+      });
       setShifts(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось загрузить историю смен');
+      setError(err instanceof Error ? err.message : 'Не удалось загрузить список смен');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [registerFilter, statusFilter]);
 
   useEffect(() => {
     void loadShifts();
   }, [loadShifts]);
 
-  const handleOpenShift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetRegisterId = openRegisterId || selectedRegister?.id;
-    if (!targetRegisterId) {
-      setError('Выберите кассу для открытия смены.');
-      return;
-    }
-    setOpeningShift(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiClient.openPosShift({
-        cashRegisterId: targetRegisterId,
-        openingCash: (Number.parseFloat(openingCash.replace(',', '.')) || 0).toFixed(2),
-        maxDurationHours: 24,
-        idempotencyKey: makeIdempotencyKey(`shift-open-${targetRegisterId}`),
-      });
-      setNotice(
-        res.kktNotice ??
-          `Кассовая смена №${res.shift.shiftNumber} открыта.`,
-      );
-      setOpeningCash('0.00');
-      await onShiftChanged();
-      await loadShifts();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : err instanceof Error ? err.message : 'Ошибка открытия смены');
-    } finally {
-      setOpeningShift(false);
-    }
-  };
-
-  const handleAddCashOp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeShift) return;
-    const amt = Number.parseFloat(opAmount.replace(',', '.'));
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setError('Укажите корректную сумму операции (> 0).');
-      return;
-    }
-    setSubmittingOp(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await apiClient.addPosShiftOperation(activeShift.id, {
-        operationType: opType,
-        amount: amt.toFixed(2),
-        reason: opReason.trim(),
-        idempotencyKey: makeIdempotencyKey(`shift-op-${activeShift.id}`),
-      });
-      setOpAmount('');
-      setOpReason('');
-      setNotice(
-        opType === 'cash_in'
-          ? `Внесение ${formatMoneyRu(amt)} зафиксировано.`
-          : `Изъятие ${formatMoneyRu(amt)} зафиксировано.`,
-      );
-      await onShiftChanged();
-      await loadShifts();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : err instanceof Error ? err.message : 'Ошибка кассовой операции');
-    } finally {
-      setSubmittingOp(false);
-    }
-  };
-
-  const handleCloseShift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeShift) return;
-    const cashVal = Number.parseFloat(actualCash.replace(',', '.'));
-    if (!Number.isFinite(cashVal) || cashVal < 0) {
-      setError('Укажите фактическую сумму наличных в кассе (>= 0).');
-      return;
-    }
-    setClosingShift(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiClient.closePosShift(activeShift.id, {
-        actualCash: cashVal.toFixed(2),
-        closingNote: closingNote.trim() || null,
-        expectedVersion: activeShift.version,
-      });
-      setNotice(
-        res.kktNotice ??
-          `Смена №${res.shift.shiftNumber} закрыта. Расхождение наличных: ${formatMoneyRu(res.shift.cashDiff)}.`,
-      );
-      setActualCash('');
-      setClosingNote('');
-      await onShiftChanged();
-      await loadShifts();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : err instanceof Error ? err.message : 'Ошибка закрытия смены');
-    } finally {
-      setClosingShift(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
-      {notice && (
-        <SurfaceCard variant="elevated" padding="sm">
-          <div className="text-[12.5px] text-[var(--text-primary)]">{notice}</div>
-        </SurfaceCard>
-      )}
       {error && (
         <div className="p-3 rounded-[var(--radius-sm)] bg-[var(--accent-rose-bg)] text-[var(--status-error)] text-[12.5px]">
           {error}
         </div>
       )}
 
-      {/* Active Shift Card OR Open Shift Card */}
+      {/* Read-only summary of current active shift (operational actions live in POS Terminal) */}
       {activeShift ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <SurfaceCard variant="elevated" className="lg:col-span-7 space-y-4">
-            <SectionTitle
-              title={`Открытая смена №${activeShift.shiftNumber}`}
-              meta={`${activeShift.cashRegisterName ?? '—'} · открыта ${formatDateTimeRu(activeShift.openedAt)}`}
-              action={
-                <div className="flex items-center gap-1.5">
-                  <StatusText tone={activeShift.isDurationExceeded ? 'error' : 'ok'}>
-                    <Clock className="w-3 h-3 inline mr-1" strokeWidth={ICON_STROKE} />
-                    {formatDurationMinutes(activeShift.durationMinutes)} / {activeShift.maxDurationHours} ч
-                  </StatusText>
-                  <StatusText tone={SHIFT_KKT_STATE_META[activeShift.kktShiftState].tone}>
-                    {SHIFT_KKT_STATE_META[activeShift.kktShiftState].label}
-                  </StatusText>
-                </div>
-              }
-            />
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
-              <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
-                <div className="text-[11.5px] text-[var(--text-muted)]">Остаток на начало</div>
-                <div className="text-[15px] font-semibold mt-0.5">
-                  {formatMoneyRu(activeShift.openingCash)}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
-                <div className="text-[11.5px] text-[var(--text-muted)]">
-                  Продажи ({activeShift.totals.salesCount})
-                </div>
-                <div className="text-[15px] font-semibold mt-0.5">
-                  {formatMoneyRu(activeShift.totals.salesTotal)}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
-                <div className="text-[11.5px] text-[var(--text-muted)]">
-                  Возвраты ({activeShift.totals.returnsCount})
-                </div>
-                <div className="text-[15px] font-semibold mt-0.5">
-                  {formatMoneyRu(activeShift.totals.returnsTotal)}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
-                <div className="text-[11.5px] text-[var(--text-muted)]">Ожидаемо наличных</div>
-                <div className="text-[15px] font-semibold mt-0.5">
-                  {formatMoneyRu(activeShift.totals.computedExpectedCash)}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[12.5px] tabular-nums text-[var(--text-secondary)]">
-              <div>Наличные продажи: {formatMoneyRu(activeShift.totals.cashSalesTotal)}</div>
-              <div>Карта: {formatMoneyRu(activeShift.totals.cardSalesTotal)}</div>
-              <div>СБП: {formatMoneyRu(activeShift.totals.sbpSalesTotal)}</div>
-              <div>Внесения: {formatMoneyRu(activeShift.totals.cashInTotal)}</div>
-              <div>Изъятия: {formatMoneyRu(activeShift.totals.cashOutTotal)}</div>
-              <div>
-                Чеков фискализировано: {activeShift.totals.fiscalizedReceiptsCount}
-                {activeShift.totals.unresolvedFiscalCount > 0 && (
-                  <span className="text-[var(--status-warn)] ml-1">
-                    (сверка: {activeShift.totals.unresolvedFiscalCount})
-                  </span>
+        <SurfaceCard variant="elevated" padding="sm" className="space-y-3">
+          <SectionTitle
+            title={`Активная смена №${activeShift.shiftNumber}`}
+            meta={`${activeShift.cashRegisterName ?? selectedRegister?.name ?? '—'} · открыта ${formatDateTimeRu(activeShift.openedAt)}`}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusText tone={activeShift.isDurationExceeded ? 'error' : 'ok'}>
+                  <Clock className="w-3 h-3 inline mr-1" strokeWidth={ICON_STROKE} />
+                  {formatDurationMinutes(activeShift.durationMinutes)} / {activeShift.maxDurationHours} ч
+                </StatusText>
+                <StatusText tone={SHIFT_KKT_STATE_META[activeShift.kktShiftState].tone}>
+                  {SHIFT_KKT_STATE_META[activeShift.kktShiftState].label}
+                </StatusText>
+                {onOpenTerminal && (
+                  <Button variant="secondary" size="sm" onClick={onOpenTerminal}>
+                    <Store className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                    Управлять в терминале
+                  </Button>
                 )}
               </div>
-            </div>
-
-            {canManageShift && (
-              <>
-                <Divider />
-                <form onSubmit={handleAddCashOp} className="space-y-2.5">
-                  <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                    Внесение / изъятие наличных
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <div className="sm:col-span-3">
-                      <FieldSelect
-                        size="sm"
-                        value={opType}
-                        onChange={(e) => setOpType(e.target.value as 'cash_in' | 'cash_out')}
-                      >
-                        <option value="cash_in">Внесение</option>
-                        <option value="cash_out">Изъятие</option>
-                      </FieldSelect>
-                    </div>
-                    <div className="sm:col-span-3">
-                      <FieldInput
-                        size="sm"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        value={opAmount}
-                        onChange={(e) => setOpAmount(e.target.value)}
-                        placeholder="Сумма ₽"
-                      />
-                    </div>
-                    <div className="sm:col-span-4">
-                      <FieldInput
-                        size="sm"
-                        required
-                        value={opReason}
-                        onChange={(e) => setOpReason(e.target.value)}
-                        placeholder="Причина (например: размен, инкассация)"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <Button
-                        type="submit"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full"
-                        disabled={submittingOp}
-                      >
-                        {opType === 'cash_in' ? (
-                          <ArrowDownCircle className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                        ) : (
-                          <ArrowUpCircle className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                        )}
-                        Записать
-                      </Button>
-                    </div>
-                  </div>
-                </form>
-              </>
-            )}
-          </SurfaceCard>
-
-          {canManageShift && (
-            <SurfaceCard variant="elevated" className="lg:col-span-5 space-y-3">
-              <SectionTitle
-                title="Закрытие смены"
-                icon={<Lock className="w-4 h-4 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />}
-              />
-              <p className="text-[12px] text-[var(--text-secondary)]">
-                Пересчитайте наличные в денежном ящике. Система автоматически сравнит итог с
-                расчётной суммой ({formatMoneyRu(activeShift.totals.computedExpectedCash)}) и
-                попытается закрыть смену на ККТ.
-              </p>
-              <form onSubmit={handleCloseShift} className="space-y-3">
-                <FieldInput
-                  label="Фактические наличные в кассе (₽)"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  value={actualCash}
-                  onChange={(e) => setActualCash(e.target.value)}
-                  placeholder={activeShift.totals.computedExpectedCash}
-                />
-                <FieldInput
-                  label="Комментарий закрытия (необязательно)"
-                  value={closingNote}
-                  onChange={(e) => setClosingNote(e.target.value)}
-                  placeholder="Причина расхождения или заметка кассира"
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full"
-                  disabled={closingShift}
-                >
-                  {closingShift ? 'Закрытие смены...' : 'Закрыть кассовую смену'}
-                </Button>
-              </form>
-            </SurfaceCard>
-          )}
-        </div>
-      ) : (
-        <SurfaceCard variant="elevated" className="space-y-3 max-w-xl">
-          <SectionTitle
-            title="Открытие новой кассовой смены"
-            icon={<Unlock className="w-4 h-4 text-[var(--text-secondary)]" strokeWidth={ICON_STROKE} />}
+            }
           />
-          {!canManageShift ? (
-            <p className="text-[13px] text-[var(--text-secondary)]">
-              У вашей роли нет права `pos.shift.manage` для открытия кассовой смены.
-            </p>
-          ) : registers.length === 0 ? (
-            <p className="text-[13px] text-[var(--text-secondary)]">
-              Нет доступных касс. Сначала создайте кассу в разделе «ККТ и сверка».
-            </p>
-          ) : (
-            <form onSubmit={handleOpenShift} className="space-y-3">
-              <FieldSelect
-                label="Касса"
-                value={openRegisterId || selectedRegister?.id || ''}
-                onChange={(e) => setOpenRegisterId(e.target.value)}
-              >
-                {registers
-                  .filter((r) => r.isActive)
-                  .map((reg) => (
-                    <option key={reg.id} value={reg.id}>
-                      {reg.name} ({reg.code}) — {reg.warehouseName ?? '—'}
-                    </option>
-                  ))}
-              </FieldSelect>
-              <FieldInput
-                label="Наличные в кассе на начало смены (₽)"
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={openingCash}
-                onChange={(e) => setOpeningCash(e.target.value)}
-              />
-              <Button type="submit" variant="primary" disabled={openingShift}>
-                {openingShift ? 'Открытие смены...' : 'Открыть смену'}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
+              <div className="text-[11.5px] text-[var(--text-muted)]">Начало смены</div>
+              <div className="text-[15px] font-semibold mt-0.5">
+                {formatMoneyRu(activeShift.openingCash)}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
+              <div className="text-[11.5px] text-[var(--text-muted)]">
+                Продажи ({activeShift.totals.salesCount})
+              </div>
+              <div className="text-[15px] font-semibold mt-0.5">
+                {formatMoneyRu(activeShift.totals.salesTotal)}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
+              <div className="text-[11.5px] text-[var(--text-muted)]">
+                Возвраты ({activeShift.totals.returnsCount})
+              </div>
+              <div className="text-[15px] font-semibold mt-0.5">
+                {formatMoneyRu(activeShift.totals.returnsTotal)}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]/60">
+              <div className="text-[11.5px] text-[var(--text-muted)]">Ожидаемо наличных</div>
+              <div className="text-[15px] font-semibold mt-0.5">
+                {formatMoneyRu(activeShift.totals.computedExpectedCash)}
+              </div>
+            </div>
+          </div>
+        </SurfaceCard>
+      ) : (
+        <SurfaceCard variant="elevated" padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[13px] text-[var(--text-secondary)]">
+              Сейчас открытой смены нет. Открытие и закрытие смен выполняются непосредственно в
+              кассовом терминале.
+            </div>
+            {onOpenTerminal && (
+              <Button variant="secondary" size="sm" onClick={onOpenTerminal}>
+                <Store className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                Перейти в терминал
               </Button>
-            </form>
-          )}
+            )}
+          </div>
         </SurfaceCard>
       )}
 
-      {/* Shifts History */}
-      <SurfaceCard variant="elevated" padding="sm" className="space-y-2.5">
-        <SectionTitle title="История кассовых смен" meta={`${shifts.length} записей`} />
+      {/* Shifts History & Filters */}
+      <SurfaceCard variant="elevated" padding="sm" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SectionTitle title="Список кассовых смен" meta={`${shifts.length} записей`} />
+          <div className="flex flex-wrap items-center gap-2">
+            {registers.length > 0 && (
+              <div className="w-48">
+                <FieldSelect
+                  size="sm"
+                  value={registerFilter}
+                  onChange={(e) => setRegisterFilter(e.target.value)}
+                >
+                  <option value="">Все кассы</option>
+                  {registers.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({r.code})
+                    </option>
+                  ))}
+                </FieldSelect>
+              </div>
+            )}
+            <div className="w-36">
+              <FieldSelect
+                size="sm"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">Все статусы</option>
+                <option value="open">Открытые</option>
+                <option value="closed">Закрытые</option>
+              </FieldSelect>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => void loadShifts()} disabled={loading}>
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+              Обновить
+            </Button>
+          </div>
+        </div>
+
         <DataTable
           headers={
             <>
@@ -419,6 +190,7 @@ export function PosShiftsTab({
               <TableHeadCell>Открыта / Закрыта</TableHeadCell>
               <TableHeadCell>Кассир</TableHeadCell>
               <TableHeadCell align="right">Продажи</TableHeadCell>
+              <TableHeadCell align="right">Возвраты</TableHeadCell>
               <TableHeadCell align="right">Наличные (расх.)</TableHeadCell>
               <TableHeadCell>ККТ / Сверка</TableHeadCell>
               <TableHeadCell>Статус</TableHeadCell>
@@ -426,9 +198,9 @@ export function PosShiftsTab({
           }
         >
           {loading && shifts.length === 0 ? (
-            <TableEmptyRow colSpan={8}>Загрузка смен...</TableEmptyRow>
+            <TableEmptyRow colSpan={9}>Загрузка смен...</TableEmptyRow>
           ) : shifts.length === 0 ? (
-            <TableEmptyRow colSpan={8}>Кассовые смены ещё не открывались.</TableEmptyRow>
+            <TableEmptyRow colSpan={9}>Кассовые смены ещё не открывались.</TableEmptyRow>
           ) : (
             shifts.map((s) => (
               <TableRow key={s.id}>
@@ -447,6 +219,9 @@ export function PosShiftsTab({
                 <TableCell tone="secondary">{s.openedByName ?? '—'}</TableCell>
                 <TableCell align="right" tabular>
                   {formatMoneyRu(s.totals.salesTotal)}
+                </TableCell>
+                <TableCell align="right" tabular tone="secondary">
+                  {formatMoneyRu(s.totals.returnsTotal)}
                 </TableCell>
                 <TableCell align="right" tabular>
                   {s.actualCash !== null ? (

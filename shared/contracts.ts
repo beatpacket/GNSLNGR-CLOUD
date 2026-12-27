@@ -48,8 +48,9 @@ export const catalogProductsQuerySchema = z.object({
     .optional()
     .transform((v) => (v && v.length > 0 ? v : undefined))
     .refine((v) => v === undefined || UUID_REGEX.test(v), 'Некорректный идентификатор тега'),
+  photo: z.enum(['all', 'missing', 'with_photo']).default('all'),
   sortBy: z
-    .enum(['name', 'retail_price', 'sku', 'external_code', 'updated_at'])
+    .enum(['name', 'retail_price', 'sku', 'external_code', 'updated_at', 'photo_priority'])
     .default('name'),
   sortDir: z.enum(['asc', 'desc']).default('asc'),
   page: z.coerce.number().int().min(1).max(10000).default(1),

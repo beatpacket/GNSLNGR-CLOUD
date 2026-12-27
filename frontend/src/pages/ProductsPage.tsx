@@ -21,6 +21,7 @@ import type {
   BrandItem,
   CatalogCategoryOption,
   CatalogFiltersResponse,
+  CatalogPhotoFilter,
   CatalogProductDetailResponse,
   CatalogProductImageItem,
   CatalogProductListItem,
@@ -887,6 +888,16 @@ function readCategoryIdFromUrl(): string {
   }
 }
 
+function readPhotoFilterFromUrl(): CatalogPhotoFilter {
+  try {
+    const val = new URLSearchParams(window.location.search).get('photo')?.trim();
+    if (val === 'missing' || val === 'with_photo') return val;
+    return 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 type CatalogTopTab = 'products' | 'brands' | 'categories' | 'attributes';
 
 function readTabFromUrl(): CatalogTopTab {
@@ -912,7 +923,10 @@ export function ProductsPage({
   const [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
     readProductIdFromUrl(),
   );
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createModalOpen, setCreateModalOpen] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('action') === 'new' && canWriteProducts;
+  });
 
   // Filter / query state
   const [searchInput, setSearchInput] = useState('');
@@ -920,7 +934,10 @@ export function ProductsPage({
   const [status, setStatus] = useState<CatalogStatusFilter>('active');
   const [categoryId, setCategoryId] = useState<string>(() => readCategoryIdFromUrl());
   const [tagId, setTagId] = useState('');
-  const [sortBy, setSortBy] = useState<CatalogSortBy>('name');
+  const [photoFilter, setPhotoFilter] = useState<CatalogPhotoFilter>(() => readPhotoFilterFromUrl());
+  const [sortBy, setSortBy] = useState<CatalogSortBy>(() =>
+    readPhotoFilterFromUrl() === 'missing' ? 'photo_priority' : 'name',
+  );
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -932,16 +949,40 @@ export function ProductsPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync browser Back/Forward for ?product=<id>, ?categoryId=<id>, ?tab=<tab>
+  const clearActionQueryParam = useCallback(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('action')) return;
+    url.searchParams.delete('action');
+    const search = url.searchParams.toString();
+    window.history.replaceState({}, '', `${url.pathname}${search ? `?${search}` : ''}${url.hash}`);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'new') {
+      if (canWriteProducts) setCreateModalOpen(true);
+      clearActionQueryParam();
+    }
+  }, [canWriteProducts, clearActionQueryParam]);
+
+  // Sync browser Back/Forward for ?product=<id>, ?categoryId=<id>, ?tab=<tab>, ?photo=<filter>, ?action=new
   useEffect(() => {
     const onPopState = () => {
       setSelectedProductId(readProductIdFromUrl());
       setCategoryId(readCategoryIdFromUrl());
       setActiveTab(readTabFromUrl());
+      const nextPhoto = readPhotoFilterFromUrl();
+      setPhotoFilter(nextPhoto);
+      if (nextPhoto === 'missing') setSortBy('photo_priority');
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('action') === 'new') {
+        if (canWriteProducts) setCreateModalOpen(true);
+        clearActionQueryParam();
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [canWriteProducts, clearActionQueryParam]);
 
   // Debounce search input (300ms)
   useEffect(() => {
@@ -977,6 +1018,7 @@ export function ProductsPage({
         status,
         categoryId: categoryId || undefined,
         tagId: tagId || undefined,
+        photo: photoFilter,
         sortBy,
         sortDir,
         page,
@@ -988,7 +1030,7 @@ export function ProductsPage({
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, status, categoryId, tagId, sortBy, sortDir, page, pageSize]);
+  }, [debouncedQuery, status, categoryId, tagId, photoFilter, sortBy, sortDir, page, pageSize]);
 
   useEffect(() => {
     void loadFilters();
@@ -1132,48 +1174,67 @@ export function ProductsPage({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Каталог товаров"
-        meta={[
+        title="Товары"
+        meta={
           filters
             ? `${formatInt(filters.counts.active)} активных · ${formatInt(filters.counts.archived)} в архиве`
-            : null,
-          canWriteProducts ? 'Права: редактирование каталога' : 'Только просмотр',
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-        description="Операционный каталог ERP: товары, модификации, бренды, категории, типизированные характеристики, штрихкоды и управление розничными ценами."
+            : undefined
+        }
         action={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {activeTab === 'products' && (
               <Button
-                size="sm"
+                size="md"
                 variant="secondary"
                 disabled={loading}
+                title="Обновить список"
+                aria-label="Обновить список"
                 onClick={() => {
                   void loadFilters();
                   void loadProducts();
                 }}
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                  className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
                   strokeWidth={ICON_STROKE}
                 />
-                <span>Обновить</span>
               </Button>
             )}
             {canWriteProducts && (
-              <Button size="sm" variant="primary" onClick={() => setCreateModalOpen(true)}>
-                <Plus className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-                <span>Новый товар</span>
+              <Button size="md" variant="primary" onClick={() => setCreateModalOpen(true)}>
+                <Plus className="w-4 h-4" strokeWidth={2} />
+                <span>Добавить товар</span>
               </Button>
             )}
           </div>
         }
       />
 
-      <SegmentedTabs options={topTabs} value={activeTab} onChange={changeTopTab} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs options={topTabs} value={activeTab} onChange={changeTopTab} />
+
+        {activeTab === 'products' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedTabs
+              size="sm"
+              options={statusTabs}
+              value={status}
+              onChange={(next) => {
+                setStatus(next);
+                setPage(1);
+              }}
+            />
+            {hasActiveFilters && (
+              <Button size="sm" variant="ghost" onClick={handleResetFilters}>
+                <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
+                <span>Сбросить</span>
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
 
       <ProductCreateModal
         open={createModalOpen}
@@ -1201,23 +1262,6 @@ export function ProductsPage({
       ) : (
         <>
           <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedTabs
-            options={statusTabs}
-            value={status}
-            onChange={(next) => {
-              setStatus(next);
-              setPage(1);
-            }}
-          />
-
-          {hasActiveFilters && (
-            <Button size="sm" variant="ghost" onClick={handleResetFilters}>
-              <X className="w-3.5 h-3.5" strokeWidth={ICON_STROKE} />
-              <span>Сбросить фильтры</span>
-            </Button>
-          )}
-        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
           <div className="md:col-span-4 relative">
@@ -1291,6 +1335,7 @@ export function ProductsPage({
                 }}
               >
                 <option value="name">По названию</option>
+                <option value="photo_priority">Сначала в наличии и A/B</option>
                 <option value="retail_price">По розничной цене</option>
                 <option value="external_code">По коду CloudShop</option>
                 <option value="sku">По артикулу (SKU)</option>
@@ -1314,6 +1359,34 @@ export function ProductsPage({
               )}
             </Button>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="w-44">
+            <FieldSelect
+              size="sm"
+              aria-label="Фильтр по фотографиям"
+              value={photoFilter}
+              onChange={(e) => {
+                const next = e.target.value as CatalogPhotoFilter;
+                setPhotoFilter(next);
+                if (next === 'missing') setSortBy('photo_priority');
+                setPage(1);
+                const url = new URL(window.location.href);
+                if (next === 'all') url.searchParams.delete('photo');
+                else url.searchParams.set('photo', next);
+                window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+              }}
+            >
+              <option value="all">Все товары (фото)</option>
+              <option value="missing">Нет фотографий</option>
+              <option value="with_photo">Есть фото</option>
+            </FieldSelect>
+          </div>
+          {photoFilter === 'missing' && (
+            <span className="text-[11.5px] text-[var(--text-muted)]">
+              Показаны товары без локального файла и без рабочей внешней ссылки (либо с ошибкой загрузки).
+            </span>
+          )}
         </div>
       </div>
 

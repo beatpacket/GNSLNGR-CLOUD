@@ -136,7 +136,7 @@ export async function openCashShiftService(
   } else {
     kktShiftState = 'not_verified';
     kktMessage =
-      'У кассы нет активной регистрации ККТ (kkt_registrations) — смена открыта в ERP, но фискализация будет заблокирована Pre-Fiscal Gate.';
+      'Смена открыта в режиме без ККТ (нефискальный учёт). Продажи, возвраты и учёт наличных работают полностью; после заполнения профиля ИП и подключения ККТ фискализация включится автоматически.';
   }
 
   const openedShift = await withTransaction(async (tx) => {
@@ -375,7 +375,7 @@ export async function closeCashShiftService(
     }
   } else {
     nextKktShiftState = 'not_verified';
-    kktMessage = 'Активная регистрация ККТ отсутствует — Z-отчёт с ККТ не получен.';
+    kktMessage = 'Смена закрыта в режиме без ККТ (Z-отчёт не формировался).';
   }
 
   const closedShift = await withTransaction(async (tx) => {
@@ -412,10 +412,12 @@ export async function closeCashShiftService(
     const diffKopeks = actualKopeks - expectedKopeks;
 
     let reconciliationStatus: CashShiftReconciliationStatus;
-    if (nextKktShiftState === 'kkt_unavailable' || nextKktShiftState === 'not_verified') {
+    if (nextKktShiftState === 'kkt_unavailable') {
       reconciliationStatus = 'kkt_unavailable';
     } else if (diffKopeks !== 0n || totals.unresolvedFiscalCount > 0) {
       reconciliationStatus = 'discrepancy';
+    } else if (nextKktShiftState === 'not_verified') {
+      reconciliationStatus = 'not_reconciled';
     } else {
       reconciliationStatus = 'matched';
     }

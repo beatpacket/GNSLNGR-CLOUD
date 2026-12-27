@@ -1,5 +1,6 @@
 import { type SQL, sql } from 'drizzle-orm';
 import type {
+  PosRelatedProductItemDto,
   SaleAuditEntryDto,
   SaleChannel,
   SaleDetailDto,
@@ -13,11 +14,19 @@ import type {
   SalesCustomerSearchItemDto,
   SalesListQueryInput,
   SalesProductSearchItemDto,
+  SalesSummaryQueryInput,
   SaleSortBy,
   SaleSource,
   SaleStatus,
 } from '../../../shared/index.ts';
 import { db, type DbExecutor } from '../infrastructure/database/pool.ts';
+import {
+  buildComplementaryHintPlan,
+  convertEnLayoutToRu,
+  rankPosProductMatches,
+  stemRuToken,
+  tokenizeQuery,
+} from '../modules/pos/pos-smart-search.ts';
 import { escapeLikePattern } from './products.repository.ts';
 
 function toInt(value: unknown): number {
@@ -68,7 +77,22 @@ export interface RawSalesSummary {
   erpPostedRevenueTotal: string;
 }
 
-export async function getSalesSummaryRepo(executor: DbExecutor = db): Promise<RawSalesSummary> {
+export async function getSalesSummaryRepo(
+  filter: SalesSummaryQueryInput = {},
+  executor: DbExecutor = db,
+): Promise<RawSalesSummary> {
+  const conditions: SQL[] = [];
+  if (filter.warehouseId) {
+    conditions.push(sql`warehouse_id = ${filter.warehouseId}::uuid`);
+  }
+  if (filter.dateFrom) {
+    conditions.push(sql`sold_at >= (${filter.dateFrom}::date)::timestamptz`);
+  }
+  if (filter.dateTo) {
+    conditions.push(sql`sold_at < ((${filter.dateTo}::date) + interval '1 day')::timestamptz`);
+  }
+  const whereSql = conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
+
   const res = await executor.execute(sql`
     SELECT
       count(*)::int AS total_sales,
@@ -81,6 +105,7 @@ export async function getSalesSummaryRepo(executor: DbExecutor = db): Promise<Ra
       COALESCE(sum(total_amount) FILTER (WHERE status = 'posted'), 0)::numeric(14,2)::text AS posted_revenue_total,
       COALESCE(sum(total_amount) FILTER (WHERE status = 'posted' AND source = 'erp'), 0)::numeric(14,2)::text AS erp_posted_revenue_total
     FROM sales
+    ${whereSql}
   `);
   const row = normalizeRows<Record<string, unknown>>(res)[0] ?? {};
   return {
@@ -143,6 +168,12 @@ export async function listSalesRepo(
       s.sale_number ILIKE ${like} ESCAPE '\\'
       OR COALESCE(c.full_name, '') ILIKE ${like} ESCAPE '\\'
       OR COALESCE(s.note, '') ILIKE ${like} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1 FROM sale_items si_q
+        LEFT JOIN products p_q ON p_q.id = si_q.product_id
+        WHERE si_q.sale_id = s.id
+          AND COALESCE(si_q.product_name_snapshot, p_q.name, '') ILIKE ${like} ESCAPE '\\'
+      )
     )`);
   }
 
@@ -184,6 +215,7 @@ export async function listSalesRepo(
       s.is_pre_cutover_test,
       s.created_at,
       COALESCE(ic.items_count, 0)::int AS items_count,
+      COALESCE(ip.items_preview, '[]'::jsonb) AS items_preview,
       EXISTS (
         SELECT 1 FROM returns r
         WHERE r.original_sale_id = s.id AND r.status <> 'cancelled'
@@ -196,6 +228,26 @@ export async function listSalesRepo(
       FROM sale_items si
       WHERE si.sale_id = s.id
     ) ic ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'productName', sub.product_name,
+          'qty', sub.qty
+        )
+        ORDER BY sub.sort_id
+      ) AS items_preview
+      FROM (
+        SELECT
+          si.id AS sort_id,
+          COALESCE(si.product_name_snapshot, p.name, 'Товар') AS product_name,
+          si.qty::text AS qty
+        FROM sale_items si
+        LEFT JOIN products p ON p.id = si.product_id
+        WHERE si.sale_id = s.id
+        ORDER BY si.id
+        LIMIT 4
+      ) sub
+    ) ip ON TRUE
     ${whereSql}
     ORDER BY ${sortCol} ${sortDirSql}, s.id DESC
     LIMIT ${pageSize}
@@ -203,34 +255,44 @@ export async function listSalesRepo(
   `);
 
   const rows = normalizeRows<Record<string, unknown>>(itemsRes);
-  const items: SaleListItemDto[] = rows.map((r) => ({
-    id: String(r['id']),
-    saleNumber: String(r['sale_number']),
-    channel: String(r['channel']) as SaleChannel,
-    source: String(r['source']) as SaleSource,
-    status: String(r['status']) as SaleStatus,
-    warehouseId: String(r['warehouse_id']),
-    warehouseName: String(r['warehouse_name']),
-    customerId: r['customer_id'] ? String(r['customer_id']) : null,
-    customerName: r['customer_name'] ? String(r['customer_name']) : null,
-    soldAt: toIso(r['sold_at']),
-    postedAt: toIsoOrNull(r['posted_at']),
-    subtotalAmount: String(r['subtotal_amount'] ?? '0.00'),
-    discountAmount: String(r['discount_amount'] ?? '0.00'),
-    totalAmount: String(r['total_amount'] ?? '0.00'),
-    totalCost: r['total_cost'] !== null && r['total_cost'] !== undefined ? String(r['total_cost']) : null,
-    costCompleteness: r['cost_completeness']
-      ? (String(r['cost_completeness']) as 'full' | 'partial' | 'missing')
-      : null,
-    paymentMethodSummary: r['payment_method_summary']
-      ? (String(r['payment_method_summary']) as SalePaymentMethodSummary)
-      : null,
-    itemsCount: toInt(r['items_count']),
-    hasReturns: Boolean(r['has_returns']),
-    version: toInt(r['version'] ?? 1),
-    isPreCutoverTest: Boolean(r['is_pre_cutover_test']),
-    createdAt: toIso(r['created_at']),
-  }));
+  const items: SaleListItemDto[] = rows.map((r) => {
+    const rawPreview = Array.isArray(r['items_preview']) ? (r['items_preview'] as unknown[]) : [];
+    const itemsPreview = rawPreview
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .map((x) => ({
+        productName: String(x['productName'] ?? 'Товар'),
+        qty: String(x['qty'] ?? '0'),
+      }));
+    return {
+      id: String(r['id']),
+      saleNumber: String(r['sale_number']),
+      channel: String(r['channel']) as SaleChannel,
+      source: String(r['source']) as SaleSource,
+      status: String(r['status']) as SaleStatus,
+      warehouseId: String(r['warehouse_id']),
+      warehouseName: String(r['warehouse_name']),
+      customerId: r['customer_id'] ? String(r['customer_id']) : null,
+      customerName: r['customer_name'] ? String(r['customer_name']) : null,
+      soldAt: toIso(r['sold_at']),
+      postedAt: toIsoOrNull(r['posted_at']),
+      subtotalAmount: String(r['subtotal_amount'] ?? '0.00'),
+      discountAmount: String(r['discount_amount'] ?? '0.00'),
+      totalAmount: String(r['total_amount'] ?? '0.00'),
+      totalCost: r['total_cost'] !== null && r['total_cost'] !== undefined ? String(r['total_cost']) : null,
+      costCompleteness: r['cost_completeness']
+        ? (String(r['cost_completeness']) as 'full' | 'partial' | 'missing')
+        : null,
+      paymentMethodSummary: r['payment_method_summary']
+        ? (String(r['payment_method_summary']) as SalePaymentMethodSummary)
+        : null,
+      itemsCount: toInt(r['items_count']),
+      itemsPreview,
+      hasReturns: Boolean(r['has_returns']),
+      version: toInt(r['version'] ?? 1),
+      isPreCutoverTest: Boolean(r['is_pre_cutover_test']),
+      createdAt: toIso(r['created_at']),
+    };
+  });
 
   return { items, total };
 }
@@ -566,26 +628,158 @@ export async function getSaleDetailRepo(
   };
 }
 
+function mapProductSearchRow(
+  r: Record<string, unknown>,
+  warehouseId?: string,
+): SalesProductSearchItemDto {
+  const syncStatus = String(r['external_sync_status'] ?? 'unknown');
+  const physRaw = r['physical_qty'];
+  const isUnknown = warehouseId ? (physRaw !== null ? syncStatus !== 'ok' : false) : false;
+  return {
+    id: String(r['id']),
+    name: String(r['name']),
+    sku: r['sku'] ? String(r['sku']) : null,
+    primaryBarcode: r['primary_barcode'] ? String(r['primary_barcode']) : null,
+    unit: String(r['unit'] ?? 'pcs'),
+    productKind: String(r['product_kind'] ?? 'simple'),
+    retailPrice: String(r['retail_price'] ?? '0.00'),
+    isActive: Boolean(r['is_active']),
+    physicalQty: physRaw !== null && physRaw !== undefined ? String(physRaw) : null,
+    ledgerQty:
+      r['ledger_qty'] !== null && r['ledger_qty'] !== undefined ? String(r['ledger_qty']) : null,
+    externalSyncStatus: syncStatus,
+    isStockUnknown: isUnknown,
+    primaryImageUrl: r['primary_image_url'] ? String(r['primary_image_url']) : null,
+    categoryId: r['category_id'] ? String(r['category_id']) : null,
+    categoryName: r['category_name'] ? String(r['category_name']) : null,
+  };
+}
+
+async function hydratePrimaryImages(
+  items: SalesProductSearchItemDto[],
+  executor: DbExecutor,
+): Promise<SalesProductSearchItemDto[]> {
+  const missingIds = items.filter((item) => !item.primaryImageUrl).map((item) => item.id);
+  if (missingIds.length === 0) return items;
+
+  const idList = sql.join(
+    missingIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const imgRes = await executor.execute(sql`
+    SELECT DISTINCT ON (pi2.product_id)
+      pi2.product_id,
+      COALESCE(mf2.public_url, pi2.source_url) AS primary_image_url
+    FROM product_images pi2
+    LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+    WHERE pi2.product_id IN (${idList})
+      AND (
+        mf2.public_url IS NOT NULL
+        OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+      )
+    ORDER BY pi2.product_id, pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+  `);
+  const imgMap = new Map<string, string>();
+  for (const row of normalizeRows<Record<string, unknown>>(imgRes)) {
+    const pid = String(row['product_id']);
+    const url = row['primary_image_url'] ? String(row['primary_image_url']) : null;
+    if (url) imgMap.set(pid, url);
+  }
+  return items.map((item) => ({
+    ...item,
+    primaryImageUrl: item.primaryImageUrl ?? imgMap.get(item.id) ?? null,
+  }));
+}
+
 export async function searchSalesProductsRepo(
   params: { q: string; warehouseId?: string; limit: number },
   executor: DbExecutor = db,
 ): Promise<SalesProductSearchItemDto[]> {
+  const limit = Math.min(50, Math.max(1, params.limit));
   const trimmed = params.q.trim();
-  const like = trimmed ? `%${escapeLikePattern(trimmed)}%` : null;
-  const searchCond = like
-    ? sql`AND (
-        p.name ILIKE ${like} ESCAPE '\\'
-        OR COALESCE(p.sku, '') ILIKE ${like} ESCAPE '\\'
-        OR COALESCE(p.primary_barcode, '') ILIKE ${like} ESCAPE '\\'
-        OR COALESCE(p.external_code, '') ILIKE ${like} ESCAPE '\\'
-      )`
-    : sql``;
-
   const balJoin = params.warehouseId
     ? sql`LEFT JOIN inventory_balances ib ON ib.product_id = p.id AND ib.warehouse_id = ${params.warehouseId}::uuid`
     : sql`LEFT JOIN inventory_balances ib ON FALSE`;
 
-  const res = await executor.execute(sql`
+  // Empty query: fast browse list (in-stock + photo-rich first)
+  if (!trimmed) {
+    const res = await executor.execute(sql`
+      SELECT
+        p.id,
+        p.name,
+        p.sku,
+        p.primary_barcode,
+        p.unit,
+        p.product_kind,
+        p.retail_price::text AS retail_price,
+        p.is_active,
+        p.category_id,
+        c.name AS category_name,
+        (
+          SELECT COALESCE(mf2.public_url, pi2.source_url)
+          FROM product_images pi2
+          LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+          WHERE pi2.product_id = p.id
+            AND (
+              mf2.public_url IS NOT NULL
+              OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+            )
+          ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+          LIMIT 1
+        ) AS primary_image_url,
+        ib.physical_qty::text AS physical_qty,
+        ib.ledger_qty::text AS ledger_qty,
+        COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      ${balJoin}
+      WHERE p.product_kind <> 'parent_template'
+        AND p.is_active = TRUE
+        AND p.is_deleted_externally = FALSE
+      ORDER BY
+        CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+        CASE WHEN EXISTS (SELECT 1 FROM product_images pi3 WHERE pi3.product_id = p.id) THEN 0 ELSE 1 END,
+        lower(p.name) ASC,
+        p.id ASC
+      LIMIT ${limit}
+    `);
+    return normalizeRows<Record<string, unknown>>(res).map((r) =>
+      mapProductSearchRow(r, params.warehouseId),
+    );
+  }
+
+  // Build broad prefix candidates across original query + EN->RU layout conversion
+  const prefixSet = new Set<string>();
+  const addTokens = (raw: string) => {
+    for (const token of tokenizeQuery(raw)) {
+      if (!token) continue;
+      prefixSet.add(token.slice(0, Math.min(token.length, 3)));
+      const stem = stemRuToken(token);
+      if (stem.length >= 3) {
+        prefixSet.add(stem.slice(0, Math.min(stem.length, 4)));
+      }
+    }
+  };
+  addTokens(trimmed);
+  if (/[a-z[\];',.`]/i.test(trimmed)) {
+    addTokens(convertEnLayoutToRu(trimmed));
+  }
+
+  const prefixes = Array.from(prefixSet).slice(0, 8);
+  const orClauses: SQL[] = [
+    sql`p.primary_barcode = ${trimmed}`,
+    sql`lower(COALESCE(p.sku, '')) = lower(${trimmed})`,
+    sql`lower(COALESCE(p.primary_barcode, '')) LIKE ${`${escapeLikePattern(trimmed.toLowerCase())}%`} ESCAPE '\\'`,
+  ];
+  for (const pref of prefixes) {
+    const pat = `%${escapeLikePattern(pref)}%`;
+    orClauses.push(sql`replace(lower(p.name), 'ё', 'е') LIKE ${pat} ESCAPE '\\'`);
+    orClauses.push(sql`lower(COALESCE(p.sku, '')) LIKE ${pat} ESCAPE '\\'`);
+    orClauses.push(sql`lower(COALESCE(p.external_code, '')) LIKE ${pat} ESCAPE '\\'`);
+    orClauses.push(sql`replace(lower(COALESCE(c.name, '')), 'ё', 'е') LIKE ${pat} ESCAPE '\\'`);
+  }
+
+  const stageARes = await executor.execute(sql`
     SELECT
       p.id,
       p.name,
@@ -595,42 +789,518 @@ export async function searchSalesProductsRepo(
       p.product_kind,
       p.retail_price::text AS retail_price,
       p.is_active,
+      p.category_id,
+      c.name AS category_name,
       ib.physical_qty::text AS physical_qty,
       ib.ledger_qty::text AS ledger_qty,
       COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
     FROM products p
+    LEFT JOIN categories c ON c.id = p.category_id
     ${balJoin}
     WHERE p.product_kind <> 'parent_template'
       AND p.is_active = TRUE
       AND p.is_deleted_externally = FALSE
-      ${searchCond}
+      AND (${sql.join(orClauses, sql` OR `)})
     ORDER BY
-      CASE WHEN ${like ?? ''} <> '' AND p.primary_barcode = ${trimmed} THEN 0 ELSE 1 END,
-      lower(p.name) ASC,
-      p.id ASC
-    LIMIT ${Math.min(50, Math.max(1, params.limit))}
+      CASE WHEN p.primary_barcode = ${trimmed} OR lower(COALESCE(p.sku, '')) = lower(${trimmed}) THEN 0 ELSE 1 END,
+      CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+      lower(p.name) ASC
+    LIMIT 350
   `);
 
-  return normalizeRows<Record<string, unknown>>(res).map((r) => {
-    const syncStatus = String(r['external_sync_status'] ?? 'unknown');
-    const physRaw = r['physical_qty'];
-    const isUnknown = params.warehouseId ? (physRaw !== null ? syncStatus !== 'ok' : false) : false;
-    return {
-      id: String(r['id']),
-      name: String(r['name']),
-      sku: r['sku'] ? String(r['sku']) : null,
-      primaryBarcode: r['primary_barcode'] ? String(r['primary_barcode']) : null,
-      unit: String(r['unit'] ?? 'pcs'),
-      productKind: String(r['product_kind'] ?? 'simple'),
-      retailPrice: String(r['retail_price'] ?? '0.00'),
-      isActive: Boolean(r['is_active']),
-      physicalQty: physRaw !== null && physRaw !== undefined ? String(physRaw) : null,
-      ledgerQty:
-        r['ledger_qty'] !== null && r['ledger_qty'] !== undefined ? String(r['ledger_qty']) : null,
-      externalSyncStatus: syncStatus,
-      isStockUnknown: isUnknown,
-    };
+  const stageACandidates = normalizeRows<Record<string, unknown>>(stageARes).map((r) =>
+    mapProductSearchRow(r, params.warehouseId),
+  );
+  let ranked = rankPosProductMatches(stageACandidates, trimmed, limit);
+
+  // Ultra-loyal fallback: if user mistyped the very beginning of words (e.g. "сарела" instead of "стрела"),
+  // scan up to 2000 active products in memory (<5ms) so we still find close matches.
+  if (ranked.length < Math.min(limit, 8)) {
+    const broadRes = await executor.execute(sql`
+      SELECT
+        p.id,
+        p.name,
+        p.sku,
+        p.primary_barcode,
+        p.unit,
+        p.product_kind,
+        p.retail_price::text AS retail_price,
+        p.is_active,
+        p.category_id,
+        c.name AS category_name,
+        ib.physical_qty::text AS physical_qty,
+        ib.ledger_qty::text AS ledger_qty,
+        COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      ${balJoin}
+      WHERE p.product_kind <> 'parent_template'
+        AND p.is_active = TRUE
+        AND p.is_deleted_externally = FALSE
+      ORDER BY
+        CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+        lower(p.name) ASC
+      LIMIT 2000
+    `);
+    const broadCandidates = normalizeRows<Record<string, unknown>>(broadRes).map((r) =>
+      mapProductSearchRow(r, params.warehouseId),
+    );
+    const broadRanked = rankPosProductMatches(broadCandidates, trimmed, limit);
+    if (broadRanked.length > ranked.length) {
+      ranked = broadRanked;
+    }
+  }
+
+  return hydratePrimaryImages(ranked, executor);
+}
+
+export async function getPosRelatedProductsRepo(
+  params: { anchorProductIds: string[]; warehouseId?: string; limit: number },
+  executor: DbExecutor = db,
+): Promise<PosRelatedProductItemDto[]> {
+  const limit = Math.min(16, Math.max(1, params.limit));
+  const cleanAnchors = Array.from(new Set(params.anchorProductIds.filter(Boolean))).slice(0, 12);
+  const balJoin = params.warehouseId
+    ? sql`LEFT JOIN inventory_balances ib ON ib.product_id = p.id AND ib.warehouse_id = ${params.warehouseId}::uuid`
+    : sql`LEFT JOIN inventory_balances ib ON FALSE`;
+
+  const mapRow = (
+    r: Record<string, unknown>,
+    relationSource: PosRelatedProductItemDto['relationSource'],
+  ): PosRelatedProductItemDto => ({
+    ...mapProductSearchRow(r, params.warehouseId),
+    relationSource,
   });
+
+  const results: PosRelatedProductItemDto[] = [];
+  const seenIds = new Set<string>(cleanAnchors);
+
+  // 1. Published analytics_basket_pairs (real multi-check co-purchases)
+  if (cleanAnchors.length > 0) {
+    const anchorSqlList = sql.join(
+      cleanAnchors.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    try {
+      const pairsRes = await executor.execute(sql`
+        SELECT
+          p.id,
+          p.name,
+          p.sku,
+          p.primary_barcode,
+          p.unit,
+          p.product_kind,
+          p.retail_price::text AS retail_price,
+          p.is_active,
+          p.category_id,
+          c.name AS category_name,
+          (
+            SELECT COALESCE(mf2.public_url, pi2.source_url)
+            FROM product_images pi2
+            LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+            WHERE pi2.product_id = p.id
+              AND (
+                mf2.public_url IS NOT NULL
+                OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+              )
+            ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+            LIMIT 1
+          ) AS primary_image_url,
+          ib.physical_qty::text AS physical_qty,
+          ib.ledger_qty::text AS ledger_qty,
+          COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status,
+          MAX(bp.co_purchase_checks_count) AS max_co,
+          MAX(bp.lift) AS max_lift
+        FROM analytics_basket_pairs bp
+        JOIN analytics_calc_runs cr ON cr.id = bp.calc_run_id AND cr.is_published = TRUE AND cr.metric_family = 'product_relations'
+        JOIN products p ON p.id = bp.companion_product_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        ${balJoin}
+        WHERE bp.anchor_product_id IN (${anchorSqlList})
+          AND bp.companion_product_id NOT IN (${anchorSqlList})
+          AND p.product_kind <> 'parent_template'
+          AND p.is_active = TRUE
+          AND p.is_deleted_externally = FALSE
+        GROUP BY p.id, c.name, ib.physical_qty, ib.ledger_qty, ib.external_sync_status
+        ORDER BY max_co DESC, max_lift DESC, lower(p.name) ASC
+        LIMIT ${limit}
+      `);
+      for (const row of normalizeRows<Record<string, unknown>>(pairsRes)) {
+        const id = String(row['id']);
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          results.push(mapRow(row, 'bought_together'));
+        }
+      }
+    } catch {
+      // Continue smoothly if analytics tables are empty or not yet populated
+    }
+  }
+
+  // 2. Live historical co-occurrence directly from posted sales (works before analytics batch runs)
+  if (results.length < limit && cleanAnchors.length > 0) {
+    const remaining = limit - results.length;
+    const anchorSqlList = sql.join(
+      cleanAnchors.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const excludeList = sql.join(
+      Array.from(seenIds).map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    try {
+      const liveCoRes = await executor.execute(sql`
+        WITH anchor_sales AS (
+          SELECT DISTINCT si.sale_id
+          FROM sale_items si
+          JOIN sales s ON s.id = si.sale_id
+          WHERE si.product_id IN (${anchorSqlList})
+            AND s.status = 'posted'
+          LIMIT 1500
+        )
+        SELECT
+          p.id,
+          p.name,
+          p.sku,
+          p.primary_barcode,
+          p.unit,
+          p.product_kind,
+          p.retail_price::text AS retail_price,
+          p.is_active,
+          p.category_id,
+          c.name AS category_name,
+          (
+            SELECT COALESCE(mf2.public_url, pi2.source_url)
+            FROM product_images pi2
+            LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+            WHERE pi2.product_id = p.id
+              AND (
+                mf2.public_url IS NOT NULL
+                OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+              )
+            ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+            LIMIT 1
+          ) AS primary_image_url,
+          ib.physical_qty::text AS physical_qty,
+          ib.ledger_qty::text AS ledger_qty,
+          COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status,
+          COUNT(DISTINCT si2.sale_id)::int AS co_count
+        FROM anchor_sales a
+        JOIN sale_items si2 ON si2.sale_id = a.sale_id
+        JOIN products p ON p.id = si2.product_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        ${balJoin}
+        WHERE p.id NOT IN (${excludeList})
+          AND p.product_kind <> 'parent_template'
+          AND p.is_active = TRUE
+          AND p.is_deleted_externally = FALSE
+        GROUP BY p.id, c.name, ib.physical_qty, ib.ledger_qty, ib.external_sync_status
+        ORDER BY
+          co_count DESC,
+          CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+          lower(p.name) ASC
+        LIMIT ${remaining}
+      `);
+      for (const row of normalizeRows<Record<string, unknown>>(liveCoRes)) {
+        const id = String(row['id']);
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          results.push(mapRow(row, 'bought_together'));
+        }
+      }
+    } catch {
+      // Continue smoothly if no co-purchase history yet
+    }
+  }
+
+  // Load anchor metadata for complementary upsell & anti-rival filtering
+  let anchorCategoryIds: string[] = [];
+  let maxAnchorPrice = 0;
+  let anchorTexts: string[] = [];
+
+  if (cleanAnchors.length > 0 && results.length < limit) {
+    const anchorSqlList = sql.join(
+      cleanAnchors.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const anchorRes = await executor.execute(sql`
+      SELECT
+        p.name,
+        p.category_id,
+        c.name AS category_name,
+        p.retail_price::numeric AS retail_price
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      WHERE p.id IN (${anchorSqlList})
+    `);
+    const catSet = new Set<string>();
+    for (const row of normalizeRows<Record<string, unknown>>(anchorRes)) {
+      if (row['name']) anchorTexts.push(String(row['name']));
+      if (row['category_name']) anchorTexts.push(String(row['category_name']));
+      if (row['category_id']) catSet.add(String(row['category_id']));
+      const price = Number.parseFloat(String(row['retail_price'] ?? '0'));
+      if (Number.isFinite(price) && price > maxAnchorPrice) {
+        maxAnchorPrice = price;
+      }
+    }
+    anchorCategoryIds = Array.from(catSet);
+  }
+
+  // 3. Smart Complementary Accessories (e.g. crossbow -> arrows, tips, wax, case, targets — NOT 8 rival crossbows!)
+  if (results.length < limit && anchorTexts.length > 0) {
+    const remaining = limit - results.length;
+    const plan = buildComplementaryHintPlan(anchorTexts);
+
+    if (plan.preferKeywords.length > 0) {
+      const preferCond = sql.join(
+        plan.preferKeywords.flatMap((kw) => {
+          const pat = `%${escapeLikePattern(kw)}%`;
+          return [
+            sql`replace(lower(p.name), 'ё', 'е') LIKE ${pat} ESCAPE '\\'`,
+            sql`replace(lower(COALESCE(c.name, '')), 'ё', 'е') LIKE ${pat} ESCAPE '\\'`,
+          ];
+        }),
+        sql` OR `,
+      );
+
+      const excludeNameCond =
+        plan.excludeNameKeywords.length > 0
+          ? sql`AND NOT (${sql.join(
+              plan.excludeNameKeywords.map((kw) => {
+                const pat = `%${escapeLikePattern(kw)}%`;
+                return sql`replace(lower(p.name), 'ё', 'е') LIKE ${pat} ESCAPE '\\'`;
+              }),
+              sql` OR `,
+            )})`
+          : sql``;
+
+      const excludeAnchorCatCond =
+        plan.excludeNameKeywords.length > 0 && anchorCategoryIds.length > 0
+          ? sql`AND (p.category_id IS NULL OR p.category_id NOT IN (${sql.join(
+              anchorCategoryIds.map((cid) => sql`${cid}::uuid`),
+              sql`, `,
+            )}))`
+          : sql``;
+
+      const excludeIdsCond = sql.join(
+        Array.from(seenIds).map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+
+      const compRes = await executor.execute(sql`
+        SELECT
+          p.id,
+          p.name,
+          p.sku,
+          p.primary_barcode,
+          p.unit,
+          p.product_kind,
+          p.retail_price::text AS retail_price,
+          p.is_active,
+          p.category_id,
+          c.name AS category_name,
+          (
+            SELECT COALESCE(mf2.public_url, pi2.source_url)
+            FROM product_images pi2
+            LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+            WHERE pi2.product_id = p.id
+              AND (
+                mf2.public_url IS NOT NULL
+                OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+              )
+            ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+            LIMIT 1
+          ) AS primary_image_url,
+          ib.physical_qty::text AS physical_qty,
+          ib.ledger_qty::text AS ledger_qty,
+          COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
+        FROM products p
+        LEFT JOIN categories c ON c.id = p.category_id
+        ${balJoin}
+        WHERE p.id NOT IN (${excludeIdsCond})
+          AND p.product_kind <> 'parent_template'
+          AND p.is_active = TRUE
+          AND p.is_deleted_externally = FALSE
+          AND (${preferCond})
+          ${excludeNameCond}
+          ${excludeAnchorCatCond}
+        ORDER BY
+          CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+          CASE WHEN EXISTS (SELECT 1 FROM product_images pi3 WHERE pi3.product_id = p.id) THEN 0 ELSE 1 END,
+          lower(p.name) ASC
+        LIMIT ${Math.min(48, remaining * 4)}
+      `);
+
+      // Diversify picks across categories (max 2 per category on first pass) so the cashier gets varied suggestions
+      const compRows = normalizeRows<Record<string, unknown>>(compRes);
+      const catCounts = new Map<string, number>();
+      const deferred: Record<string, unknown>[] = [];
+      for (const row of compRows) {
+        if (results.length >= limit) break;
+        const id = String(row['id']);
+        if (seenIds.has(id)) continue;
+        const catKey = row['category_id'] ? String(row['category_id']) : '__none__';
+        const used = catCounts.get(catKey) ?? 0;
+        if (used < 2) {
+          catCounts.set(catKey, used + 1);
+          seenIds.add(id);
+          results.push(mapRow(row, 'complementary'));
+        } else {
+          deferred.push(row);
+        }
+      }
+      for (const row of deferred) {
+        if (results.length >= limit) break;
+        const id = String(row['id']);
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        results.push(mapRow(row, 'complementary'));
+      }
+    }
+  }
+
+  // 4. Cross-category add-on fallback (lower-priced accessories outside the anchor's own category)
+  if (results.length < limit && cleanAnchors.length > 0) {
+    const remaining = limit - results.length;
+    const excludeIdsCond = sql.join(
+      Array.from(seenIds).map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const diffCatCond =
+      anchorCategoryIds.length > 0
+        ? sql`AND (p.category_id IS NULL OR p.category_id NOT IN (${sql.join(
+            anchorCategoryIds.map((cid) => sql`${cid}::uuid`),
+            sql`, `,
+          )}))`
+        : sql``;
+    const priceCeiling = maxAnchorPrice > 0 ? Math.max(500, Math.round(maxAnchorPrice * 0.65)) : null;
+    const priceCond =
+      priceCeiling !== null
+        ? sql`AND p.retail_price > 0 AND p.retail_price <= ${priceCeiling}`
+        : sql`AND p.retail_price > 0`;
+
+    const addonRes = await executor.execute(sql`
+      SELECT
+        p.id,
+        p.name,
+        p.sku,
+        p.primary_barcode,
+        p.unit,
+        p.product_kind,
+        p.retail_price::text AS retail_price,
+        p.is_active,
+        p.category_id,
+        c.name AS category_name,
+        (
+          SELECT COALESCE(mf2.public_url, pi2.source_url)
+          FROM product_images pi2
+          LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+          WHERE pi2.product_id = p.id
+            AND (
+              mf2.public_url IS NOT NULL
+              OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+            )
+          ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+          LIMIT 1
+        ) AS primary_image_url,
+        ib.physical_qty::text AS physical_qty,
+        ib.ledger_qty::text AS ledger_qty,
+        COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      ${balJoin}
+      WHERE p.id NOT IN (${excludeIdsCond})
+        AND p.product_kind <> 'parent_template'
+        AND p.is_active = TRUE
+        AND p.is_deleted_externally = FALSE
+        ${diffCatCond}
+        ${priceCond}
+      ORDER BY
+        CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+        CASE WHEN EXISTS (SELECT 1 FROM product_images pi3 WHERE pi3.product_id = p.id) THEN 0 ELSE 1 END,
+        p.retail_price ASC,
+        lower(p.name) ASC
+      LIMIT ${remaining}
+    `);
+    for (const row of normalizeRows<Record<string, unknown>>(addonRes)) {
+      const id = String(row['id']);
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        results.push(mapRow(row, 'complementary'));
+      }
+    }
+  }
+
+  // 5. General photo-rich in-stock catalog picks for remaining slots (e.g. empty cart)
+  if (results.length < limit) {
+    const remaining = limit - results.length;
+    const excludeCond =
+      seenIds.size > 0
+        ? sql`AND p.id NOT IN (${sql.join(
+            Array.from(seenIds).map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`
+        : sql``;
+    const deprioritizeAnchorCat =
+      anchorCategoryIds.length > 0
+        ? sql`CASE WHEN p.category_id IN (${sql.join(
+            anchorCategoryIds.map((cid) => sql`${cid}::uuid`),
+            sql`, `,
+          )}) THEN 1 ELSE 0 END,`
+        : sql``;
+
+    const popRes = await executor.execute(sql`
+      SELECT
+        p.id,
+        p.name,
+        p.sku,
+        p.primary_barcode,
+        p.unit,
+        p.product_kind,
+        p.retail_price::text AS retail_price,
+        p.is_active,
+        p.category_id,
+        c.name AS category_name,
+        (
+          SELECT COALESCE(mf2.public_url, pi2.source_url)
+          FROM product_images pi2
+          LEFT JOIN media_files mf2 ON mf2.id = pi2.media_file_id
+          WHERE pi2.product_id = p.id
+            AND (
+              mf2.public_url IS NOT NULL
+              OR (pi2.source_url IS NOT NULL AND length(trim(pi2.source_url)) > 0 AND pi2.mirror_status <> 'failed')
+            )
+          ORDER BY pi2.is_primary DESC, pi2.sort_order ASC, pi2.created_at ASC
+          LIMIT 1
+        ) AS primary_image_url,
+        ib.physical_qty::text AS physical_qty,
+        ib.ledger_qty::text AS ledger_qty,
+        COALESCE(ib.external_sync_status, 'unknown') AS external_sync_status
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      ${balJoin}
+      WHERE p.product_kind <> 'parent_template'
+        AND p.is_active = TRUE
+        AND p.is_deleted_externally = FALSE
+        ${excludeCond}
+      ORDER BY
+        ${deprioritizeAnchorCat}
+        CASE WHEN COALESCE(ib.physical_qty, 0) > 0 THEN 0 ELSE 1 END,
+        CASE WHEN EXISTS (SELECT 1 FROM product_images pi3 WHERE pi3.product_id = p.id) THEN 0 ELSE 1 END,
+        p.retail_price DESC,
+        lower(p.name) ASC
+      LIMIT ${remaining}
+    `);
+    for (const row of normalizeRows<Record<string, unknown>>(popRes)) {
+      const id = String(row['id']);
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        results.push(mapRow(row, 'popular'));
+      }
+    }
+  }
+
+  return results;
 }
 
 export async function searchSalesCustomersRepo(
